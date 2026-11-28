@@ -67,6 +67,7 @@ model Project {
   tasks       Task[]
   invitations ProjectInvitation[]
   stickers    Sticker[]
+  hiddenStickerFilters BoardHiddenStickerFilter[]
 
   @@index([ownerId])
   @@map("projects")
@@ -84,6 +85,16 @@ model ProjectMember {
   @@id([projectId, userId])
   @@index([userId])
   @@map("project_members")
+}
+
+model BoardHiddenStickerFilter {
+  projectId String @map("project_id") @db.Uuid
+  filterKey String @map("filter_key")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, filterKey])
+  @@map("board_hidden_sticker_filters")
 }
 
 model ProjectInvitation {

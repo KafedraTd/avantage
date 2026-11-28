@@ -3,7 +3,8 @@
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, RotateCcw, Trash2, UserPlus } from "lucide-react";
+import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -16,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
+import { activeStickerFilters, buildStickerFilters, stickerColors, type StickerSelection } from "@/lib/sticker-filters";
 import { formatDate, initials } from "@/lib/utils";
 import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
 
@@ -59,25 +61,20 @@ export default function ProjectBoardPage() {
   const openedLinkedTask = useRef(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
-  const [selectedStickerIds, setSelectedStickerIds] = useState<string[]>([]);
+  const [stickerSelection, setStickerSelection] = useState<StickerSelection>({});
+  const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
   const [stickerEditor, setStickerEditor] = useState<{ sticker?: Sticker; groupName?: string } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
-  const stickerGroups = useMemo(() => {
-    const groups = new Map<string, Sticker[]>();
-    for (const sticker of stickers) {
-      const groupName = sticker.group_name || "Общие";
-      groups.set(groupName, [...(groups.get(groupName) ?? []), sticker]);
-    }
-    return [...groups.entries()].map(([name, items]) => [name, items.sort((a, b) => a.position - b.position)] as const);
-  }, [stickers]);
-  const activeStickerFilterIds = useMemo(() => selectedStickerIds.filter((stickerId) => stickers.some((sticker) => sticker.id === stickerId)), [selectedStickerIds, stickers]);
+  const today = new Date().toLocaleDateString("sv-SE");
+  const stickerFilters = useMemo(() => buildStickerFilters(stickers, profiles, today), [stickers, profiles, today]);
   const visibleTasks = useMemo(() => {
-    if (!activeStickerFilterIds.length) return tasks;
-    return tasks.filter((task) => activeStickerFilterIds.every((stickerId) => task.sticker_ids?.includes(stickerId)));
-  }, [tasks, activeStickerFilterIds]);
+    const active = activeStickerFilters(stickerFilters, hiddenStickerFilters, stickerSelection);
+    if (!active.length) return tasks;
+    return tasks.filter((task) => active.every((filter) => filter.options.some((option) => option.matches(task))));
+  }, [tasks, stickerFilters, hiddenStickerFilters, stickerSelection]);
   const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
 
   const loadBoard = useCallback(async () => {
@@ -91,6 +88,7 @@ export default function ProjectBoardPage() {
         members: ProjectMember[];
         profiles: Profile[];
         stickers: Sticker[];
+        hiddenStickerFilters: string[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -117,6 +115,7 @@ export default function ProjectBoardPage() {
       setMembers(data.members ?? []);
       setProfiles(data.profiles ?? []);
       setStickers(data.stickers ?? []);
+      setHiddenStickerFilters(data.hiddenStickerFilters ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -286,12 +285,31 @@ export default function ProjectBoardPage() {
     }
   }
 
-  function toggleStickerFilter(stickerId: string) {
-    setSelectedStickerIds((current) => current.includes(stickerId) ? current.filter((id) => id !== stickerId) : [...current, stickerId]);
+  function upsertSticker(sticker: Sticker) {
+    setStickers((current) => current.some((item) => item.id === sticker.id)
+      ? current.map((item) => item.id === sticker.id ? sticker : item)
+      : [...current, sticker]);
   }
 
-  function openStickerEditor(groupName: string, sticker?: Sticker) {
-    setStickerEditor({ groupName, sticker });
+  async function createSticker(state: { groupName: string; name: string; color: string }) {
+    const response = await fetch(`/api/projects/${projectId}/stickers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state),
+    });
+    const { sticker } = await apiJson<{ sticker: Sticker }>(response, "Не удалось сохранить стикер");
+    upsertSticker(sticker);
+  }
+
+  async function setStickerFilterVisibility(id: string, visible: boolean) {
+    const response = await fetch(`/api/projects/${projectId}/sticker-filters`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filterKey: id, visible }),
+    });
+    await apiJson(response, "Не удалось сохранить настройки фильтра");
+    setHiddenStickerFilters((current) => visible ? current.filter((key) => key !== id) : [...new Set([...current, id])]);
+    if (!visible) setStickerSelection((current) => ({ ...current, [id]: [] }));
   }
 
   async function toggleSticker(task: Task, sticker: Sticker) {
@@ -450,6 +468,7 @@ export default function ProjectBoardPage() {
   if (loading) return <LoadingScreen label="Проверяем авторизацию..." />;
 
   const isOwner = project?.owner_id === user?.id;
+  const canManageStickers = isOwner || members.some((member) => member.user_id === user?.id && member.role === "manager");
 
   return (
     <AppShell user={user} activeProjectId={project?.id}>
@@ -483,35 +502,19 @@ export default function ProjectBoardPage() {
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
-        <div className="mb-4 w-full rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
-          <div className="flex min-h-8 w-full flex-wrap items-start gap-2.5">
-            {stickerGroups.length === 0 && <span className="px-2 py-1 text-xs text-slate-500">Стикеры групп помогают фильтровать доску.</span>}
-            {stickerGroups.map(([groupName, groupStickers]) => (
-              <div key={groupName} className="flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-2 py-1">
-                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{groupName}</span>
-                {groupStickers.map((sticker) => {
-                  const selected = selectedStickerIds.includes(sticker.id);
-                  return (
-                    <span key={sticker.id} className={`group flex items-center overflow-hidden rounded-full border text-xs font-medium text-slate-700 ${selected ? "border-blue-500 ring-2 ring-blue-200" : "border-white/70"}`} style={{ backgroundColor: sticker.color }}>
-                      <button type="button" className="px-2.5 py-1" onClick={() => toggleStickerFilter(sticker.id)} title="Фильтровать по стикеру">{sticker.name}</button>
-                      {isOwner && <button type="button" aria-label={`Изменить стикер ${sticker.name}`} className="border-l border-black/10 px-1.5 py-1 opacity-50 hover:opacity-100" onClick={() => openStickerEditor(groupName, sticker)}><Pencil className="h-3 w-3" /></button>}
-                    </span>
-                  );
-                })}
-                {isOwner && <button type="button" aria-label={`Добавить стикер в ${groupName}`} className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-slate-500 hover:border-blue-400 hover:text-blue-600" onClick={() => openStickerEditor(groupName)}><Plus className="h-3.5 w-3.5" /></button>}
-              </div>
-            ))}
-            {isOwner && (
-              <button type="button" className="flex h-8 items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white/60 px-2 text-xs text-slate-600 hover:border-blue-400 hover:text-blue-700" onClick={() => {
-                const groupName = window.prompt("Название группы стикеров", "Исполнитель")?.trim();
-                if (groupName) openStickerEditor(groupName);
-              }}><Plus className="h-3.5 w-3.5" /> Новая группа</button>
-            )}
-            {activeStickerFilterIds.length > 0 && (
-              <button type="button" className="flex h-8 items-center gap-1 rounded-xl bg-slate-800 px-2 text-xs text-white" onClick={() => setSelectedStickerIds([])}><X className="h-3.5 w-3.5" /> Сбросить фильтр</button>
-            )}
-          </div>
-        </div>
+        {project && <BoardStickerPanel
+          key={project.id}
+          boardName={project.name}
+          filters={stickerFilters}
+          hidden={hiddenStickerFilters}
+          selection={stickerSelection}
+          canManage={canManageStickers}
+          onSelect={(id, options) => setStickerSelection((current) => ({ ...current, [id]: options }))}
+          onClear={() => setStickerSelection({})}
+          onCreate={createSticker}
+          onEdit={(sticker) => setStickerEditor({ groupName: sticker?.group_name, sticker })}
+          onVisibility={setStickerFilterVisibility}
+        />}
 
         {dataLoading ? (
           <div className="flex justify-center py-16 text-slate-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем доску...</div>
@@ -744,15 +747,12 @@ export default function ProjectBoardPage() {
         open={Boolean(stickerEditor)}
         onOpenChange={(open) => !open && setStickerEditor(null)}
         onSaved={(sticker) => {
-          setStickers((current) => {
-            const exists = current.some((item) => item.id === sticker.id);
-            return exists ? current.map((item) => item.id === sticker.id ? sticker : item) : [...current, sticker];
-          });
+          upsertSticker(sticker);
           setStickerEditor(null);
         }}
         onDeleted={(stickerId) => {
           setStickers((current) => current.filter((item) => item.id !== stickerId));
-          setSelectedStickerIds((current) => current.filter((id) => id !== stickerId));
+          setStickerSelection((current) => Object.fromEntries(Object.entries(current).map(([key, options]) => [key, options.filter((id) => id !== stickerId)])));
           setTasks((current) => current.map((task) => ({ ...task, sticker_ids: (task.sticker_ids ?? []).filter((id) => id !== stickerId) })));
           setStickerEditor(null);
         }}
@@ -810,13 +810,12 @@ function StickerEditorDialog({
   onDeleted: (stickerId: string) => void;
 }) {
   const existing = editor?.sticker;
-  const [groupName, setGroupName] = useState(existing?.group_name || editor?.groupName || "Общие");
+  const [groupName, setGroupName] = useState(existing?.group_name || editor?.groupName || "");
   const [name, setName] = useState(existing?.name ?? "");
-  const [color, setColor] = useState(existing?.color ?? "#dbeafe");
+  const [color, setColor] = useState<string>(existing?.color ?? stickerColors[0][0]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useParams<{ id: string }>();
-  const colors = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#e9d5ff", "#fee2e2", "#e0f2fe", "#ffedd5"];
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -856,29 +855,22 @@ function StickerEditorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{existing ? "Изменить стикер" : "Новый стикер"}</DialogTitle>
-          <DialogDescription>Стикеры объединяются в группы фильтров, например «Исполнитель», «Дедлайн» или «Тип».</DialogDescription>
+          <DialogTitle>{existing ? "Изменить состояние стикера" : "Создать группу стикеров"}</DialogTitle>
+          <DialogDescription>{existing ? "Измените название, цвет или группу этого состояния." : "Назовите группу и добавьте первое состояние, которое можно назначать задачам."}</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <div className="space-y-2">
-            <Label>Группа</Label>
-            <Input value={groupName} onChange={(event) => setGroupName(event.target.value)} list="sticker-group-suggestions" required />
-            <datalist id="sticker-group-suggestions">
-              <option value="Исполнитель" />
-              <option value="Дедлайн" />
-              <option value="Тип" />
-              <option value="Приоритет" />
-              <option value="Общие" />
-            </datalist>
+            <Label htmlFor="sticker-group-name">Группа</Label>
+            <Input id="sticker-group-name" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Например: Тип задачи" maxLength={80} required />
           </div>
           <div className="space-y-2">
-            <Label>Название</Label>
-            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: major или Mobile & Web" required />
+            <Label htmlFor="sticker-state-name">Название состояния</Label>
+            <Input id="sticker-state-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: Mobile & Web" maxLength={80} required />
           </div>
           <div className="space-y-2">
             <Label>Цвет</Label>
             <div className="flex flex-wrap gap-2">
-              {colors.map((item) => <button key={item} type="button" aria-label={`Цвет ${item}`} className={`h-7 w-7 rounded-full border-2 ${color === item ? "border-blue-600" : "border-white"}`} style={{ backgroundColor: item }} onClick={() => setColor(item)} />)}
+              {stickerColors.map(([hex, label]) => <button key={hex} type="button" aria-label={label} aria-pressed={color === hex} className={`h-7 w-7 rounded-full border-2 ${color === hex ? "border-blue-600" : "border-white"}`} style={{ backgroundColor: hex }} onClick={() => setColor(hex)} />)}
             </div>
           </div>
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
