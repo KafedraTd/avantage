@@ -1,0 +1,75 @@
+export type Priority = "low" | "medium" | "high" | "urgent";
+export type ProjectRole = "owner" | "manager" | "member";
+
+export type Profile = {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+  created_at: string;
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string;
+  owner_id: string;
+  created_at: string;
+};
+
+export type ProjectMember = {
+  project_id: string;
+  user_id: string;
+  role: ProjectRole;
+  created_at: string;
+  profiles?: Profile | null;
+};
+
+export type BoardColumn = {
+  id: string;
+  project_id: string;
+  title: string;
+  position: number;
+  color: string;
+  created_at: string;
+};
+
+export type Task = {
+  id: string;
+  project_id: string;
+  column_id: string;
+  title: string;
+  description: string | null;
+  priority: Priority;
+  due_date: string | null;
+  assignee_id: string | null;
+  position: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  assignee?: Profile | null;
+};
+
+export type TaskComment = {
+  id: string;
+  task_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+  profiles?: Profile | null;
+};
+
+export const priorityLabels: Record<Priority, string> = {
+  low: "Низкий",
+  medium: "Средний",
+  high: "Высокий",
+  urgent: "Срочно",
+};
+
+export const priorityStyles: Record<Priority, string> = {
+  low: "bg-slate-100 text-slate-700 border-slate-200",
+  medium: "bg-blue-50 text-blue-700 border-blue-200",
+  high: "bg-amber-50 text-amber-700 border-amber-200",
+  urgent: "bg-red-50 text-red-700 border-red-200",
+};
