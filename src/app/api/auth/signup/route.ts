@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSession, hashPassword } from "@/server/auth";
-import { badRequest, errorResponse } from "@/server/api";
+import { badRequest, errorResponse, rejectCrossSiteRequest } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { serializeUser } from "@/server/serializers";
 
@@ -11,11 +11,19 @@ export const dynamic = "force-dynamic";
 const signupSchema = z.object({
   fullName: z.string().trim().min(1).max(100),
   email: z.string().trim().email().max(255),
-  password: z.string().min(6).max(100),
+  password: z
+    .string()
+    .min(6)
+    .max(100)
+    .refine((password) => new TextEncoder().encode(password).length <= 72, {
+      message: "Пароль должен занимать не более 72 байт",
+    }),
 });
 
 export async function POST(request: Request) {
   try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
     const parsed = signupSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Проверьте имя, email и пароль (минимум 6 символов)");
     const email = parsed.data.email.toLowerCase();

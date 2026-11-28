@@ -12,6 +12,7 @@ export async function hashPassword(password: string) {
 }
 
 export async function verifyPassword(password: string, hash: string) {
+  if (new TextEncoder().encode(password).length > 72) return false;
   return bcrypt.compare(password, hash);
 }
 

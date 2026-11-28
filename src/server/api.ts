@@ -12,6 +12,20 @@ export function badRequest(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
+export function rejectCrossSiteRequest(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return null;
+  const host = request.headers.get("host");
+  try {
+    if (!host || new URL(origin).host !== host) {
+      return badRequest("Недопустимый источник запроса", 403);
+    }
+  } catch {
+    return badRequest("Недопустимый источник запроса", 403);
+  }
+  return null;
+}
+
 export async function requireUser(): Promise<User | NextResponse> {
   const user = await getCurrentUser();
   if (!user) return badRequest("Необходима авторизация", 401);
