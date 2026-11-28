@@ -333,7 +333,10 @@ export default function ProjectBoardPage() {
           <form onSubmit={inviteMember} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="invite-email">Email пользователя</Label>
-              <Input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required placeholder="colleague@example.com" />
+              <Input id="invite-email" type="email" value={inviteEmail} onChange={(event) => {
+                setInviteEmail(event.target.value);
+                setInviteUrl(null);
+              }} required placeholder="colleague@example.com" />
             </div>
             {inviteUrl ? (
               <div className="space-y-2">
