@@ -3,7 +3,7 @@
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -59,9 +59,25 @@ export default function ProjectBoardPage() {
   const openedLinkedTask = useRef(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
-  const [newStickerName, setNewStickerName] = useState("");
+  const [selectedStickerIds, setSelectedStickerIds] = useState<string[]>([]);
+  const [stickerEditor, setStickerEditor] = useState<{ sticker?: Sticker; groupName?: string } | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [movingTask, setMovingTask] = useState<Task | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
+  const stickerGroups = useMemo(() => {
+    const groups = new Map<string, Sticker[]>();
+    for (const sticker of stickers) {
+      const groupName = sticker.group_name || "Общие";
+      groups.set(groupName, [...(groups.get(groupName) ?? []), sticker]);
+    }
+    return [...groups.entries()].map(([name, items]) => [name, items.sort((a, b) => a.position - b.position)] as const);
+  }, [stickers]);
+  const visibleTasks = useMemo(() => {
+    if (!selectedStickerIds.length) return tasks;
+    return tasks.filter((task) => selectedStickerIds.every((stickerId) => task.sticker_ids?.includes(stickerId)));
+  }, [tasks, selectedStickerIds]);
+  const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
 
   const loadBoard = useCallback(async () => {
     if (!user || !projectId) return;
@@ -258,22 +274,12 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function createSticker(event: FormEvent) {
-    event.preventDefault();
-    const name = newStickerName.trim();
-    if (!name) return;
-    try {
-      const response = await fetch(`/api/projects/${projectId}/stickers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, color: ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#e9d5ff"][stickers.length % 5] }),
-      });
-      const data = await apiJson<{ sticker: Sticker }>(response, "Не удалось создать стикер");
-      setStickers((current) => [...current, data.sticker]);
-      setNewStickerName("");
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Не удалось создать стикер");
-    }
+  function toggleStickerFilter(stickerId: string) {
+    setSelectedStickerIds((current) => current.includes(stickerId) ? current.filter((id) => id !== stickerId) : [...current, stickerId]);
+  }
+
+  function openStickerEditor(groupName: string, sticker?: Sticker) {
+    setStickerEditor({ groupName, sticker });
   }
 
   async function toggleSticker(task: Task, sticker: Sticker) {
@@ -292,6 +298,10 @@ export default function ProjectBoardPage() {
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось обновить стикер");
     }
+  }
+
+  async function restoreTask(taskId: string) {
+    await updateTask(taskId, { archived: false });
   }
 
   function chooseCover(taskId: string) {
@@ -450,6 +460,7 @@ export default function ProjectBoardPage() {
                 return <Avatar key={member.user_id} className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar>;
               })}
             </div>
+            <Button variant="outline" size="sm" onClick={() => setArchiveOpen(true)}><Archive className="h-4 w-4" /> Архив {archivedTasks.length ? `(${archivedTasks.length})` : ""}</Button>
             <Button variant="outline" size="sm" onClick={() => setInviteOpen(true)}><UserPlus className="h-4 w-4" /> Пригласить</Button>
             {isOwner && <Button variant="ghost" size="sm" onClick={deleteProject}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
           </div>
@@ -460,16 +471,34 @@ export default function ProjectBoardPage() {
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
-        <div className="mb-4 inline-flex flex-wrap items-center gap-2 rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
-          {stickers.map((sticker) => (
-            <span key={sticker.id} className="rounded-full border border-white/70 px-3 py-1 text-xs font-medium text-slate-700" style={{ backgroundColor: sticker.color }}>{sticker.name}</span>
-          ))}
-          {isOwner && (
-            <form onSubmit={createSticker} className="flex items-center gap-2">
-              <Input value={newStickerName} onChange={(event) => setNewStickerName(event.target.value)} placeholder="Новый стикер" className="h-8 w-40 bg-white text-xs" />
-              <Button size="sm" variant="secondary" className="h-8"><Plus className="h-3.5 w-3.5" /> Создать</Button>
-            </form>
-          )}
+        <div className="mb-4 w-full rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
+          <div className="flex min-h-8 w-full flex-wrap items-start gap-2.5">
+            {stickerGroups.length === 0 && <span className="px-2 py-1 text-xs text-slate-500">Стикеры групп помогают фильтровать доску.</span>}
+            {stickerGroups.map(([groupName, groupStickers]) => (
+              <div key={groupName} className="flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-2 py-1">
+                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{groupName}</span>
+                {groupStickers.map((sticker) => {
+                  const selected = selectedStickerIds.includes(sticker.id);
+                  return (
+                    <span key={sticker.id} className={`group flex items-center overflow-hidden rounded-full border text-xs font-medium text-slate-700 ${selected ? "border-blue-500 ring-2 ring-blue-200" : "border-white/70"}`} style={{ backgroundColor: sticker.color }}>
+                      <button type="button" className="px-2.5 py-1" onClick={() => toggleStickerFilter(sticker.id)} title="Фильтровать по стикеру">{sticker.name}</button>
+                      {isOwner && <button type="button" aria-label={`Изменить стикер ${sticker.name}`} className="border-l border-black/10 px-1.5 py-1 opacity-50 hover:opacity-100" onClick={() => openStickerEditor(groupName, sticker)}><Pencil className="h-3 w-3" /></button>}
+                    </span>
+                  );
+                })}
+                {isOwner && <button type="button" aria-label={`Добавить стикер в ${groupName}`} className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-slate-500 hover:border-blue-400 hover:text-blue-600" onClick={() => openStickerEditor(groupName)}><Plus className="h-3.5 w-3.5" /></button>}
+              </div>
+            ))}
+            {isOwner && (
+              <button type="button" className="flex h-8 items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white/60 px-2 text-xs text-slate-600 hover:border-blue-400 hover:text-blue-700" onClick={() => {
+                const groupName = window.prompt("Название группы стикеров", "Исполнитель")?.trim();
+                if (groupName) openStickerEditor(groupName);
+              }}><Plus className="h-3.5 w-3.5" /> Новая группа</button>
+            )}
+            {selectedStickerIds.length > 0 && (
+              <button type="button" className="flex h-8 items-center gap-1 rounded-xl bg-slate-800 px-2 text-xs text-white" onClick={() => setSelectedStickerIds([])}><X className="h-3.5 w-3.5" /> Сбросить фильтр</button>
+            )}
+          </div>
         </div>
 
         {dataLoading ? (
@@ -477,7 +506,7 @@ export default function ProjectBoardPage() {
         ) : (
           <div className="flex min-h-[calc(100vh-12rem)] items-start gap-4 pb-6">
             {columns.map((column) => {
-              const columnTasks = tasks.filter((task) => task.column_id === column.id && !task.archived_at).sort((a, b) => a.position - b.position);
+              const columnTasks = visibleTasks.filter((task) => task.column_id === column.id && !task.archived_at).sort((a, b) => a.position - b.position);
               return (
                 <section
                   key={column.id}
@@ -583,6 +612,7 @@ export default function ProjectBoardPage() {
                                     {columns.filter((target) => target.id !== task.column_id).map((target) => (
                                       <DropdownMenuItem key={target.id} onSelect={() => void reorderTask(task.id, target)}>→ {target.title}</DropdownMenuItem>
                                     ))}
+                                    <DropdownMenuItem onSelect={() => setMovingTask(task)}>В другой проект…</DropdownMenuItem>
                                     <div className="px-2 py-1 text-xs font-medium text-slate-500">Стикеры</div>
                                     {stickers.length === 0 ? <div className="px-2 py-1 text-xs text-slate-400">Сначала создайте стикер над доской</div> : stickers.map((sticker) => (
                                       <DropdownMenuItem key={sticker.id} onSelect={() => void toggleSticker(task, sticker)}>
@@ -673,6 +703,64 @@ export default function ProjectBoardPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Архив задач</DialogTitle>
+            <DialogDescription>Восстановите задачу на доску или оставьте её в архиве.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            {archivedTasks.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Архив пуст.</p> : archivedTasks.map((task) => {
+              const column = columns.find((item) => item.id === task.column_id);
+              return (
+                <div key={task.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="min-w-0">
+                    <p className={`truncate text-sm font-medium ${task.completed_at ? "text-slate-400 line-through" : ""}`}>{task.title}</p>
+                    <p className="text-xs text-slate-500">{column?.title ?? "Колонка удалена"} · архивирована {new Date(task.archived_at!).toLocaleDateString("ru-RU")}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => void restoreTask(task.id)}><RotateCcw className="h-4 w-4" /> Восстановить</Button>
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <StickerEditorDialog
+        key={stickerEditor ? `${stickerEditor.sticker?.id ?? "new"}:${stickerEditor.groupName ?? ""}` : "closed"}
+        editor={stickerEditor}
+        open={Boolean(stickerEditor)}
+        onOpenChange={(open) => !open && setStickerEditor(null)}
+        onSaved={(sticker) => {
+          setStickers((current) => {
+            const exists = current.some((item) => item.id === sticker.id);
+            return exists ? current.map((item) => item.id === sticker.id ? sticker : item) : [...current, sticker];
+          });
+          setStickerEditor(null);
+        }}
+        onDeleted={(stickerId) => {
+          setStickers((current) => current.filter((item) => item.id !== stickerId));
+          setSelectedStickerIds((current) => current.filter((id) => id !== stickerId));
+          setTasks((current) => current.map((task) => ({ ...task, sticker_ids: (task.sticker_ids ?? []).filter((id) => id !== stickerId) })));
+          setStickerEditor(null);
+        }}
+      />
+
+      <MoveTaskDialog
+        task={movingTask}
+        open={Boolean(movingTask)}
+        currentProjectId={projectId}
+        onOpenChange={(open) => !open && setMovingTask(null)}
+        onMoved={(task) => {
+          if (task.project_id === projectId) {
+            setTasks((current) => current.map((item) => item.id === task.id ? task : item));
+          } else {
+            setTasks((current) => current.filter((item) => item.id !== task.id));
+          }
+          setMovingTask(null);
+        }}
+      />
+
       <TaskDialog
         key={selectedTask?.id ?? "empty"}
         task={selectedTask}
@@ -693,6 +781,218 @@ export default function ProjectBoardPage() {
       />
     </div>
     </AppShell>
+  );
+}
+
+function StickerEditorDialog({
+  editor,
+  open,
+  onOpenChange,
+  onSaved,
+  onDeleted,
+}: {
+  editor: { sticker?: Sticker; groupName?: string } | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved: (sticker: Sticker) => void;
+  onDeleted: (stickerId: string) => void;
+}) {
+  const existing = editor?.sticker;
+  const [groupName, setGroupName] = useState(existing?.group_name || editor?.groupName || "Общие");
+  const [name, setName] = useState(existing?.name ?? "");
+  const [color, setColor] = useState(existing?.color ?? "#dbeafe");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const params = useParams<{ id: string }>();
+  const colors = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#e9d5ff", "#fee2e2", "#e0f2fe", "#ffedd5"];
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || !groupName.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await fetch(existing ? `/api/stickers/${existing.id}` : `/api/projects/${params.id}/stickers`, {
+        method: existing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), color, groupName: groupName.trim() }),
+      });
+      const data = await apiJson<{ sticker: Sticker }>(response, "Не удалось сохранить стикер");
+      onSaved(data.sticker);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось сохранить стикер");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!existing || !window.confirm("Удалить стикер со всех задач?")) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/stickers/${existing.id}`, { method: "DELETE" });
+      await apiJson(response, "Не удалось удалить стикер");
+      onDeleted(existing.id);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось удалить стикер");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{existing ? "Изменить стикер" : "Новый стикер"}</DialogTitle>
+          <DialogDescription>Стикеры объединяются в группы фильтров, например «Исполнитель», «Дедлайн» или «Тип».</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <div className="space-y-2">
+            <Label>Группа</Label>
+            <Input value={groupName} onChange={(event) => setGroupName(event.target.value)} list="sticker-group-suggestions" required />
+            <datalist id="sticker-group-suggestions">
+              <option value="Исполнитель" />
+              <option value="Дедлайн" />
+              <option value="Тип" />
+              <option value="Приоритет" />
+              <option value="Общие" />
+            </datalist>
+          </div>
+          <div className="space-y-2">
+            <Label>Название</Label>
+            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: major или Mobile & Web" required />
+          </div>
+          <div className="space-y-2">
+            <Label>Цвет</Label>
+            <div className="flex flex-wrap gap-2">
+              {colors.map((item) => <button key={item} type="button" aria-label={`Цвет ${item}`} className={`h-7 w-7 rounded-full border-2 ${color === item ? "border-blue-600" : "border-white"}`} style={{ backgroundColor: item }} onClick={() => setColor(item)} />)}
+            </div>
+          </div>
+          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <div className="flex items-center justify-between gap-2">
+            {existing ? <Button type="button" variant="destructive" disabled={saving} onClick={() => void remove()}><Trash2 className="h-4 w-4" /> Удалить</Button> : <span />}
+            <Button disabled={saving}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Сохранить</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MoveTaskDialog({
+  task,
+  open,
+  currentProjectId,
+  onOpenChange,
+  onMoved,
+}: {
+  task: Task | null;
+  open: boolean;
+  currentProjectId: string;
+  onOpenChange: (open: boolean) => void;
+  onMoved: (task: Task) => void;
+}) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [targetProjectId, setTargetProjectId] = useState("");
+  const [targetColumns, setTargetColumns] = useState<BoardColumn[]>([]);
+  const [targetColumnId, setTargetColumnId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    fetch("/api/projects", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await apiJson<{ projects: Project[] }>(response, "Не удалось загрузить проекты");
+        if (!active) return;
+        const available = data.projects.filter((project) => project.id !== currentProjectId);
+        setProjects(available);
+        setTargetProjectId((current) => current || available[0]?.id || "");
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проекты");
+      });
+    return () => { active = false; };
+  }, [open, currentProjectId]);
+
+  useEffect(() => {
+    if (!open || !targetProjectId) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        setTargetColumns([]);
+        setTargetColumnId("");
+      }
+    });
+    fetch(`/api/projects/${targetProjectId}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await apiJson<{ columns: BoardColumn[] }>(response, "Не удалось загрузить колонки проекта");
+        if (!active) return;
+        const ordered = (data.columns ?? []).sort((a, b) => a.position - b.position);
+        setTargetColumns(ordered);
+        setTargetColumnId(ordered[0]?.id ?? "");
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить колонки проекта");
+      });
+    return () => { active = false; };
+  }, [open, targetProjectId]);
+
+  async function move() {
+    if (!task || !targetProjectId || !targetColumnId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: targetProjectId, columnId: targetColumnId }),
+      });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось переместить задачу");
+      onMoved(data.task);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось переместить задачу");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Переместить задачу в другой проект</DialogTitle>
+          <DialogDescription>Стикеры текущего проекта будут сняты. Исполнитель и ответственный сохранятся, если они участвуют в целевом проекте.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label>Проект</Label>
+            <Select value={targetProjectId} onValueChange={setTargetProjectId}>
+              <SelectTrigger><SelectValue placeholder="Выберите проект" /></SelectTrigger>
+              <SelectContent>
+                {projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Колонка</Label>
+            <Select value={targetColumnId} onValueChange={setTargetColumnId}>
+              <SelectTrigger><SelectValue placeholder="Выберите колонку" /></SelectTrigger>
+              <SelectContent>
+                {targetColumns.map((column) => <SelectItem key={column.id} value={column.id}>{column.title}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {projects.length === 0 && <p className="text-sm text-slate-500">Нет других доступных проектов.</p>}
+          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <Button className="w-full" disabled={loading || !targetProjectId || !targetColumnId} onClick={() => void move()}>
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />} Переместить
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

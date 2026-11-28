@@ -11,6 +11,7 @@ type Context = { params: Promise<{ id: string }> };
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#dbeafe"),
+  groupName: z.string().trim().min(1).max(80).default("Общие"),
 });
 
 export async function POST(request: Request, { params }: Context) {
@@ -24,7 +25,7 @@ export async function POST(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
     const position = await prisma.sticker.count({ where: { projectId: id } });
-    const sticker = await prisma.sticker.create({ data: { projectId: id, name: parsed.data.name, color: parsed.data.color, position } });
+    const sticker = await prisma.sticker.create({ data: { projectId: id, name: parsed.data.name, color: parsed.data.color, groupName: parsed.data.groupName, position } });
     publishProjectEvent(id);
     return NextResponse.json({ sticker: serializeSticker(sticker) }, { status: 201 });
   } catch (error) {

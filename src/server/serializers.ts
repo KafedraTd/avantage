@@ -73,12 +73,13 @@ export function serializeComment(comment: Comment) {
   };
 }
 
-export function serializeSticker(sticker: { id: string; projectId: string; name: string; color: string; position: number }) {
+export function serializeSticker(sticker: { id: string; projectId: string; name: string; color: string; groupName: string; position: number }) {
   return {
     id: sticker.id,
     project_id: sticker.projectId,
     name: sticker.name,
     color: sticker.color,
+    group_name: sticker.groupName,
     position: sticker.position,
   };
 }

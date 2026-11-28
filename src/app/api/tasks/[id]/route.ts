@@ -21,6 +21,7 @@ const updateSchema = z.object({
   completed: z.boolean().optional(),
   archived: z.boolean().optional(),
   columnId: z.string().uuid().optional(),
+  projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
 });
 
@@ -44,14 +45,20 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!parsed.success) return badRequest("Некорректные данные задачи");
     const input = parsed.data;
 
+    const targetProjectId = input.projectId ?? task.projectId;
+    if (input.projectId && input.projectId !== task.projectId) {
+      if (!input.columnId) return badRequest("Для перемещения в другой проект выберите колонку", 400);
+      const targetMembership = await requireMembership(input.projectId, user.id);
+      if (!targetMembership) return badRequest("Нет доступа к целевому проекту", 403);
+    }
     if (input.columnId) {
-      const column = await prisma.boardColumn.findFirst({ where: { id: input.columnId, projectId: task.projectId } });
-      if (!column) return badRequest("Колонка не найдена в этом проекте", 404);
+      const column = await prisma.boardColumn.findFirst({ where: { id: input.columnId, projectId: targetProjectId } });
+      if (!column) return badRequest("Колонка не найдена в целевом проекте", 404);
     }
     for (const [userId, message] of [[input.assigneeId, "Исполнитель должен быть участником проекта"], [input.responsibleId, "Ответственный должен быть участником проекта"]] as const) {
       if (!userId) continue;
       const member = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: task.projectId, userId } },
+        where: { projectId_userId: { projectId: targetProjectId, userId } },
       });
       if (!member) return badRequest(message, 400);
     }
@@ -68,6 +75,7 @@ export async function PATCH(request: Request, { params }: Context) {
       completedAt?: Date | null;
       archivedAt?: Date | null;
       columnId?: string;
+      projectId?: string;
       position?: number;
     } = {};
     if (input.title !== undefined) data.title = input.title;
@@ -83,8 +91,29 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
 
-    const updated = await prisma.task.update({ where: { id }, data, include: { stickers: true } });
+    const movingProject = targetProjectId !== task.projectId;
+    let updated;
+    if (movingProject) {
+      updated = await prisma.$transaction(async (tx) => {
+        const targetMembers = await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } });
+        const targetMemberIds = new Set(targetMembers.map((member) => member.userId));
+        await tx.taskSticker.deleteMany({ where: { taskId: id } });
+        return tx.task.update({
+          where: { id },
+          data: {
+            ...data,
+            projectId: targetProjectId,
+            assigneeId: input.assigneeId !== undefined ? input.assigneeId : (task.assigneeId && targetMemberIds.has(task.assigneeId) ? task.assigneeId : null),
+            responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
+          },
+          include: { stickers: true },
+        });
+      });
+    } else {
+      updated = await prisma.task.update({ where: { id }, data, include: { stickers: true } });
+    }
     publishProjectEvent(task.projectId);
+    if (movingProject) publishProjectEvent(targetProjectId);
     return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить задачу");
