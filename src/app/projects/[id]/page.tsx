@@ -283,7 +283,7 @@ export default function ProjectBoardPage() {
             <div className="h-10 w-2 rounded-full" style={{ backgroundColor: project?.color ?? "#cbd5e1" }} />
             <div className="min-w-0">
               <h1 className="truncate text-xl font-bold tracking-tight">{project?.name ?? "Проект"}</h1>
-              <p className="truncate text-sm text-slate-500">{project?.description || "Kanban-доска проекта"}</p>
+              <p className="truncate text-sm text-slate-300">{project?.description || "Kanban-доска проекта"}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -315,7 +315,8 @@ export default function ProjectBoardPage() {
                   key={column.id}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={(event) => onColumnDrop(event, column)}
-                  className="flex w-80 shrink-0 flex-col rounded-2xl bg-slate-100/90 p-3 shadow-inner"
+                  style={{ backgroundColor: `${column.color}22` }}
+                  className="flex w-80 shrink-0 flex-col rounded-2xl bg-slate-100/90 p-3 shadow-inner backdrop-blur-sm"
                 >
                   <div className="mb-3 flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
