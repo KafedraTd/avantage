@@ -42,6 +42,7 @@ export default function ProjectBoardPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
 
@@ -178,15 +179,24 @@ export default function ProjectBoardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: inviteEmail.trim().toLowerCase() }),
       });
-      await apiJson(response, "Не удалось добавить участника");
-      setInviteEmail("");
-      setInviteOpen(false);
-      setNotice("Участник добавлен в проект");
-      await loadBoard();
+      const data = await apiJson<{ invite_url: string }>(response, "Не удалось создать приглашение");
+      setInviteUrl(data.invite_url);
+      setNotice("Ссылка-приглашение создана. Отправьте её сотруднику лично.");
+
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Не удалось добавить участника");
+      setError(actionError instanceof Error ? actionError.message : "Не удалось создать приглашение");
     } finally {
       setInviteLoading(false);
+    }
+  }
+
+  async function copyInviteLink() {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setNotice("Ссылка скопирована. Отправьте её сотруднику лично.");
+    } catch {
+      setError("Не удалось скопировать ссылку автоматически. Выделите и скопируйте её вручную.");
     }
   }
 
@@ -308,18 +318,32 @@ export default function ProjectBoardPage() {
         )}
       </main>
 
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Dialog open={inviteOpen} onOpenChange={(open) => {
+        setInviteOpen(open);
+        if (!open) {
+          setInviteEmail("");
+          setInviteUrl(null);
+        }
+      }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Пригласить участника</DialogTitle>
-            <DialogDescription>Пользователь должен уже иметь аккаунт в системе. В следующих итерациях можно добавить email-приглашения.</DialogDescription>
+            <DialogDescription>Создайте одноразовую ссылку и отправьте её сотруднику лично. Ссылка действует 14 дней.</DialogDescription>
           </DialogHeader>
           <form onSubmit={inviteMember} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="invite-email">Email пользователя</Label>
               <Input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required placeholder="colleague@example.com" />
             </div>
-            <Button className="w-full" disabled={inviteLoading}>{inviteLoading && <Loader2 className="h-4 w-4 animate-spin" />} Добавить в проект</Button>
+            {inviteUrl ? (
+              <div className="space-y-2">
+                <Label htmlFor="invite-url">Ссылка-приглашение</Label>
+                <Input id="invite-url" value={inviteUrl} readOnly onFocus={(event) => event.target.select()} />
+                <Button type="button" className="w-full" variant="outline" onClick={copyInviteLink}>Скопировать ссылку</Button>
+              </div>
+            ) : (
+              <Button className="w-full" disabled={inviteLoading}>{inviteLoading && <Loader2 className="h-4 w-4 animate-spin" />} Создать ссылку</Button>
+            )}
           </form>
         </DialogContent>
       </Dialog>

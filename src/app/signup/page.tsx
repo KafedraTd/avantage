@@ -34,7 +34,9 @@ export default function SignupPage() {
         setError(data.error ?? "Не удалось создать аккаунт");
         return;
       }
-      router.replace("/dashboard");
+      const requestedNext = new URLSearchParams(window.location.search).get("next");
+      const nextPath = requestedNext?.startsWith("/") && !requestedNext.startsWith("//") ? requestedNext : "/dashboard";
+      router.replace(nextPath);
       router.refresh();
     } catch {
       setError("Сервер недоступен. Проверьте, что приложение и PostgreSQL запущены.");

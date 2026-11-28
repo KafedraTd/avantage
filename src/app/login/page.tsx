@@ -31,7 +31,9 @@ export default function LoginPage() {
         setError(data.error ?? "Не удалось выполнить вход");
         return;
       }
-      router.replace("/dashboard");
+      const requestedNext = new URLSearchParams(window.location.search).get("next");
+      const nextPath = requestedNext?.startsWith("/") && !requestedNext.startsWith("//") ? requestedNext : "/dashboard";
+      router.replace(nextPath);
       router.refresh();
     } catch {
       setError("Сервер недоступен. Проверьте, что приложение и PostgreSQL запущены.");
