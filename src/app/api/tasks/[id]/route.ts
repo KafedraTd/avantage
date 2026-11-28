@@ -17,7 +17,7 @@ const updateSchema = z.object({
   assigneeId: z.string().uuid().nullable().optional(),
   responsibleId: z.string().uuid().nullable().optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  coverUrl: z.string().max(1500000).nullable().optional(),
+  coverUrl: z.string().max(1500000).nullable().optional().refine((value) => value == null || value.startsWith("data:image/jpeg;base64,"), { message: "Недопустимый формат обложки" }),
   completed: z.boolean().optional(),
   archived: z.boolean().optional(),
   columnId: z.string().uuid().optional(),

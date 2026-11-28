@@ -185,7 +185,7 @@ export default function ProjectBoardPage() {
 
   async function reorderTask(taskId: string, targetColumn: BoardColumn, beforeTaskId?: string) {
     const task = tasks.find((item) => item.id === taskId);
-    if (!task) return;
+    if (!task || beforeTaskId === taskId) return;
     const ordered = tasks
       .filter((item) => item.column_id === targetColumn.id && item.id !== taskId && !item.archived_at)
       .sort((a, b) => a.position - b.position)
@@ -201,7 +201,7 @@ export default function ProjectBoardPage() {
       const response = await fetch(`/api/projects/${projectId}/reorder-tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columnId: targetColumn.id, taskIds: ordered }),
+        body: JSON.stringify({ taskId, columnId: targetColumn.id, beforeTaskId: beforeTaskId ?? null }),
       });
       await apiJson(response, "Не удалось изменить порядок задач");
     } catch (actionError) {
@@ -224,36 +224,37 @@ export default function ProjectBoardPage() {
   async function moveColumn(column: BoardColumn, direction: -1 | 1) {
     const ordered = [...columns].sort((a, b) => a.position - b.position);
     const index = ordered.findIndex((item) => item.id === column.id);
-    const other = ordered[index + direction];
-    if (!other) return;
+    const targetIndex = index + direction;
+    if (index < 0 || !ordered[targetIndex]) return;
+    const previousColumns = columns;
+    [ordered[index], ordered[targetIndex]] = [ordered[targetIndex], ordered[index]];
+    const normalized = ordered.map((item, position) => ({ ...item, position }));
+    setColumns(normalized);
     try {
-      await Promise.all([
-        fetch(`/api/columns/${column.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: other.position }) }),
-        fetch(`/api/columns/${other.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: column.position }) }),
-      ]);
-      setColumns((current) => current.map((item) => {
-        if (item.id === column.id) return { ...item, position: other.position };
-        if (item.id === other.id) return { ...item, position: column.position };
-        return item;
-      }).sort((a, b) => a.position - b.position));
+      await Promise.all(normalized.map((item) => fetch(`/api/columns/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ position: item.position }),
+      })));
     } catch {
+      setColumns(previousColumns);
       setError("Не удалось переместить колонку");
     }
   }
 
   async function archiveColumnTasks(column: BoardColumn, onlyCompleted: boolean) {
-    const targets = tasks.filter((task) => task.column_id === column.id && !task.archived_at && (!onlyCompleted || task.completed_at));
-    if (!targets.length || !window.confirm(onlyCompleted ? "Архивировать выполненные задачи в колонке?" : "Архивировать все задачи в колонке?")) return;
+    if (!window.confirm(onlyCompleted ? "Архивировать выполненные задачи в колонке?" : "Архивировать все задачи в колонке?")) return;
     try {
-      await Promise.all(targets.map((task) => fetch(`/api/tasks/${task.id}`, {
-        method: "PATCH",
+      const response = await fetch(`/api/columns/${column.id}/archive-tasks`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: true }),
-      })));
+        body: JSON.stringify({ onlyCompleted }),
+      });
+      const data = await apiJson<{ taskIds: string[] }>(response, "Не удалось архивировать задачи");
       const now = new Date().toISOString();
-      setTasks((current) => current.map((task) => targets.some((item) => item.id === task.id) ? { ...task, archived_at: now } : task));
-    } catch {
-      setError("Не удалось архивировать задачи");
+      setTasks((current) => current.map((task) => data.taskIds.includes(task.id) ? { ...task, archived_at: now } : task));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось архивировать задачи");
     }
   }
 
@@ -326,7 +327,9 @@ export default function ProjectBoardPage() {
   }
 
   async function deleteColumn(columnId: string) {
-    if (!window.confirm("Удалить колонку вместе со всеми задачами внутри?")) return;
+    const hiddenArchived = tasks.filter((task) => task.column_id === columnId && task.archived_at).length;
+    const warning = hiddenArchived ? `Удалить колонку? Вместе с ней будут удалены все видимые задачи и ${hiddenArchived} скрытых архивных задач с комментариями.` : "Удалить колонку вместе со всеми задачами внутри?";
+    if (!window.confirm(warning)) return;
     try {
       const response = await fetch(`/api/columns/${columnId}`, { method: "DELETE" });
       await apiJson(response, "Не удалось удалить колонку");
@@ -457,7 +460,7 @@ export default function ProjectBoardPage() {
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
+        <div className="mb-4 inline-flex flex-wrap items-center gap-2 rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
           {stickers.map((sticker) => (
             <span key={sticker.id} className="rounded-full border border-white/70 px-3 py-1 text-xs font-medium text-slate-700" style={{ backgroundColor: sticker.color }}>{sticker.name}</span>
           ))}
@@ -542,7 +545,7 @@ export default function ProjectBoardPage() {
                           }}
                           onClick={() => setSelectedTask(task)}
                           style={{ backgroundColor: task.color }}
-                          className="cursor-grab overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
+                          className="cursor-grab shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                           {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}

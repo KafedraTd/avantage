@@ -21,7 +21,8 @@ export async function POST(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите название колонки");
 
-    const position = await prisma.boardColumn.count({ where: { projectId: id } });
+    const last = await prisma.boardColumn.findFirst({ where: { projectId: id }, orderBy: { position: "desc" }, select: { position: true } });
+    const position = (last?.position ?? -1) + 1;
     const column = await prisma.boardColumn.create({
       data: { projectId: id, title: parsed.data.title, position, color: "#e2e8f0" },
     });

@@ -17,7 +17,8 @@ export async function POST(_request: Request, { params }: Context) {
     if (!column) return badRequest("Колонка не найдена", 404);
     const membership = await requireMembership(column.projectId, user.id);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const position = await prisma.boardColumn.count({ where: { projectId: column.projectId } });
+    const last = await prisma.boardColumn.findFirst({ where: { projectId: column.projectId }, orderBy: { position: "desc" }, select: { position: true } });
+    const position = (last?.position ?? -1) + 1;
     const copy = await prisma.boardColumn.create({ data: { projectId: column.projectId, title: `${column.title} (копия)`, color: column.color, position } });
     const copiedTasks = [];
     for (const task of column.tasks) {
