@@ -8,8 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { EnvWarning } from "@/components/env-warning";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -22,33 +20,32 @@ export default function SignupPage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const supabase = getSupabase();
-    if (!supabase) return;
     setLoading(true);
     setError(null);
     setMessage(null);
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: fullName } },
-    });
-    setLoading(false);
-    if (error) {
-      setError(error.message);
-      return;
-    }
-    if (data.session) {
+    try {
+      const response = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName, email, password }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data.error ?? "Не удалось создать аккаунт");
+        return;
+      }
       router.replace("/dashboard");
       router.refresh();
-      return;
+    } catch {
+      setError("Сервер недоступен. Проверьте, что приложение и PostgreSQL запущены.");
+    } finally {
+      setLoading(false);
     }
-    setMessage("Аккаунт создан. Подтвердите email, если подтверждение включено в Supabase, затем войдите.");
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
       <div className="w-full max-w-md space-y-4">
-        {!isSupabaseConfigured() && <EnvWarning />}
         <Card>
           <CardHeader className="text-center">
             <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-950 text-white"><CheckSquare className="h-6 w-6" /></div>
@@ -71,7 +68,7 @@ export default function SignupPage() {
               </div>
               {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
               {message && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{message}</p>}
-              <Button className="w-full" disabled={loading || !isSupabaseConfigured()}>
+              <Button className="w-full" disabled={loading}>
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />} Зарегистрироваться
               </Button>
             </form>

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, CalendarDays, Loader2, MessageSquare, Plus, Trash2, UserPlus } from "lucide-react";
 import { AppHeader } from "@/components/layout/app-header";
-import { EnvWarning } from "@/components/env-warning";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -16,15 +15,20 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import { formatDate, initials } from "@/lib/utils";
 import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment } from "@/lib/types";
+
+async function apiJson<T = Record<string, unknown>>(response: Response, fallback: string): Promise<T> {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? fallback);
+  return data as T;
+}
 
 export default function ProjectBoardPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const projectId = params.id;
-  const { user, loading, supabase } = useRequireAuth();
+  const { user, loading } = useRequireAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [columns, setColumns] = useState<BoardColumn[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -39,78 +43,101 @@ export default function ProjectBoardPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [realtimeTick, setRealtimeTick] = useState(0);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
 
   const loadBoard = useCallback(async () => {
-    if (!supabase || !user || !projectId) return;
-    const [projectResult, columnsResult, tasksResult, membersResult, profilesResult] = await Promise.all([
-      supabase.from("projects").select("*").eq("id", projectId).single(),
-      supabase.from("columns").select("*").eq("project_id", projectId).order("position"),
-      supabase.from("tasks").select("*").eq("project_id", projectId).order("position"),
-      supabase.from("project_members").select("*").eq("project_id", projectId),
-      supabase.from("profiles").select("*"),
-    ]);
-
-    if (projectResult.error) setError(projectResult.error.message);
-    else setError(null);
-
-    setProject((projectResult.data ?? null) as Project | null);
-    setColumns((columnsResult.data ?? []) as BoardColumn[]);
-    setTasks((tasksResult.data ?? []) as Task[]);
-    setMembers((membersResult.data ?? []) as ProjectMember[]);
-    setProfiles((profilesResult.data ?? []) as Profile[]);
-    setDataLoading(false);
-  }, [supabase, user, projectId]);
+    if (!user || !projectId) return;
+    try {
+      const response = await fetch(`/api/projects/${projectId}`, { cache: "no-store" });
+      const data = await apiJson<{
+        project: Project;
+        columns: BoardColumn[];
+        tasks: Task[];
+        members: ProjectMember[];
+        profiles: Profile[];
+      }>(response, "Не удалось загрузить проект");
+      setProject(data.project);
+      setColumns(data.columns ?? []);
+      setTasks(data.tasks ?? []);
+      setMembers(data.members ?? []);
+      setProfiles(data.profiles ?? []);
+      setError(null);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
+    } finally {
+      setDataLoading(false);
+    }
+  }, [user, projectId]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка внешних данных Supabase
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка данных с сервера
     if (user) void loadBoard();
   }, [user, loadBoard]);
 
+  useEffect(() => {
+    if (!user || !projectId) return;
+    const source = new EventSource(`/api/projects/${projectId}/events`);
+    source.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data) as { type?: string };
+        if (payload.type === "ping" || payload.type === "connected") return;
+        setRealtimeTick((tick) => tick + 1);
+        void loadBoard();
+      } catch {
+        void loadBoard();
+      }
+    };
+    return () => source.close();
+  }, [user, projectId, loadBoard]);
+
   async function addColumn(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || !newColumnTitle.trim()) return;
     const title = newColumnTitle.trim();
+    if (!title) return;
     setNewColumnTitle("");
-    const position = columns.length;
-    const { data, error } = await supabase
-      .from("columns")
-      .insert({ project_id: projectId, title, position, color: "#64748b" })
-      .select()
-      .single();
-    if (error) setError(error.message);
-    else if (data) setColumns((current) => [...current, data as BoardColumn]);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/columns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const data = await apiJson<{ column: BoardColumn }>(response, "Не удалось создать колонку");
+      setColumns((current) => [...current, data.column]);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось создать колонку");
+    }
   }
 
   async function deleteColumn(columnId: string) {
-    if (!supabase || !window.confirm("Удалить колонку вместе со всеми задачами внутри?")) return;
-    const { error } = await supabase.from("columns").delete().eq("id", columnId);
-    if (error) {
-      setError(error.message);
-      return;
+    if (!window.confirm("Удалить колонку вместе со всеми задачами внутри?")) return;
+    try {
+      const response = await fetch(`/api/columns/${columnId}`, { method: "DELETE" });
+      await apiJson(response, "Не удалось удалить колонку");
+      setColumns((current) => current.filter((column) => column.id !== columnId));
+      setTasks((current) => current.filter((task) => task.column_id !== columnId));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось удалить колонку");
     }
-    setColumns((current) => current.filter((column) => column.id !== columnId));
-    setTasks((current) => current.filter((task) => task.column_id !== columnId));
   }
 
   async function createTask(event: FormEvent, column: BoardColumn) {
     event.preventDefault();
-    if (!supabase || !user) return;
     const title = (newTaskTitles[column.id] ?? "").trim();
     if (!title) return;
-    const position = tasks.filter((task) => task.column_id === column.id).length;
-    const { data, error } = await supabase
-      .from("tasks")
-      .insert({ project_id: projectId, column_id: column.id, title, position, priority: "medium", created_by: user.id })
-      .select()
-      .single();
-    if (error) {
-      setError(error.message);
-      return;
+    try {
+      const response = await fetch(`/api/projects/${projectId}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, columnId: column.id }),
+      });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось создать задачу");
+      setNewTaskTitles((current) => ({ ...current, [column.id]: "" }));
+      setTasks((current) => [...current, data.task]);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось создать задачу");
     }
-    setNewTaskTitles((current) => ({ ...current, [column.id]: "" }));
-    if (data) setTasks((current) => [...current, data as Task]);
   }
 
   function onTaskDragStart(event: DragEvent<HTMLDivElement>, taskId: string) {
@@ -120,7 +147,6 @@ export default function ProjectBoardPage() {
 
   async function onColumnDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumn) {
     event.preventDefault();
-    if (!supabase) return;
     const taskId = event.dataTransfer.getData("text/plain");
     const task = tasks.find((item) => item.id === taskId);
     if (!task || task.column_id === targetColumn.id) return;
@@ -128,44 +154,51 @@ export default function ProjectBoardPage() {
     const targetPosition = tasks.filter((item) => item.column_id === targetColumn.id).length;
     const previousTasks = tasks;
     setTasks((current) => current.map((item) => item.id === taskId ? { ...item, column_id: targetColumn.id, position: targetPosition } : item));
-    const { error } = await supabase.from("tasks").update({ column_id: targetColumn.id, position: targetPosition, updated_at: new Date().toISOString() }).eq("id", taskId);
-    if (error) {
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columnId: targetColumn.id, position: targetPosition }),
+      });
+      await apiJson(response, "Не удалось переместить задачу");
+    } catch (actionError) {
       setTasks(previousTasks);
-      setError(error.message);
+      setError(actionError instanceof Error ? actionError.message : "Не удалось переместить задачу");
     }
   }
 
   async function inviteMember(event: FormEvent) {
     event.preventDefault();
-    if (!supabase) return;
     setInviteLoading(true);
     setNotice(null);
     setError(null);
-    const email = inviteEmail.trim().toLowerCase();
-    const { data: profileData, error: profileError } = await supabase.rpc("find_profile_by_email", { lookup_email: email }).maybeSingle();
-    const profile = profileData as Profile | null;
-    if (profileError || !profile) {
-      setError("Пользователь с таким email не найден. Он должен сначала зарегистрироваться.");
+    try {
+      const response = await fetch(`/api/projects/${projectId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: inviteEmail.trim().toLowerCase() }),
+      });
+      await apiJson(response, "Не удалось добавить участника");
+      setInviteEmail("");
+      setInviteOpen(false);
+      setNotice("Участник добавлен в проект");
+      await loadBoard();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось добавить участника");
+    } finally {
       setInviteLoading(false);
-      return;
     }
-    const { error } = await supabase.from("project_members").insert({ project_id: projectId, user_id: profile.id, role: "member" });
-    setInviteLoading(false);
-    if (error) {
-      setError(error.message.includes("duplicate") ? "Пользователь уже участник проекта" : error.message);
-      return;
-    }
-    setInviteEmail("");
-    setInviteOpen(false);
-    setNotice("Участник добавлен в проект");
-    await loadBoard();
   }
 
   async function deleteProject() {
-    if (!supabase || !project || !window.confirm("Удалить проект вместе со всеми задачами? Действие необратимо.")) return;
-    const { error } = await supabase.from("projects").delete().eq("id", project.id);
-    if (error) setError(error.message);
-    else router.push("/dashboard");
+    if (!project || !window.confirm("Удалить проект вместе со всеми задачами? Действие необратимо.")) return;
+    try {
+      const response = await fetch(`/api/projects/${project.id}`, { method: "DELETE" });
+      await apiJson(response, "Не удалось удалить проект");
+      router.push("/dashboard");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось удалить проект");
+    }
   }
 
   if (loading) return <LoadingScreen label="Проверяем авторизацию..." />;
@@ -200,7 +233,6 @@ export default function ProjectBoardPage() {
       </div>
 
       <main className="flex-1 overflow-x-auto px-4 py-5 md:px-6">
-        {!isSupabaseConfigured() && <div className="mb-4"><EnvWarning /></div>}
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
@@ -300,7 +332,7 @@ export default function ProjectBoardPage() {
         columns={columns}
         members={members}
         profilesById={profilesById}
-        currentUserId={user?.id ?? ""}
+        realtimeTick={realtimeTick}
         onSaved={(task) => {
           setTasks((current) => current.map((item) => item.id === task.id ? task : item));
           setSelectedTask(task);
@@ -321,7 +353,7 @@ function TaskDialog({
   columns,
   members,
   profilesById,
-  currentUserId,
+  realtimeTick,
   onSaved,
   onDeleted,
 }: {
@@ -331,11 +363,10 @@ function TaskDialog({
   columns: BoardColumn[];
   members: ProjectMember[];
   profilesById: Map<string, Profile>;
-  currentUserId: string;
+  realtimeTick: number;
   onSaved: (task: Task) => void;
   onDeleted: (taskId: string) => void;
 }) {
-  const supabase = getSupabase();
   const [draft, setDraft] = useState<Task | null>(task);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [commentText, setCommentText] = useState("");
@@ -343,54 +374,81 @@ function TaskDialog({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (task && supabase) {
-      supabase.from("comments").select("*").eq("task_id", task.id).order("created_at").then(({ data, error }) => {
-        if (!error) setComments((data ?? []) as TaskComment[]);
+    if (!task) return;
+    let active = true;
+    fetch(`/api/tasks/${task.id}/comments`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error ?? "Не удалось загрузить комментарии");
+        if (active) setComments(data.comments ?? []);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить комментарии");
       });
-    }
-  }, [task, supabase]);
+    return () => {
+      active = false;
+    };
+  }, [task, realtimeTick]);
 
   if (!task || !draft) return null;
   const taskId = task.id;
 
   async function saveTask(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || !draft) return;
+    if (!draft) return;
     setSaving(true);
     setError(null);
     const payload = {
       title: draft.title,
       description: draft.description || null,
       priority: draft.priority,
-      due_date: draft.due_date || null,
-      assignee_id: draft.assignee_id || null,
-      column_id: draft.column_id,
-      updated_at: new Date().toISOString(),
+      dueDate: draft.due_date || null,
+      assigneeId: draft.assignee_id || null,
+      columnId: draft.column_id,
     };
-    const { data, error } = await supabase.from("tasks").update(payload).eq("id", draft.id).select().single();
-    setSaving(false);
-    if (error) {
-      setError(error.message);
-      return;
+    try {
+      const response = await fetch(`/api/tasks/${draft.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось сохранить задачу");
+      onSaved(data.task);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось сохранить задачу");
+    } finally {
+      setSaving(false);
     }
-    onSaved((data ?? { ...draft, ...payload }) as Task);
   }
 
   async function removeTask() {
-    if (!supabase || !window.confirm("Удалить задачу вместе с комментариями?")) return;
-    const { error } = await supabase.from("tasks").delete().eq("id", taskId);
-    if (error) setError(error.message);
-    else onDeleted(taskId);
+    if (!window.confirm("Удалить задачу вместе с комментариями?")) return;
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+      await apiJson(response, "Не удалось удалить задачу");
+      onDeleted(taskId);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось удалить задачу");
+    }
   }
 
   async function addComment(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || !commentText.trim()) return;
+    if (!commentText.trim()) return;
     const content = commentText.trim();
     setCommentText("");
-    const { data, error } = await supabase.from("comments").insert({ task_id: taskId, user_id: currentUserId, content }).select().single();
-    if (error) setError(error.message);
-    else if (data) setComments((current) => [...current, data as TaskComment]);
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      const data = await apiJson<{ comment: TaskComment }>(response, "Не удалось добавить комментарий");
+      setComments((current) => [...current, data.comment]);
+    } catch (actionError) {
+      setCommentText(content);
+      setError(actionError instanceof Error ? actionError.message : "Не удалось добавить комментарий");
+    }
   }
 
   return (

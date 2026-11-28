@@ -2,36 +2,35 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { User } from "@supabase/supabase-js";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import type { Profile } from "@/lib/types";
 
 export function useRequireAuth() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(() => isSupabaseConfigured());
-  const supabase = getSupabase();
+  const [user, setUser] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!supabase) return;
-
-    let mounted = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!mounted) return;
-      if (!data.user) router.replace("/login");
-      setUser(data.user);
-      setLoading(false);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session?.user) router.replace("/login");
-      setUser(session?.user ?? null);
-    });
-
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then(async (response) => {
+        if (!active) return;
+        if (!response.ok) {
+          router.replace("/login");
+          return;
+        }
+        const data = await response.json();
+        setUser(data.user);
+      })
+      .catch(() => {
+        if (active) router.replace("/login");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
+      active = false;
     };
-  }, [router, supabase]);
+  }, [router]);
 
-  return { user, loading, supabase };
+  return { user, loading };
 }

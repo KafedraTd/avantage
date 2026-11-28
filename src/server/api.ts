@@ -1,0 +1,39 @@
+import { NextResponse } from "next/server";
+import type { User } from "@prisma/client";
+import { getCurrentUser } from "@/server/auth";
+import { prisma } from "@/server/prisma";
+
+export function errorResponse(error: unknown, fallback = "Внутренняя ошибка сервера") {
+  console.error(error);
+  return NextResponse.json({ error: fallback }, { status: 500 });
+}
+
+export function badRequest(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+export async function requireUser(): Promise<User | NextResponse> {
+  const user = await getCurrentUser();
+  if (!user) return badRequest("Необходима авторизация", 401);
+  return user;
+}
+
+export function isResponse(value: unknown): value is NextResponse {
+  return value instanceof NextResponse;
+}
+
+export async function getMembership(projectId: string, userId: string) {
+  return prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId } },
+  });
+}
+
+export async function requireMembership(projectId: string, userId: string) {
+  const membership = await getMembership(projectId, userId);
+  if (!membership) return null;
+  return membership;
+}
+
+export function canManageProject(role?: string | null) {
+  return role === "owner" || role === "manager";
+}
