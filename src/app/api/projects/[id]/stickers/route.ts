@@ -4,6 +4,7 @@ import { badRequest, errorResponse, isResponse, requireMembership, requireUser }
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeSticker } from "@/server/serializers";
+import { clearUnusedStickerFilter } from "@/server/sticker-filters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,8 +25,12 @@ export async function POST(request: Request, { params }: Context) {
     if (membership.role === "member") return badRequest("Создавать стикеры может только владелец или управляющий", 403);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
-    const position = await prisma.sticker.count({ where: { projectId: id } });
-    const sticker = await prisma.sticker.create({ data: { projectId: id, name: parsed.data.name, color: parsed.data.color, groupName: parsed.data.groupName, position } });
+    const sticker = await prisma.$transaction(async (tx) => {
+      const { name, color, groupName } = parsed.data;
+      await clearUnusedStickerFilter(tx, id, groupName);
+      const position = await tx.sticker.count({ where: { projectId: id } });
+      return tx.sticker.create({ data: { projectId: id, name, color, groupName, position } });
+    });
     publishProjectEvent(id);
     return NextResponse.json({ sticker: serializeSticker(sticker) }, { status: 201 });
   } catch (error) {

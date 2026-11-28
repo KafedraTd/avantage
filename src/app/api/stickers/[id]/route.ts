@@ -4,6 +4,7 @@ import { badRequest, errorResponse, isResponse, requireMembership, requireUser }
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeSticker } from "@/server/serializers";
+import { clearUnusedStickerFilter } from "@/server/sticker-filters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,13 +32,12 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!membership || membership.role === "member") return badRequest("Изменять стикеры может только владелец или управляющий", 403);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
-    const updated = await prisma.sticker.update({
-      where: { id },
-      data: {
-        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.color !== undefined ? { color: parsed.data.color } : {}),
-        ...(parsed.data.groupName !== undefined ? { groupName: parsed.data.groupName } : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const groupName = parsed.data.groupName;
+      if (groupName && groupName !== sticker.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, groupName);
+      const updated = await tx.sticker.update({ where: { id }, data: parsed.data });
+      if (updated.groupName !== sticker.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, sticker.groupName);
+      return updated;
     });
     publishProjectEvent(sticker.projectId);
     return NextResponse.json({ sticker: serializeSticker(updated) });
@@ -54,7 +54,10 @@ export async function DELETE(_request: Request, { params }: Context) {
     const { sticker, membership } = await loadManageableSticker(id, user.id);
     if (!sticker) return badRequest("Стикер не найден", 404);
     if (!membership || membership.role === "member") return badRequest("Удалять стикеры может только владелец или управляющий", 403);
-    await prisma.sticker.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      const deleted = await tx.sticker.delete({ where: { id } });
+      await clearUnusedStickerFilter(tx, deleted.projectId, deleted.groupName);
+    });
     publishProjectEvent(sticker.projectId);
     return NextResponse.json({ ok: true });
   } catch (error) {
