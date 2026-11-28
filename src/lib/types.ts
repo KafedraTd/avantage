@@ -46,11 +46,23 @@ export type Task = {
   assignee_id: string | null;
   responsible_id: string | null;
   color: string;
+  cover_url: string | null;
+  completed_at: string | null;
+  archived_at: string | null;
   position: number;
   created_by: string;
   created_at: string;
   updated_at: string;
   assignee?: Profile | null;
+  sticker_ids?: string[];
+};
+
+export type Sticker = {
+  id: string;
+  project_id: string;
+  name: string;
+  color: string;
+  position: number;
 };
 
 export type TaskComment = {

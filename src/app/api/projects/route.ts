@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     const parsed = createProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите название проекта");
 
-    const colors = ["#2563eb", "#7c3aed", "#059669", "#ea580c", "#dc2626"];
+    const colors = ["#bfdbfe", "#7c3aed", "#bbf7d0", "#ea580c", "#dc2626"];
     const project = await prisma.$transaction(async (tx) => {
       const created = await tx.project.create({
         data: {
@@ -55,10 +55,10 @@ export async function POST(request: Request) {
       await tx.projectMember.create({ data: { projectId: created.id, userId: user.id, role: "owner" } });
       await tx.boardColumn.createMany({
         data: [
-          { projectId: created.id, title: "Сделать", position: 0, color: "#64748b" },
-          { projectId: created.id, title: "В работе", position: 1, color: "#2563eb" },
-          { projectId: created.id, title: "На проверке", position: 2, color: "#d97706" },
-          { projectId: created.id, title: "Готово", position: 3, color: "#059669" },
+          { projectId: created.id, title: "Сделать", position: 0, color: "#e2e8f0" },
+          { projectId: created.id, title: "В работе", position: 1, color: "#bfdbfe" },
+          { projectId: created.id, title: "На проверке", position: 2, color: "#fde68a" },
+          { projectId: created.id, title: "Готово", position: 3, color: "#bbf7d0" },
         ],
       });
       return created;

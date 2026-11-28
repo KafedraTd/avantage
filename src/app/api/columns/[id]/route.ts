@@ -12,6 +12,7 @@ type Context = { params: Promise<{ id: string }> };
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  position: z.number().int().min(0).optional(),
 });
 
 async function loadAccessibleColumn(columnId: string, userId: string) {

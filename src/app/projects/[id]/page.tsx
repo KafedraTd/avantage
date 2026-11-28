@@ -3,7 +3,7 @@
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CalendarDays, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, Trash2, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -17,7 +17,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
 import { formatDate, initials } from "@/lib/utils";
-import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment } from "@/lib/types";
+import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
+
+
+function pastelHex(hex: string, whiteShare = 0.72) {
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return hex;
+  const parts = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+  const mixed = parts.map((channel) => Math.round(channel * (1 - whiteShare) + 255 * whiteShare));
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
 
 async function apiJson<T = Record<string, unknown>>(response: Response, fallback: string): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -34,6 +43,7 @@ export default function ProjectBoardPage() {
   const [columns, setColumns] = useState<BoardColumn[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [stickers, setStickers] = useState<Sticker[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +57,9 @@ export default function ProjectBoardPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
   const openedLinkedTask = useRef(false);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const coverTaskRef = useRef<string | null>(null);
+  const [newStickerName, setNewStickerName] = useState("");
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
 
@@ -60,6 +73,7 @@ export default function ProjectBoardPage() {
         tasks: Task[];
         members: ProjectMember[];
         profiles: Profile[];
+        stickers: Sticker[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -74,6 +88,7 @@ export default function ProjectBoardPage() {
       }
       setMembers(data.members ?? []);
       setProfiles(data.profiles ?? []);
+      setStickers(data.stickers ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -135,7 +150,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function updateTask(taskId: string, patch: { title?: string; color?: string }) {
+  async function updateTask(taskId: string, patch: { title?: string; color?: string; completed?: boolean; archived?: boolean; coverUrl?: string | null }) {
     try {
       const response = await fetch(`/api/tasks/${taskId}`, {
         method: "PATCH",
@@ -155,6 +170,158 @@ export default function ProjectBoardPage() {
       setNotice("Ссылка на задачу скопирована.");
     } catch {
       setError("Не удалось скопировать ссылку автоматически.");
+    }
+  }
+
+  async function duplicateTask(taskId: string) {
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/duplicate`, { method: "POST" });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось дублировать задачу");
+      setTasks((current) => [...current, data.task]);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось дублировать задачу");
+    }
+  }
+
+  async function reorderTask(taskId: string, targetColumn: BoardColumn, beforeTaskId?: string) {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const ordered = tasks
+      .filter((item) => item.column_id === targetColumn.id && item.id !== taskId && !item.archived_at)
+      .sort((a, b) => a.position - b.position)
+      .map((item) => item.id);
+    const beforeIndex = beforeTaskId ? ordered.indexOf(beforeTaskId) : -1;
+    ordered.splice(beforeIndex >= 0 ? beforeIndex : ordered.length, 0, taskId);
+    const previousTasks = tasks;
+    setTasks((current) => current.map((item) => {
+      const index = ordered.indexOf(item.id);
+      return index >= 0 ? { ...item, column_id: targetColumn.id, position: index } : item;
+    }));
+    try {
+      const response = await fetch(`/api/projects/${projectId}/reorder-tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columnId: targetColumn.id, taskIds: ordered }),
+      });
+      await apiJson(response, "Не удалось изменить порядок задач");
+    } catch (actionError) {
+      setTasks(previousTasks);
+      setError(actionError instanceof Error ? actionError.message : "Не удалось изменить порядок задач");
+    }
+  }
+
+  async function duplicateColumn(column: BoardColumn) {
+    try {
+      const response = await fetch(`/api/columns/${column.id}/duplicate`, { method: "POST" });
+      const data = await apiJson<{ column: BoardColumn; tasks: Task[] }>(response, "Не удалось дублировать колонку");
+      setColumns((current) => [...current, data.column]);
+      setTasks((current) => [...current, ...data.tasks]);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось дублировать колонку");
+    }
+  }
+
+  async function moveColumn(column: BoardColumn, direction: -1 | 1) {
+    const ordered = [...columns].sort((a, b) => a.position - b.position);
+    const index = ordered.findIndex((item) => item.id === column.id);
+    const other = ordered[index + direction];
+    if (!other) return;
+    try {
+      await Promise.all([
+        fetch(`/api/columns/${column.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: other.position }) }),
+        fetch(`/api/columns/${other.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: column.position }) }),
+      ]);
+      setColumns((current) => current.map((item) => {
+        if (item.id === column.id) return { ...item, position: other.position };
+        if (item.id === other.id) return { ...item, position: column.position };
+        return item;
+      }).sort((a, b) => a.position - b.position));
+    } catch {
+      setError("Не удалось переместить колонку");
+    }
+  }
+
+  async function archiveColumnTasks(column: BoardColumn, onlyCompleted: boolean) {
+    const targets = tasks.filter((task) => task.column_id === column.id && !task.archived_at && (!onlyCompleted || task.completed_at));
+    if (!targets.length || !window.confirm(onlyCompleted ? "Архивировать выполненные задачи в колонке?" : "Архивировать все задачи в колонке?")) return;
+    try {
+      await Promise.all(targets.map((task) => fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: true }),
+      })));
+      const now = new Date().toISOString();
+      setTasks((current) => current.map((task) => targets.some((item) => item.id === task.id) ? { ...task, archived_at: now } : task));
+    } catch {
+      setError("Не удалось архивировать задачи");
+    }
+  }
+
+  async function createSticker(event: FormEvent) {
+    event.preventDefault();
+    const name = newStickerName.trim();
+    if (!name) return;
+    try {
+      const response = await fetch(`/api/projects/${projectId}/stickers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, color: ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#e9d5ff"][stickers.length % 5] }),
+      });
+      const data = await apiJson<{ sticker: Sticker }>(response, "Не удалось создать стикер");
+      setStickers((current) => [...current, data.sticker]);
+      setNewStickerName("");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось создать стикер");
+    }
+  }
+
+  async function toggleSticker(task: Task, sticker: Sticker) {
+    const assigned = Boolean(task.sticker_ids?.includes(sticker.id));
+    try {
+      const response = await fetch(`/api/tasks/${task.id}/stickers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stickerId: sticker.id, assigned: !assigned }),
+      });
+      await apiJson(response, "Не удалось обновить стикер");
+      setTasks((current) => current.map((item) => item.id === task.id ? {
+        ...item,
+        sticker_ids: assigned ? (item.sticker_ids ?? []).filter((id) => id !== sticker.id) : [...(item.sticker_ids ?? []), sticker.id],
+      } : item));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось обновить стикер");
+    }
+  }
+
+  function chooseCover(taskId: string) {
+    coverTaskRef.current = taskId;
+    coverInputRef.current?.click();
+  }
+
+  async function onCoverSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    const taskId = coverTaskRef.current;
+    event.target.value = "";
+    if (!file || !taskId) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const image = new Image();
+        const url = URL.createObjectURL(file);
+        image.onload = () => {
+          const scale = Math.min(1, 900 / image.width);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(image.width * scale);
+          canvas.height = Math.round(image.height * scale);
+          canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        image.onerror = reject;
+        image.src = url;
+      });
+      await updateTask(taskId, { coverUrl: dataUrl });
+    } catch {
+      setError("Не удалось загрузить обложку");
     }
   }
 
@@ -208,22 +375,8 @@ export default function ProjectBoardPage() {
     event.preventDefault();
     const taskId = event.dataTransfer.getData("text/plain");
     const task = tasks.find((item) => item.id === taskId);
-    if (!task || task.column_id === targetColumn.id) return;
-
-    const targetPosition = tasks.filter((item) => item.column_id === targetColumn.id).length;
-    const previousTasks = tasks;
-    setTasks((current) => current.map((item) => item.id === taskId ? { ...item, column_id: targetColumn.id, position: targetPosition } : item));
-    try {
-      const response = await fetch(`/api/tasks/${taskId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columnId: targetColumn.id, position: targetPosition }),
-      });
-      await apiJson(response, "Не удалось переместить задачу");
-    } catch (actionError) {
-      setTasks(previousTasks);
-      setError(actionError instanceof Error ? actionError.message : "Не удалось переместить задачу");
-    }
+    if (!task) return;
+    await reorderTask(taskId, targetColumn);
   }
 
   async function inviteMember(event: FormEvent) {
@@ -304,19 +457,31 @@ export default function ProjectBoardPage() {
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-white/85 p-2 shadow-sm backdrop-blur">
+          {stickers.map((sticker) => (
+            <span key={sticker.id} className="rounded-full border border-white/70 px-3 py-1 text-xs font-medium text-slate-700" style={{ backgroundColor: sticker.color }}>{sticker.name}</span>
+          ))}
+          {isOwner && (
+            <form onSubmit={createSticker} className="flex items-center gap-2">
+              <Input value={newStickerName} onChange={(event) => setNewStickerName(event.target.value)} placeholder="Новый стикер" className="h-8 w-40 bg-white text-xs" />
+              <Button size="sm" variant="secondary" className="h-8"><Plus className="h-3.5 w-3.5" /> Создать</Button>
+            </form>
+          )}
+        </div>
+
         {dataLoading ? (
           <div className="flex justify-center py-16 text-slate-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем доску...</div>
         ) : (
           <div className="flex min-h-[calc(100vh-12rem)] items-start gap-4 pb-6">
             {columns.map((column) => {
-              const columnTasks = tasks.filter((task) => task.column_id === column.id).sort((a, b) => a.position - b.position);
+              const columnTasks = tasks.filter((task) => task.column_id === column.id && !task.archived_at).sort((a, b) => a.position - b.position);
               return (
                 <section
                   key={column.id}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={(event) => onColumnDrop(event, column)}
-                  style={{ backgroundColor: `${column.color}22` }}
-                  className="flex w-80 shrink-0 flex-col rounded-2xl bg-slate-100/90 p-3 shadow-inner backdrop-blur-sm"
+                  style={{ backgroundColor: pastelHex(column.color) }}
+                  className="flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
                 >
                   <div className="mb-3 flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
@@ -333,6 +498,11 @@ export default function ProjectBoardPage() {
                           const title = window.prompt("Новое название колонки", column.title)?.trim();
                           if (title) void updateColumn(column, { title });
                         }}>Переименовать</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, false)}><Archive className="mr-2 h-4 w-4" /> Архивировать все задачи</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, true)}>Архивировать выполненные</DropdownMenuItem>
+                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === 0} onSelect={() => void moveColumn(column, -1)}>Переместить влево</DropdownMenuItem>
+                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === columns.length - 1} onSelect={() => void moveColumn(column, 1)}>Переместить вправо</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => void duplicateColumn(column)}><Copy className="mr-2 h-4 w-4" /> Дублировать</DropdownMenuItem>
                         <div className="px-2 py-2">
                           <p className="mb-2 text-xs font-medium text-slate-500">Цвет колонки</p>
                           <div className="grid grid-cols-6 gap-1.5">
@@ -346,7 +516,17 @@ export default function ProjectBoardPage() {
                     </DropdownMenu>
                   </div>
 
-                  <div className="flex flex-1 flex-col gap-2">
+                  <form onSubmit={(event) => createTask(event, column)} className="mb-3 flex gap-2">
+                    <Input
+                      value={newTaskTitles[column.id] ?? ""}
+                      onChange={(event) => setNewTaskTitles((current) => ({ ...current, [column.id]: event.target.value }))}
+                      placeholder="+ Добавить задачу"
+                      className="h-9 border-0 bg-white/85 shadow-sm"
+                    />
+                    <Button size="icon" className="h-9 w-9 shrink-0" variant="secondary"><Plus className="h-4 w-4" /></Button>
+                  </form>
+
+                  <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
                       const assignee = task.assignee_id ? profilesById.get(task.assignee_id) : null;
                       return (
@@ -354,60 +534,95 @@ export default function ProjectBoardPage() {
                           key={task.id}
                           draggable
                           onDragStart={(event) => onTaskDragStart(event, task.id)}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
+                          }}
                           onClick={() => setSelectedTask(task)}
                           style={{ backgroundColor: task.color }}
-                          className="cursor-grab rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
+                          className="cursor-grab overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
                         >
-                          <div className="mb-2 flex items-start justify-between gap-2">
-                            <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>
-                            <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
-                              <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-56">
-                                  <DropdownMenuItem onSelect={() => {
-                                    const title = window.prompt("Новое название задачи", task.title)?.trim();
-                                    if (title) void updateTask(task.id, { title });
-                                  }}>Переименовать</DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={() => void copyTaskLink(task.id)}><Link2 className="mr-2 h-4 w-4" /> Копировать ссылку</DropdownMenuItem>
-                                  <div className="px-2 py-2">
-                                    <p className="mb-2 text-xs font-medium text-slate-500">Цвет задачи</p>
-                                    <div className="grid grid-cols-8 gap-1.5">
-                                      {["#ffffff", "#dbeafe", "#dcfce7", "#fef9c3", "#ffedd5", "#fee2e2", "#f3e8ff", "#e0f2fe"].map((color) => (
-                                        <DropdownMenuItem asChild key={color}><button type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateTask(task.id, { color })} /></DropdownMenuItem>
-                                      ))}
+                          {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
+                          {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}
+                          <div className="p-3">
+                            <div className="mb-2 flex items-start gap-2">
+                              <button
+                                type="button"
+                                aria-label={task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
+                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${task.completed_at ? "border-green-600 bg-green-500 text-white" : "border-slate-300 bg-white text-transparent hover:border-green-500"}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void updateTask(task.id, { completed: !task.completed_at });
+                                }}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <h3 className={`min-w-0 flex-1 text-sm font-medium leading-5 ${task.completed_at ? "text-slate-400 line-through" : ""}`}>{task.title}</h3>
+                              <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="icon" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-64">
+                                    <DropdownMenuItem onSelect={() => void updateTask(task.id, { completed: !task.completed_at })}>
+                                      <Check className="mr-2 h-4 w-4" /> {task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => {
+                                      const title = window.prompt("Новое название задачи", task.title)?.trim();
+                                      if (title) void updateTask(task.id, { title });
+                                    }}>Переименовать</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => void duplicateTask(task.id)}><Copy className="mr-2 h-4 w-4" /> Дублировать</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => chooseCover(task.id)}><ImagePlus className="mr-2 h-4 w-4" /> Загрузить обложку…</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => void copyTaskLink(task.id)}><Link2 className="mr-2 h-4 w-4" /> Копировать ссылку</DropdownMenuItem>
+                                    <div className="px-2 py-1 text-xs font-medium text-slate-500">Переместить</div>
+                                    {columns.filter((target) => target.id !== task.column_id).map((target) => (
+                                      <DropdownMenuItem key={target.id} onSelect={() => void reorderTask(task.id, target)}>→ {target.title}</DropdownMenuItem>
+                                    ))}
+                                    <div className="px-2 py-1 text-xs font-medium text-slate-500">Стикеры</div>
+                                    {stickers.length === 0 ? <div className="px-2 py-1 text-xs text-slate-400">Сначала создайте стикер над доской</div> : stickers.map((sticker) => (
+                                      <DropdownMenuItem key={sticker.id} onSelect={() => void toggleSticker(task, sticker)}>
+                                        <span className="mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-slate-300" style={{ backgroundColor: sticker.color }}>{task.sticker_ids?.includes(sticker.id) ? "✓" : ""}</span>
+                                        {sticker.name}
+                                      </DropdownMenuItem>
+                                    ))}
+                                    <div className="px-2 py-2">
+                                      <p className="mb-2 text-xs font-medium text-slate-500">Цвет задачи</p>
+                                      <div className="grid grid-cols-8 gap-1.5">
+                                        {["#ffffff", "#dbeafe", "#dcfce7", "#fef9c3", "#ffedd5", "#fee2e2", "#f3e8ff", "#e0f2fe"].map((color) => (
+                                          <DropdownMenuItem asChild key={color}><button type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateTask(task.id, { color })} /></DropdownMenuItem>
+                                        ))}
+                                      </div>
                                     </div>
-                                  </div>
-                                  <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteTaskFromBoard(task.id)}>Удалить</DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                                    <DropdownMenuItem onSelect={() => void updateTask(task.id, { archived: true })}><Archive className="mr-2 h-4 w-4" /> Поместить в архив</DropdownMenuItem>
+                                    <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteTaskFromBoard(task.id)}>Удалить</DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
                             </div>
-                          </div>
-                          {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
-                          <div className="flex items-center justify-between text-xs text-slate-500">
-                            <span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{formatDate(task.due_date)}</span>
-                            {assignee ? (
-                              <Avatar className="h-6 w-6"><AvatarFallback className="text-[10px]">{initials(assignee.full_name, assignee.email)}</AvatarFallback></Avatar>
-                            ) : (
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-[10px]">?</span>
-                            )}
+                            {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
+                            <div className="mb-2 flex flex-wrap gap-1.5">
+                              <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
+                              {(task.sticker_ids ?? []).map((stickerId) => {
+                                const sticker = stickers.find((item) => item.id === stickerId);
+                                return sticker ? <span key={stickerId} className="rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-700" style={{ backgroundColor: sticker.color }}>{sticker.name}</span> : null;
+                              })}
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-slate-500">
+                              <span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{formatDate(task.due_date)}</span>
+                              {assignee ? (
+                                <Avatar className="h-6 w-6"><AvatarFallback className="text-[10px]">{initials(assignee.full_name, assignee.email)}</AvatarFallback></Avatar>
+                              ) : (
+                                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-[10px]">?</span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
                     })}
                   </div>
 
-                  <form onSubmit={(event) => createTask(event, column)} className="mt-3 flex gap-2">
-                    <Input
-                      value={newTaskTitles[column.id] ?? ""}
-                      onChange={(event) => setNewTaskTitles((current) => ({ ...current, [column.id]: event.target.value }))}
-                      placeholder="Новая задача"
-                      className="h-9 bg-white"
-                    />
-                    <Button size="icon" className="h-9 w-9 shrink-0" variant="secondary"><Plus className="h-4 w-4" /></Button>
-                  </form>
                 </section>
               );
             })}
@@ -419,6 +634,8 @@ export default function ProjectBoardPage() {
           </div>
         )}
       </main>
+
+      <input ref={coverInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => void onCoverSelected(event)} />
 
       <Dialog open={inviteOpen} onOpenChange={(open) => {
         setInviteOpen(open);

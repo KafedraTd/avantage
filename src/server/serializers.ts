@@ -53,6 +53,9 @@ export function serializeTask(task: Task) {
     assignee_id: task.assigneeId,
     responsible_id: task.responsibleId,
     color: task.color,
+    cover_url: task.coverUrl,
+    completed_at: task.completedAt?.toISOString() ?? null,
+    archived_at: task.archivedAt?.toISOString() ?? null,
     position: task.position,
     created_by: task.createdById,
     created_at: task.createdAt.toISOString(),
@@ -67,5 +70,15 @@ export function serializeComment(comment: Comment) {
     user_id: comment.userId,
     content: comment.content,
     created_at: comment.createdAt.toISOString(),
+  };
+}
+
+export function serializeSticker(sticker: { id: string; projectId: string; name: string; color: string; position: number }) {
+  return {
+    id: sticker.id,
+    project_id: sticker.projectId,
+    name: sticker.name,
+    color: sticker.color,
+    position: sticker.position,
   };
 }

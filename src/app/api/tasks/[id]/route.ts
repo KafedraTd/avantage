@@ -17,6 +17,9 @@ const updateSchema = z.object({
   assigneeId: z.string().uuid().nullable().optional(),
   responsibleId: z.string().uuid().nullable().optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  coverUrl: z.string().max(1500000).nullable().optional(),
+  completed: z.boolean().optional(),
+  archived: z.boolean().optional(),
   columnId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
 });
@@ -61,6 +64,9 @@ export async function PATCH(request: Request, { params }: Context) {
       assigneeId?: string | null;
       responsibleId?: string | null;
       color?: string;
+      coverUrl?: string | null;
+      completedAt?: Date | null;
+      archivedAt?: Date | null;
       columnId?: string;
       position?: number;
     } = {};
@@ -71,12 +77,15 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
     if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
     if (input.color !== undefined) data.color = input.color;
+    if (input.coverUrl !== undefined) data.coverUrl = input.coverUrl;
+    if (input.completed !== undefined) data.completedAt = input.completed ? new Date() : null;
+    if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
 
-    const updated = await prisma.task.update({ where: { id }, data });
+    const updated = await prisma.task.update({ where: { id }, data, include: { stickers: true } });
     publishProjectEvent(task.projectId);
-    return NextResponse.json({ task: serializeTask(updated) });
+    return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить задачу");
   }

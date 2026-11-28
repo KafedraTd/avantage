@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { publishProjectEvent } from "@/server/events";
-import { serializeColumn, serializeMember, serializeProject, serializeTask, serializeUser } from "@/server/serializers";
+import { serializeColumn, serializeMember, serializeProject, serializeSticker, serializeTask, serializeUser } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,8 @@ export async function GET(_request: Request, { params }: Context) {
       where: { id },
       include: {
         columns: { orderBy: { position: "asc" } },
-        tasks: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+        tasks: { include: { stickers: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+        stickers: { orderBy: { position: "asc" } },
         members: { include: { user: true }, orderBy: { createdAt: "asc" } },
       },
     });
@@ -30,7 +31,8 @@ export async function GET(_request: Request, { params }: Context) {
     return NextResponse.json({
       project: serializeProject(project),
       columns: project.columns.map(serializeColumn),
-      tasks: project.tasks.map(serializeTask),
+      tasks: project.tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) })),
+      stickers: project.stickers.map(serializeSticker),
       members: project.members.map(serializeMember),
       profiles: project.members.map((member) => serializeUser(member.user)),
     });

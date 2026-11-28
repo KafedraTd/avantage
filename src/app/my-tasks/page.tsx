@@ -35,8 +35,8 @@ export default function MyTasksPage() {
   }, [user]);
 
   if (loading) return <LoadingScreen label="Проверяем авторизацию..." />;
-  const current = tasks;
-  const completed: MyTask[] = [];
+  const current = tasks.filter((task) => !task.completed_at);
+  const completed = tasks.filter((task) => task.completed_at);
 
   return (
     <AppShell user={user}>

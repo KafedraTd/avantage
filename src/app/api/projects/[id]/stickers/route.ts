@@ -1,0 +1,33 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { publishProjectEvent } from "@/server/events";
+import { prisma } from "@/server/prisma";
+import { serializeSticker } from "@/server/serializers";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ id: string }> };
+const schema = z.object({
+  name: z.string().trim().min(1).max(80),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#dbeafe"),
+});
+
+export async function POST(request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+    if (membership.role === "member") return badRequest("Создавать стикеры может только владелец или управляющий", 403);
+    const parsed = schema.safeParse(await request.json());
+    if (!parsed.success) return badRequest("Некорректные данные стикера");
+    const position = await prisma.sticker.count({ where: { projectId: id } });
+    const sticker = await prisma.sticker.create({ data: { projectId: id, name: parsed.data.name, color: parsed.data.color, position } });
+    publishProjectEvent(id);
+    return NextResponse.json({ sticker: serializeSticker(sticker) }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error, "Не удалось создать стикер");
+  }
+}
