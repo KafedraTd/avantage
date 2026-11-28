@@ -1,0 +1,87 @@
+"use client";
+
+import { ReactNode, useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { BarChart3, Building2, FolderKanban, ListTodo, LogOut, MessageSquare, Newspaper, UserRound } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import type { Profile, Project } from "@/lib/types";
+import { cn, initials } from "@/lib/utils";
+
+function NavLink({ href, icon: Icon, children, active }: { href: string; icon: typeof UserRound; children: ReactNode; active?: boolean }) {
+  return (
+    <Link href={href} className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white", active && "bg-white/15 text-white")}>
+      <Icon className="h-4 w-4 shrink-0" />
+      <span className="truncate">{children}</span>
+    </Link>
+  );
+}
+
+export function AppShell({ user, children, activeProjectId }: { user: Profile | null; children: ReactNode; activeProjectId?: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const displayName = user?.full_name || user?.email || "Пользователь";
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/projects", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json().catch(() => ({}));
+        if (active) setProjects(data.projects ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+    router.refresh();
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <aside className="fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-[#17262f] text-white shadow-xl">
+        <div className="border-b border-white/10 p-4">
+          <Link href="/profile" className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-white/10">
+            <Avatar className="h-9 w-9 bg-amber-500 text-slate-950">
+              <AvatarFallback>{initials(displayName, user?.email)}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">Мой профиль</p>
+              <p className="truncate text-xs text-slate-400">{displayName}</p>
+            </div>
+          </Link>
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          <NavLink href="/my-tasks" icon={ListTodo} active={pathname === "/my-tasks"}>Мои задачи</NavLink>
+          <NavLink href="/company" icon={Building2} active={pathname === "/company"}>Моя компания</NavLink>
+          <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Проекты</div>
+          <NavLink href="/dashboard" icon={FolderKanban} active={pathname === "/dashboard"}>Все проекты</NavLink>
+          {projects.map((project) => (
+            <Link key={project.id} href={`/projects/${project.id}`} className={cn("ml-4 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-300 transition-colors hover:bg-white/10 hover:text-white", activeProjectId === project.id && "bg-white/15 text-white")}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
+              <span className="truncate">{project.name}</span>
+            </Link>
+          ))}
+        </nav>
+
+        <div className="space-y-1 border-t border-white/10 p-3 text-slate-400">
+          <div className="flex items-center gap-3 px-3 py-2 text-sm"><MessageSquare className="h-4 w-4" /> Мессенджер <span className="ml-auto text-[10px]">скоро</span></div>
+          <div className="flex items-center gap-3 px-3 py-2 text-sm"><Newspaper className="h-4 w-4" /> Лента событий <span className="ml-auto text-[10px]">скоро</span></div>
+          <div className="flex items-center gap-3 px-3 py-2 text-sm"><BarChart3 className="h-4 w-4" /> Отчёты <span className="ml-auto text-[10px]">скоро</span></div>
+          <Button variant="ghost" className="mt-2 w-full justify-start text-slate-300 hover:bg-white/10 hover:text-white" onClick={signOut}>
+            <LogOut className="h-4 w-4" /> Выйти
+          </Button>
+        </div>
+      </aside>
+      <div className="min-h-screen pl-60">{children}</div>
+    </div>
+  );
+}

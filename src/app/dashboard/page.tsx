@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, FolderKanban, Loader2, Plus, Users } from "lucide-react";
-import { AppHeader } from "@/components/layout/app-header";
+import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,8 +81,7 @@ export default function DashboardPage() {
   if (loading) return <LoadingScreen label="Проверяем авторизацию..." />;
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <AppHeader user={user} />
+    <AppShell user={user}>
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 md:px-6">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div>
@@ -170,6 +169,6 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

@@ -51,6 +51,8 @@ export function serializeTask(task: Task) {
     priority: task.priority,
     due_date: task.dueDate ? task.dueDate.toISOString().slice(0, 10) : null,
     assignee_id: task.assigneeId,
+    responsible_id: task.responsibleId,
+    color: task.color,
     position: task.position,
     created_by: task.createdById,
     created_at: task.createdAt.toISOString(),

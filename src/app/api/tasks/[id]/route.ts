@@ -15,6 +15,8 @@ const updateSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   assigneeId: z.string().uuid().nullable().optional(),
+  responsibleId: z.string().uuid().nullable().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   columnId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
 });
@@ -43,11 +45,12 @@ export async function PATCH(request: Request, { params }: Context) {
       const column = await prisma.boardColumn.findFirst({ where: { id: input.columnId, projectId: task.projectId } });
       if (!column) return badRequest("Колонка не найдена в этом проекте", 404);
     }
-    if (input.assigneeId) {
-      const assigneeMembership = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: task.projectId, userId: input.assigneeId } },
+    for (const [userId, message] of [[input.assigneeId, "Исполнитель должен быть участником проекта"], [input.responsibleId, "Ответственный должен быть участником проекта"]] as const) {
+      if (!userId) continue;
+      const member = await prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId: task.projectId, userId } },
       });
-      if (!assigneeMembership) return badRequest("Исполнитель должен быть участником проекта", 400);
+      if (!member) return badRequest(message, 400);
     }
 
     const data: {
@@ -56,6 +59,8 @@ export async function PATCH(request: Request, { params }: Context) {
       priority?: "low" | "medium" | "high" | "urgent";
       dueDate?: Date | null;
       assigneeId?: string | null;
+      responsibleId?: string | null;
+      color?: string;
       columnId?: string;
       position?: number;
     } = {};
@@ -64,6 +69,8 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.priority !== undefined) data.priority = input.priority;
     if (input.dueDate !== undefined) data.dueDate = input.dueDate ? new Date(`${input.dueDate}T00:00:00.000Z`) : null;
     if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
+    if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
+    if (input.color !== undefined) data.color = input.color;
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
 

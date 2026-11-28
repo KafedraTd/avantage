@@ -1,15 +1,16 @@
 "use client";
 
-import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CalendarDays, Loader2, MessageSquare, Plus, Trash2, UserPlus } from "lucide-react";
-import { AppHeader } from "@/components/layout/app-header";
+import { ArrowLeft, CalendarDays, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, Trash2, UserPlus } from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,6 +46,7 @@ export default function ProjectBoardPage() {
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
+  const openedLinkedTask = useRef(false);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
 
@@ -62,6 +64,14 @@ export default function ProjectBoardPage() {
       setProject(data.project);
       setColumns(data.columns ?? []);
       setTasks(data.tasks ?? []);
+      if (!openedLinkedTask.current) {
+        const linkedTaskId = new URLSearchParams(window.location.search).get("task");
+        const linkedTask = (data.tasks ?? []).find((task) => task.id === linkedTaskId);
+        if (linkedTask) {
+          openedLinkedTask.current = true;
+          setSelectedTask(linkedTask);
+        }
+      }
       setMembers(data.members ?? []);
       setProfiles(data.profiles ?? []);
       setError(null);
@@ -111,6 +121,43 @@ export default function ProjectBoardPage() {
     }
   }
 
+  async function updateColumn(column: BoardColumn, patch: { title?: string; color?: string }) {
+    try {
+      const response = await fetch(`/api/columns/${column.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await apiJson<{ column: BoardColumn }>(response, "Не удалось обновить колонку");
+      setColumns((current) => current.map((item) => item.id === column.id ? data.column : item));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось обновить колонку");
+    }
+  }
+
+  async function updateTask(taskId: string, patch: { title?: string; color?: string }) {
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось обновить задачу");
+      setTasks((current) => current.map((item) => item.id === taskId ? data.task : item));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось обновить задачу");
+    }
+  }
+
+  async function copyTaskLink(taskId: string) {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/projects/${projectId}?task=${taskId}`);
+      setNotice("Ссылка на задачу скопирована.");
+    } catch {
+      setError("Не удалось скопировать ссылку автоматически.");
+    }
+  }
+
   async function deleteColumn(columnId: string) {
     if (!window.confirm("Удалить колонку вместе со всеми задачами внутри?")) return;
     try {
@@ -120,6 +167,17 @@ export default function ProjectBoardPage() {
       setTasks((current) => current.filter((task) => task.column_id !== columnId));
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось удалить колонку");
+    }
+  }
+
+  async function deleteTaskFromBoard(taskId: string) {
+    if (!window.confirm("Удалить задачу вместе с комментариями?")) return;
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+      await apiJson(response, "Не удалось удалить задачу");
+      setTasks((current) => current.filter((item) => item.id !== taskId));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Не удалось удалить задачу");
     }
   }
 
@@ -216,9 +274,9 @@ export default function ProjectBoardPage() {
   const isOwner = project?.owner_id === user?.id;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
-      <AppHeader user={user} />
-      <div className="border-b border-slate-200 bg-white">
+    <AppShell user={user} activeProjectId={project?.id}>
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#155e7d] via-[#23799d] to-[#17485f]">
+      <div className="border-b border-white/10 bg-[#17262f]/90 text-white backdrop-blur">
         <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Button asChild variant="ghost" size="icon"><Link href="/dashboard"><ArrowLeft className="h-4 w-4" /></Link></Button>
@@ -265,7 +323,26 @@ export default function ProjectBoardPage() {
                       <h2 className="font-semibold">{column.title}</h2>
                       <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500">{columnTasks.length}</span>
                     </div>
-                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => deleteColumn(column.id)}><Trash2 className="h-3.5 w-3.5 text-slate-400" /></Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-4 w-4 text-slate-500" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52">
+                        <DropdownMenuItem onSelect={() => {
+                          const title = window.prompt("Новое название колонки", column.title)?.trim();
+                          if (title) void updateColumn(column, { title });
+                        }}>Переименовать</DropdownMenuItem>
+                        <div className="px-2 py-2">
+                          <p className="mb-2 text-xs font-medium text-slate-500">Цвет колонки</p>
+                          <div className="grid grid-cols-6 gap-1.5">
+                            {["#e2e8f0", "#bfdbfe", "#bbf7d0", "#fef08a", "#fed7aa", "#fecaca"].map((color) => (
+                              <button key={color} type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateColumn(column, { color })} />
+                            ))}
+                          </div>
+                        </div>
+                        <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteColumn(column.id)}>Удалить</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
 
                   <div className="flex flex-1 flex-col gap-2">
@@ -277,11 +354,35 @@ export default function ProjectBoardPage() {
                           draggable
                           onDragStart={(event) => onTaskDragStart(event, task.id)}
                           onClick={() => setSelectedTask(task)}
+                          style={{ backgroundColor: task.color }}
                           className="cursor-grab rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
                         >
                           <div className="mb-2 flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-medium leading-5">{task.title}</h3>
-                            <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
+                            <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>
+                            <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
+                              <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuItem onSelect={() => {
+                                    const title = window.prompt("Новое название задачи", task.title)?.trim();
+                                    if (title) void updateTask(task.id, { title });
+                                  }}>Переименовать</DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => void copyTaskLink(task.id)}><Link2 className="mr-2 h-4 w-4" /> Копировать ссылку</DropdownMenuItem>
+                                  <div className="px-2 py-2">
+                                    <p className="mb-2 text-xs font-medium text-slate-500">Цвет задачи</p>
+                                    <div className="grid grid-cols-8 gap-1.5">
+                                      {["#ffffff", "#dbeafe", "#dcfce7", "#fef9c3", "#ffedd5", "#fee2e2", "#f3e8ff", "#e0f2fe"].map((color) => (
+                                        <button key={color} type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateTask(task.id, { color })} />
+                                      ))}
+                                    </div>
+                                  </div>
+                                  <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteTaskFromBoard(task.id)}>Удалить</DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
                           </div>
                           {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
                           <div className="flex items-center justify-between text-xs text-slate-500">
@@ -370,6 +471,7 @@ export default function ProjectBoardPage() {
         }}
       />
     </div>
+    </AppShell>
   );
 }
 
@@ -431,6 +533,8 @@ function TaskDialog({
       priority: draft.priority,
       dueDate: draft.due_date || null,
       assigneeId: draft.assignee_id || null,
+      responsibleId: draft.responsible_id || null,
+      color: draft.color,
       columnId: draft.column_id,
     };
     try {
@@ -517,6 +621,19 @@ function TaskDialog({
               <div className="space-y-2">
                 <Label>Исполнитель</Label>
                 <Select value={draft.assignee_id ?? "none"} onValueChange={(value) => setDraft({ ...draft, assignee_id: value === "none" ? null : value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Не назначен</SelectItem>
+                    {members.map((member) => {
+                      const profile = profilesById.get(member.user_id);
+                      return <SelectItem key={member.user_id} value={member.user_id}>{profile?.full_name || profile?.email || "Участник"}</SelectItem>;
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Ответственный</Label>
+                <Select value={draft.responsible_id ?? "none"} onValueChange={(value) => setDraft({ ...draft, responsible_id: value === "none" ? null : value })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Не назначен</SelectItem>
