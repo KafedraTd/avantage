@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: Context) {
 
     const position = await prisma.boardColumn.count({ where: { projectId: id } });
     const column = await prisma.boardColumn.create({
-      data: { projectId: id, title: parsed.data.title, position },
+      data: { projectId: id, title: parsed.data.title, position, color: "#e2e8f0" },
     });
     publishProjectEvent(id);
     return NextResponse.json({ column: serializeColumn(column) }, { status: 201 });
