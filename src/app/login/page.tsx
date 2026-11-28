@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, MouseEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckSquare, Loader2 } from "lucide-react";
@@ -15,6 +15,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  function openSignup(event: MouseEvent<HTMLAnchorElement>) {
+    const requestedNext = new URLSearchParams(window.location.search).get("next");
+    if (requestedNext?.startsWith("/") && !requestedNext.startsWith("//")) {
+      event.preventDefault();
+      router.push(`/signup?next=${encodeURIComponent(requestedNext)}`);
+    }
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -67,7 +75,7 @@ export default function LoginPage() {
               </Button>
             </form>
             <p className="mt-5 text-center text-sm text-slate-600">
-              Нет аккаунта? <Link className="font-medium text-blue-600 hover:underline" href="/signup">Зарегистрироваться</Link>
+              Нет аккаунта? <Link className="font-medium text-blue-600 hover:underline" href="/signup" onClick={openSignup}>Зарегистрироваться</Link>
             </p>
           </CardContent>
         </Card>
