@@ -6,11 +6,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avantage}
       POSTGRES_DB: ${POSTGRES_DB:-avantage}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,7 +21,9 @@ services:
       context: .
       target: migrator
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-avantage}:${POSTGRES_PASSWORD:-avantage}@db:5432/${POSTGRES_DB:-avantage}?schema=public
+      POSTGRES_USER: ${POSTGRES_USER:-avantage}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avantage}
+      POSTGRES_DB: ${POSTGRES_DB:-avantage}
     depends_on:
       db:
         condition: service_healthy
@@ -31,7 +33,9 @@ services:
     build:
       context: .
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-avantage}:${POSTGRES_PASSWORD:-avantage}@db:5432/${POSTGRES_DB:-avantage}?schema=public
+      POSTGRES_USER: ${POSTGRES_USER:-avantage}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avantage}
+      POSTGRES_DB: ${POSTGRES_DB:-avantage}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
       - "3000:3000"
