@@ -14,7 +14,6 @@ export async function GET() {
       where: { OR: [{ assigneeId: user.id }, { responsibleId: user.id }] },
       include: { project: true, column: true },
       orderBy: { updatedAt: "desc" },
-      take: 100,
     });
     return NextResponse.json({
       tasks: tasks.map((task) => ({

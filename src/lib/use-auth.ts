@@ -15,7 +15,7 @@ export function useRequireAuth() {
       .then(async (response) => {
         if (!active) return;
         if (!response.ok) {
-          router.replace("/login");
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
         const data = await response.json();

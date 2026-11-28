@@ -337,7 +337,7 @@ export default function ProjectBoardPage() {
                           <p className="mb-2 text-xs font-medium text-slate-500">Цвет колонки</p>
                           <div className="grid grid-cols-6 gap-1.5">
                             {["#e2e8f0", "#bfdbfe", "#bbf7d0", "#fef08a", "#fed7aa", "#fecaca"].map((color) => (
-                              <button key={color} type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateColumn(column, { color })} />
+                              <DropdownMenuItem asChild key={color}><button type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateColumn(column, { color })} /></DropdownMenuItem>
                             ))}
                           </div>
                         </div>
@@ -376,7 +376,7 @@ export default function ProjectBoardPage() {
                                     <p className="mb-2 text-xs font-medium text-slate-500">Цвет задачи</p>
                                     <div className="grid grid-cols-8 gap-1.5">
                                       {["#ffffff", "#dbeafe", "#dcfce7", "#fef9c3", "#ffedd5", "#fee2e2", "#f3e8ff", "#e0f2fe"].map((color) => (
-                                        <button key={color} type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateTask(task.id, { color })} />
+                                        <DropdownMenuItem asChild key={color}><button type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateTask(task.id, { color })} /></DropdownMenuItem>
                                       ))}
                                     </div>
                                   </div>
@@ -522,6 +522,7 @@ function TaskDialog({
 
   if (!task || !draft) return null;
   const taskId = task.id;
+  const initialResponsibleId = task.responsible_id;
 
   async function saveTask(event: FormEvent) {
     event.preventDefault();
@@ -534,8 +535,7 @@ function TaskDialog({
       priority: draft.priority,
       dueDate: draft.due_date || null,
       assigneeId: draft.assignee_id || null,
-      responsibleId: draft.responsible_id || null,
-      color: draft.color,
+      ...(draft.responsible_id !== initialResponsibleId ? { responsibleId: draft.responsible_id || null } : {}),
       columnId: draft.column_id,
     };
     try {

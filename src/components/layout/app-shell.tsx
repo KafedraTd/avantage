@@ -46,7 +46,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
 
   return (
     <div className="min-h-screen bg-slate-100">
-      <aside className="fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-[#17262f] text-white shadow-xl">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col md:flex bg-[#17262f] text-white shadow-xl">
         <div className="border-b border-white/10 p-4">
           <Link href="/profile" className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-white/10">
             <Avatar className="h-9 w-9 bg-amber-500 text-slate-950">
@@ -81,7 +81,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
           </Button>
         </div>
       </aside>
-      <div className="min-h-screen pl-60">{children}</div>
+      <div className="min-h-screen md:pl-60">{children}</div>
     </div>
   );
 }
