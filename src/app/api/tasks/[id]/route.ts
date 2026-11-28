@@ -26,7 +26,7 @@ const updateSchema = z.object({
 });
 
 async function loadAccessibleTask(taskId: string, userId: string) {
-  const task = await prisma.task.findUnique({ where: { id: taskId } });
+  const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true } });
   if (!task) return { task: null, membership: null };
   const membership = await requireMembership(task.projectId, userId);
   return { task, membership };
@@ -40,8 +40,7 @@ export async function GET(_request: Request, { params }: Context) {
     const { task, membership } = await loadAccessibleTask(id, user.id);
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const stickers = await prisma.taskSticker.findMany({ where: { taskId: id } });
-    return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: stickers.map((item) => item.stickerId) } });
+    return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) } });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить задачу");
   }
