@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
-import { activeStickerFilters, buildStickerFilters, stickerColors, type StickerSelection } from "@/lib/sticker-filters";
+import { activeStickerFilters, buildStickerFilters, stickerColors } from "@/lib/sticker-filters";
 import { formatDate, initials } from "@/lib/utils";
 import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
 
@@ -61,7 +61,7 @@ export default function ProjectBoardPage() {
   const openedLinkedTask = useRef(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
-  const [stickerSelection, setStickerSelection] = useState<StickerSelection>({});
+  const [stickerSelection, setStickerSelection] = useState<string[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
   const [stickerEditor, setStickerEditor] = useState<{ sticker?: Sticker; groupName?: string } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -309,7 +309,14 @@ export default function ProjectBoardPage() {
     });
     await apiJson(response, "Не удалось сохранить настройки фильтра");
     setHiddenStickerFilters((current) => visible ? current.filter((key) => key !== id) : [...new Set([...current, id])]);
-    if (!visible) setStickerSelection((current) => ({ ...current, [id]: [] }));
+    if (!visible) setFilterSelection(id, []);
+  }
+
+  function setFilterSelection(id: string, options: string[]) {
+    const group = stickerFilters.find((filter) => filter.id === id);
+    if (!group) return;
+    const groupOptions = new Set(group.options.map((option) => option.id));
+    setStickerSelection((current) => [...current.filter((option) => !groupOptions.has(option)), ...options]);
   }
 
   async function toggleSticker(task: Task, sticker: Sticker) {
@@ -509,8 +516,8 @@ export default function ProjectBoardPage() {
           hidden={hiddenStickerFilters}
           selection={stickerSelection}
           canManage={canManageStickers}
-          onSelect={(id, options) => setStickerSelection((current) => ({ ...current, [id]: options }))}
-          onClear={() => setStickerSelection({})}
+          onSelect={setFilterSelection}
+          onClear={() => setStickerSelection([])}
           onCreate={createSticker}
           onEdit={(sticker) => setStickerEditor({ groupName: sticker?.group_name, sticker })}
           onVisibility={setStickerFilterVisibility}
@@ -752,7 +759,7 @@ export default function ProjectBoardPage() {
         }}
         onDeleted={(stickerId) => {
           setStickers((current) => current.filter((item) => item.id !== stickerId));
-          setStickerSelection((current) => Object.fromEntries(Object.entries(current).map(([key, options]) => [key, options.filter((id) => id !== stickerId)])));
+          setStickerSelection((current) => current.filter((id) => id !== stickerId));
           setTasks((current) => current.map((task) => ({ ...task, sticker_ids: (task.sticker_ids ?? []).filter((id) => id !== stickerId) })));
           setStickerEditor(null);
         }}

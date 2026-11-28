@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { stickerColors, type StickerFilter, type StickerSelection } from "@/lib/sticker-filters";
+import { stickerColors, type StickerFilter } from "@/lib/sticker-filters";
 import type { Sticker } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,7 @@ type PanelProps = {
   boardName: string;
   filters: StickerFilter[];
   hidden: string[];
-  selection: StickerSelection;
+  selection: string[];
   canManage: boolean;
   onSelect: (id: string, options: string[]) => void;
   onClear: () => void;
@@ -131,7 +131,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState("");
   const shown = filters.filter((filter) => !hidden.includes(filter.id));
-  const hasSelection = shown.some((filter) => filter.options.some((option) => selection[filter.id]?.includes(option.id)));
+  const hasSelection = shown.some((filter) => filter.options.some((option) => selection.includes(option.id)));
   const currentFilter = filters.find((filter) => filter.id === details);
 
   function configure(id: string | null) {
@@ -173,7 +173,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
         <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100/95 p-1 shadow-sm">
           {canManage && <DialogTrigger asChild><button type="button" aria-label="Настройки доски" title="Настройки доски" className="grid size-6 place-items-center rounded-md text-slate-600 hover:bg-white"><Settings className="size-4" /></button></DialogTrigger>}
           {shown.slice(0, expanded ? undefined : 4).map((filter) => (
-            <FilterDropdown key={filter.id} filter={filter} selected={selection[filter.id] ?? []} canManage={canManage} onSelect={onSelect} onConfigure={configure} onCreate={onCreate} />
+            <FilterDropdown key={filter.id} filter={filter} selected={filter.options.filter((option) => selection.includes(option.id)).map((option) => option.id)} canManage={canManage} onSelect={onSelect} onConfigure={configure} onCreate={onCreate} />
           ))}
           {shown.length > 4 && <button type="button" aria-expanded={expanded} className="flex h-6 items-center gap-1 rounded-md bg-white px-1.5 text-xs text-slate-600 hover:text-blue-700" onClick={() => setExpanded(!expanded)}><ChevronDown className={cn("size-3.5", expanded && "rotate-180")} /> {expanded ? "Свернуть" : `Ещё ${shown.length - 4}`}</button>}
           {canManage && <button type="button" aria-label="Создать группу стикеров" title="Создать группу стикеров" className="grid size-6 place-items-center rounded-md text-slate-600 hover:bg-white hover:text-blue-700" onClick={() => onEdit()}><Plus className="size-4" /></button>}
