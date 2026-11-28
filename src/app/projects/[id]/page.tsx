@@ -73,10 +73,11 @@ export default function ProjectBoardPage() {
     }
     return [...groups.entries()].map(([name, items]) => [name, items.sort((a, b) => a.position - b.position)] as const);
   }, [stickers]);
+  const activeStickerFilterIds = useMemo(() => selectedStickerIds.filter((stickerId) => stickers.some((sticker) => sticker.id === stickerId)), [selectedStickerIds, stickers]);
   const visibleTasks = useMemo(() => {
-    if (!selectedStickerIds.length) return tasks;
-    return tasks.filter((task) => selectedStickerIds.every((stickerId) => task.sticker_ids?.includes(stickerId)));
-  }, [tasks, selectedStickerIds]);
+    if (!activeStickerFilterIds.length) return tasks;
+    return tasks.filter((task) => activeStickerFilterIds.every((stickerId) => task.sticker_ids?.includes(stickerId)));
+  }, [tasks, activeStickerFilterIds]);
   const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
 
   const loadBoard = useCallback(async () => {
@@ -495,7 +496,7 @@ export default function ProjectBoardPage() {
                 if (groupName) openStickerEditor(groupName);
               }}><Plus className="h-3.5 w-3.5" /> Новая группа</button>
             )}
-            {selectedStickerIds.length > 0 && (
+            {activeStickerFilterIds.length > 0 && (
               <button type="button" className="flex h-8 items-center gap-1 rounded-xl bg-slate-800 px-2 text-xs text-white" onClick={() => setSelectedStickerIds([])}><X className="h-3.5 w-3.5" /> Сбросить фильтр</button>
             )}
           </div>
