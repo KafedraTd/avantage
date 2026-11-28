@@ -31,7 +31,9 @@ export async function POST(request: Request, { params }: Context) {
     if (!task) return badRequest("Задача не найдена", 404);
     if (!column) return badRequest("Колонка не найдена", 404);
 
-    await prisma.$transaction(async (tx) => {
+    const reordered = await prisma.$transaction(async (tx) => {
+      const stillInProject = await tx.task.findFirst({ where: { id: task.id, projectId: id }, select: { id: true } });
+      if (!stillInProject) return false;
       const currentTargetTasks = await tx.task.findMany({
         where: { projectId: id, columnId: column.id, id: { not: task.id } },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -45,9 +47,11 @@ export async function POST(request: Request, { params }: Context) {
       }
       orderedIds.splice(insertAt, 0, task.id);
       await Promise.all(orderedIds.map((taskId, index) =>
-        tx.task.update({ where: { id: taskId }, data: { columnId: column.id, position: index } })
+        tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: column.id, position: index } })
       ));
+      return true;
     });
+    if (!reordered) return badRequest("Задача была перемещена в другой проект. Обновите страницу.", 409);
     publishProjectEvent(id);
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -101,6 +101,17 @@ export default function ProjectBoardPage() {
         if (linkedTask) {
           openedLinkedTask.current = true;
           setSelectedTask(linkedTask);
+        } else if (linkedTaskId) {
+          openedLinkedTask.current = true;
+          void fetch(`/api/tasks/${linkedTaskId}`, { cache: "no-store" })
+            .then(async (taskResponse) => {
+              if (!taskResponse.ok) return;
+              const taskData = await taskResponse.json() as { task?: Task };
+              if (taskData.task && taskData.task.project_id !== projectId) {
+                router.replace(`/projects/${taskData.task.project_id}?task=${linkedTaskId}`);
+              }
+            })
+            .catch(() => undefined);
         }
       }
       setMembers(data.members ?? []);
@@ -112,7 +123,7 @@ export default function ProjectBoardPage() {
     } finally {
       setDataLoading(false);
     }
-  }, [user, projectId]);
+  }, [user, projectId, router]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка данных с сервера

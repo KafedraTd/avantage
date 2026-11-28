@@ -32,6 +32,21 @@ async function loadAccessibleTask(taskId: string, userId: string) {
   return { task, membership };
 }
 
+export async function GET(_request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const { task, membership } = await loadAccessibleTask(id, user.id);
+    if (!task) return badRequest("Задача не найдена", 404);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+    const stickers = await prisma.taskSticker.findMany({ where: { taskId: id } });
+    return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: stickers.map((item) => item.stickerId) } });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить задачу");
+  }
+}
+
 export async function PATCH(request: Request, { params }: Context) {
   try {
     const user = await requireUser();
@@ -92,26 +107,26 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.position !== undefined) data.position = input.position;
 
     const movingProject = targetProjectId !== task.projectId;
-    let updated;
-    if (movingProject) {
-      updated = await prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
+      if (movingProject) {
         const targetMembers = await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } });
         const targetMemberIds = new Set(targetMembers.map((member) => member.userId));
+        const writeData = {
+          ...data,
+          projectId: targetProjectId,
+          assigneeId: input.assigneeId !== undefined ? input.assigneeId : (task.assigneeId && targetMemberIds.has(task.assigneeId) ? task.assigneeId : null),
+          responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
+        };
+        const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
+        if (!guarded.count) return null;
         await tx.taskSticker.deleteMany({ where: { taskId: id } });
-        return tx.task.update({
-          where: { id },
-          data: {
-            ...data,
-            projectId: targetProjectId,
-            assigneeId: input.assigneeId !== undefined ? input.assigneeId : (task.assigneeId && targetMemberIds.has(task.assigneeId) ? task.assigneeId : null),
-            responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
-          },
-          include: { stickers: true },
-        });
-      });
-    } else {
-      updated = await prisma.task.update({ where: { id }, data, include: { stickers: true } });
-    }
+      } else {
+        const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data });
+        if (!guarded.count) return null;
+      }
+      return tx.task.findUnique({ where: { id }, include: { stickers: true } });
+    });
+    if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);
     if (movingProject) publishProjectEvent(targetProjectId);
     return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
