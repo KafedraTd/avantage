@@ -522,22 +522,21 @@ function TaskDialog({
 
   if (!task || !draft) return null;
   const taskId = task.id;
-  const initialResponsibleId = task.responsible_id;
+  const initialTask = task;
 
   async function saveTask(event: FormEvent) {
     event.preventDefault();
     if (!draft) return;
     setSaving(true);
     setError(null);
-    const payload = {
-      title: draft.title,
-      description: draft.description || null,
-      priority: draft.priority,
-      dueDate: draft.due_date || null,
-      assigneeId: draft.assignee_id || null,
-      ...(draft.responsible_id !== initialResponsibleId ? { responsibleId: draft.responsible_id || null } : {}),
-      columnId: draft.column_id,
-    };
+    const payload: Record<string, unknown> = {};
+    if (draft.title !== initialTask.title) payload.title = draft.title;
+    if ((draft.description || null) !== initialTask.description) payload.description = draft.description || null;
+    if (draft.priority !== initialTask.priority) payload.priority = draft.priority;
+    if ((draft.due_date || null) !== initialTask.due_date) payload.dueDate = draft.due_date || null;
+    if ((draft.assignee_id || null) !== initialTask.assignee_id) payload.assigneeId = draft.assignee_id || null;
+    if ((draft.responsible_id || null) !== initialTask.responsible_id) payload.responsibleId = draft.responsible_id || null;
+    if (draft.column_id !== initialTask.column_id) payload.columnId = draft.column_id;
     try {
       const response = await fetch(`/api/tasks/${draft.id}`, {
         method: "PATCH",
