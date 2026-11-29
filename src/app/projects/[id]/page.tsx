@@ -73,6 +73,7 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
       onMouseDown={(event) => event.stopPropagation()}
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") finish(true);
         if (event.key === "Escape") finish(false);
       }}
