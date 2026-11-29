@@ -176,7 +176,7 @@ export function DeadlinePanel({ deadline, onSave, onClose, saveLabel = "Сохр
               {useReminder && <>
                 <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
                   <SelectTrigger aria-label="За сколько напомнить" className="h-8"><SelectValue /></SelectTrigger>
-                  <SelectContent>{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
+                  <SelectContent className="z-70">{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
                 </Select>
                 <p className="text-xs text-slate-500">Напоминание появится у исполнителя в CRM{!useTime && " в 09:00"}.</p>
               </>}
