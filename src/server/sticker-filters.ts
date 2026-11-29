@@ -1,4 +1,17 @@
-import type { Prisma } from "@prisma/client";
+import type { BoardStickerAutomation, Prisma } from "@prisma/client";
+
+type StickerState = { id: string; groupName: string };
+
+export function applyStickerAutomation(chosen: StickerState[], rules: BoardStickerAutomation[]) {
+  const states = new Map(chosen.map((sticker) => [sticker.groupName, sticker.id]));
+  const missing: string[] = [];
+  for (const rule of rules) {
+    if (states.has(rule.groupName)) continue;
+    if (rule.defaultStickerId) states.set(rule.groupName, rule.defaultStickerId);
+    else if (rule.requireOnCreate) missing.push(rule.groupName);
+  }
+  return { missing, links: Array.from(states.values(), (stickerId) => ({ stickerId })) };
+}
 
 export async function lockProjectStickers(tx: Prisma.TransactionClient, projectId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${projectId}, 0))`;

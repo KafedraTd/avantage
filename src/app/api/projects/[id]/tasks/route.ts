@@ -4,7 +4,7 @@ import { badRequest, errorResponse, isResponse, requireMembership, requireUser }
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
-import { lockProjectStickers } from "@/server/sticker-filters";
+import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,15 +36,9 @@ export async function POST(request: Request, { params }: Context) {
         select: { id: true, groupName: true },
       });
       if (chosen.length !== stickerIds.length) return badRequest("Состояния не найдены на этой доске или указаны повторно");
-      const states = new Map(chosen.map((sticker) => [sticker.groupName, sticker.id]));
-      if (states.size !== chosen.length) return badRequest("Можно указать только одно состояние каждой группы");
+      if (new Set(chosen.map((sticker) => sticker.groupName)).size !== chosen.length) return badRequest("Можно указать только одно состояние каждой группы");
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
-      const missing: string[] = [];
-      for (const rule of rules) {
-        if (states.has(rule.groupName)) continue;
-        if (rule.defaultStickerId) states.set(rule.groupName, rule.defaultStickerId);
-        else if (rule.requireOnCreate) missing.push(rule.groupName);
-      }
+      const { missing, links } = applyStickerAutomation(chosen, rules);
       if (missing.length) return badRequest(`Выберите состояние: ${missing.join(", ")}`);
       const position = await tx.task.count({ where: { columnId } });
       return tx.task.create({
@@ -54,7 +48,7 @@ export async function POST(request: Request, { params }: Context) {
           title,
           position,
           createdById: user.id,
-          stickers: { createMany: { data: Array.from(states.values(), (stickerId) => ({ stickerId })) } },
+          stickers: { createMany: { data: links } },
         },
         include: { stickers: true },
       });
