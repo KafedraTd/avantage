@@ -43,7 +43,7 @@ import {
   BoltIcon,
 } from "@heroicons/react/24/solid";
 import { useState, type ComponentType, type SVGProps } from "react";
-import { softBackground } from "@/lib/color";
+import { alphaColor } from "@/lib/color";
 import { stickerIconNames, type StickerIconName } from "@/lib/sticker-icons";
 import type { Sticker } from "@/lib/types";
 
@@ -102,7 +102,7 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
 export function stickerTone(color: string) {
   const foreground = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#7b869e";
   return {
-    backgroundColor: softBackground(foreground),
+    backgroundColor: alphaColor(foreground, 0.12),
     color: foreground,
     "--sticker-outline": foreground,
   } as React.CSSProperties;

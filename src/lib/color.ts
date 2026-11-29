@@ -25,6 +25,13 @@ export function hslToHex(h: number, s: number, l: number) {
   return `#${[r, g, b].map((channel) => Math.round((channel + m) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
+export function alphaColor(hex: string, alpha: number) {
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return hex;
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export function softBackground(hex: string) {
   const { h, s } = hexToHsl(hex);
   return hslToHex(h, Math.min(0.24, s * 0.46), 0.9);
