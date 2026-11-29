@@ -169,25 +169,19 @@ export function DeadlinePanel({ deadline, onSave, onClose, saveLabel = "Сохр
               <DateField key="end" label={useStart ? "До" : "Дата"} text={endText} onText={setEndText} selected={{ start, end }} time={useTime ? endTime : undefined} onTime={setEndTime} autoFocus />
             </div>
             <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <span>Добавить время</span><ToggleSwitch label="Добавить время" checked={useTime} onChange={(enabled) => {
-                    setUseTime(enabled);
-                    if (!enabled && reminderMinutes < defaultReminderMinutes) setReminderMinutes(defaultReminderMinutes);
-                  }} />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span>Добавить дату начала</span><ToggleSwitch label="Добавить дату начала" checked={useStart} onChange={setUseStart} />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span>Добавить напоминание</span><ToggleSwitch label="Добавить напоминание" checked={useReminder} onChange={setUseReminder} />
-                  <div className="min-w-0 flex-1">{useReminder && (
-                    <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
-                      <SelectTrigger aria-label="За сколько напомнить" className="h-8 w-full max-w-36"><SelectValue /></SelectTrigger>
-                      <SelectContent className="z-70">{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
-                    </Select>
-                  )}</div>
-                </div>
+              <div className="grid grid-cols-[150px_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+                <span>Добавить время</span><ToggleSwitch label="Добавить время" checked={useTime} onChange={(enabled) => {
+                  setUseTime(enabled);
+                  if (!enabled && reminderMinutes < defaultReminderMinutes) setReminderMinutes(defaultReminderMinutes);
+                }} /><div />
+                <span>Добавить дату начала</span><ToggleSwitch label="Добавить дату начала" checked={useStart} onChange={setUseStart} /><div />
+                <span>Добавить напоминание</span><ToggleSwitch label="Добавить напоминание" checked={useReminder} onChange={setUseReminder} />
+                <div className="min-w-0">{useReminder && (
+                  <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
+                    <SelectTrigger aria-label="За сколько напомнить" className="h-8 w-full max-w-36"><SelectValue /></SelectTrigger>
+                    <SelectContent className="z-70">{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}</div>
               </div>
               {useReminder && <p className="text-xs text-slate-500">Напоминание появится у исполнителя в CRM{!useTime && " в 09:00"}.</p>}
               {(useTime || useReminder) && <p className="text-xs text-slate-500">Часовой пояс: {timeZone}</p>}

@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).optional().nullable(),
+  folderId: z.string().uuid().optional().nullable(),
 });
 
 export async function GET() {
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
     if (isResponse(user)) return user;
     const parsed = createProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите название проекта");
+    if (parsed.data.folderId) {
+      const folder = await prisma.projectFolder.findUnique({ where: { id: parsed.data.folderId } });
+      if (!folder) return badRequest("Папка не найдена", 404);
+    }
 
     const colors = ["#bfdbfe", "#7c3aed", "#bbf7d0", "#ea580c", "#dc2626"];
     const project = await prisma.$transaction(async (tx) => {
@@ -49,6 +54,7 @@ export async function POST(request: Request) {
           name: parsed.data.name,
           description: parsed.data.description || null,
           ownerId: user.id,
+          folderId: parsed.data.folderId ?? null,
           color: colors[Math.floor(Math.random() * colors.length)],
         },
       });

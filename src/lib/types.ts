@@ -15,6 +15,14 @@ export type Project = {
   description: string | null;
   color: string;
   owner_id: string;
+  folder_id: string | null;
+  created_at: string;
+};
+
+export type ProjectFolder = {
+  id: string;
+  name: string;
+  owner_id: string;
   created_at: string;
 };
 

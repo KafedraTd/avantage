@@ -37,6 +37,7 @@ model User {
   sessions          Session[]
   memberships       ProjectMember[]
   ownedProjects     Project[]           @relation("ProjectOwner")
+  projectFolders    ProjectFolder[]
   createdTasks      Task[]              @relation("TaskCreator")
   assignedTasks     Task[]              @relation("TaskAssignee")
   comments          Comment[]
@@ -67,9 +68,11 @@ model Project {
   description String?
   color       String   @default("#2563eb")
   ownerId     String   @map("owner_id") @db.Uuid
+  folderId    String?  @map("folder_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  folder      ProjectFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
   members     ProjectMember[]
   columns     BoardColumn[]
   tasks       Task[]
@@ -80,7 +83,21 @@ model Project {
   systemStickerAutomations BoardSystemStickerAutomation[]
 
   @@index([ownerId])
+  @@index([folderId])
   @@map("projects")
+}
+
+model ProjectFolder {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  ownerId   String   @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([ownerId])
+  @@map("project_folders")
 }
 
 model ProjectMember {

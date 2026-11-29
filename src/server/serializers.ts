@@ -17,6 +17,7 @@ export function serializeProject(project: Project) {
     description: project.description,
     color: project.color,
     owner_id: project.ownerId,
+    folder_id: project.folderId,
     created_at: project.createdAt.toISOString(),
   };
 }

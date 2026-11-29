@@ -1,13 +1,15 @@
 "use client";
 
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Building2, FolderKanban, ListTodo, LogOut, MessageSquare, Newspaper, UserRound } from "lucide-react";
+import { BarChart3, BookOpen, Building2, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Plus, UserRound } from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import type { Profile, Project } from "@/lib/types";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import type { Profile, Project, ProjectFolder } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
 function NavLink({ href, icon: Icon, children, active }: { href: string; icon: typeof UserRound; children: ReactNode; active?: boolean }) {
@@ -19,21 +21,60 @@ function NavLink({ href, icon: Icon, children, active }: { href: string; icon: t
   );
 }
 
+function InlineCreateInput({ placeholder, label, onCreate, onClose }: { placeholder: string; label: string; onCreate: (name: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  function finish(save: boolean) {
+    if (finished.current) return;
+    finished.current = true;
+    if (save && value.trim()) void onCreate(value.trim());
+    onClose();
+  }
+
+  return (
+    <Input
+      ref={inputRef}
+      aria-label={label}
+      value={value}
+      placeholder={placeholder}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") finish(true);
+        if (event.key === "Escape") finish(false);
+      }}
+      className="ml-4 h-8 w-[calc(100%-1rem)] text-sm"
+    />
+  );
+}
+
 export function AppShell({ user, children, activeProjectId }: { user: Profile | null; children: ReactNode; activeProjectId?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [creatingKind, setCreatingKind] = useState<"project" | "folder" | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const displayName = user?.full_name || user?.email || "Пользователь";
 
   useEffect(() => {
     let active = true;
-    fetch("/api/projects", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const data = await response.json().catch(() => ({}));
-        if (active) setProjects(data.projects ?? []);
-      })
-      .catch(() => undefined);
+    void Promise.all([
+      fetch("/api/projects", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() as { projects?: Project[] } : {}),
+      fetch("/api/project-folders", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() as { folders?: ProjectFolder[] } : {}),
+    ]).then(([projectData, folderData]) => {
+      if (!active) return;
+      setProjects(projectData.projects ?? []);
+      setFolders(folderData.folders ?? []);
+    }).catch(() => undefined);
     return () => {
       active = false;
     };
@@ -44,6 +85,65 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
     router.replace("/login");
     router.refresh();
   }
+
+  async function createProject(name: string) {
+    const response = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.project) setProjects((current) => [data.project, ...current]);
+  }
+
+  async function createFolder(name: string) {
+    const response = await fetch("/api/project-folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.folder) setFolders((current) => [...current, data.folder]);
+  }
+
+  async function moveProject(projectId: string, folderId: string | null) {
+    const previous = projects;
+    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, folder_id: folderId } : project));
+    const response = await fetch(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folderId }),
+    });
+    if (!response.ok) setProjects(previous);
+    setDropTarget(null);
+  }
+
+  function dropProject(event: React.DragEvent, folderId: string | null) {
+    event.preventDefault();
+    const projectId = event.dataTransfer.getData("text/plain");
+    if (projectId) void moveProject(projectId, folderId);
+  }
+
+  function projectLink(project: Project, nested = false) {
+    return (
+      <Link
+        key={project.id}
+        href={`/projects/${project.id}`}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.setData("text/plain", project.id);
+          event.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => setDropTarget(null)}
+        className={cn("ml-4 flex cursor-grab items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 active:cursor-grabbing", nested && "ml-9", activeProjectId === project.id && "bg-blue-50 text-blue-700")}
+      >
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
+        <span className="truncate">{project.name}</span>
+      </Link>
+    );
+  }
+
+  const rootProjects = projects.filter((project) => !project.folder_id);
 
   return (
     <div className="min-h-screen bg-[#f5f8fa]">
@@ -64,12 +164,61 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
           <NavLink href="/my-tasks" icon={ListTodo} active={pathname === "/my-tasks"}>Мои задачи</NavLink>
           <NavLink href="/company" icon={Building2} active={pathname === "/company"}>Моя компания</NavLink>
           <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Проекты</div>
-          <NavLink href="/dashboard" icon={FolderKanban} active={pathname === "/dashboard"}>Все проекты</NavLink>
-          {projects.map((project) => (
-            <Link key={project.id} href={`/projects/${project.id}`} className={cn("ml-4 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950", activeProjectId === project.id && "bg-blue-50 text-blue-700")}>
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
-              <span className="truncate">{project.name}</span>
-            </Link>
+          <div
+            className={cn("rounded-lg", dropTarget === "root" && "bg-blue-50 ring-1 ring-blue-300")}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDropTarget("root");
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget(null);
+            }}
+            onDrop={(event) => dropProject(event, null)}
+          >
+            <div className="group flex items-center pr-1">
+              <div className="min-w-0 flex-1"><NavLink href="/dashboard" icon={FolderKanban} active={pathname === "/dashboard"}>Все проекты</NavLink></div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label="Добавить проект или папку" className="rounded-md p-1 text-slate-500 opacity-0 transition hover:bg-slate-200 hover:text-slate-900 focus:opacity-100 focus:outline-none group-hover:opacity-100">
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-52">
+                  <DropdownMenuItem onSelect={() => setCreatingKind("project")}><FolderKanban className="mr-2 h-4 w-4" /> Проект с задачами</DropdownMenuItem>
+                  <DropdownMenuItem disabled><BookOpen className="mr-2 h-4 w-4" /> База знаний <span className="ml-auto text-[10px] text-slate-400">скоро</span></DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setCreatingKind("folder")}><FolderPlus className="mr-2 h-4 w-4" /> Новая папка</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            {creatingKind && (
+              <InlineCreateInput
+                label={creatingKind === "project" ? "Название нового проекта" : "Название новой папки"}
+                placeholder={creatingKind === "project" ? "Название проекта" : "Название папки"}
+                onCreate={creatingKind === "project" ? createProject : createFolder}
+                onClose={() => setCreatingKind(null)}
+              />
+            )}
+            {rootProjects.map((project) => projectLink(project))}
+          </div>
+          {folders.map((folder) => (
+            <div
+              key={folder.id}
+              className={cn("rounded-lg", dropTarget === folder.id && "bg-blue-50 ring-1 ring-blue-300")}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDropTarget(folder.id);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget(null);
+              }}
+              onDrop={(event) => dropProject(event, folder.id)}
+            >
+              <div className="ml-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600">
+                <Folder className="h-4 w-4 shrink-0" />
+                <span className="truncate">{folder.name}</span>
+              </div>
+              {projects.filter((project) => project.folder_id === folder.id).map((project) => projectLink(project, true))}
+            </div>
           ))}
         </nav>
 

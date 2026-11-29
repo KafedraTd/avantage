@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { z } from "zod";
+import { badRequest, canManageProject, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { publishProjectEvent } from "@/server/events";
 import { serializeColumn, serializeMember, serializeProject, serializeSticker, serializeTask, serializeUser } from "@/server/serializers";
@@ -44,6 +45,31 @@ export async function GET(_request: Request, { params }: Context) {
     });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить проект");
+  }
+}
+
+
+const updateProjectSchema = z.object({ folderId: z.string().uuid().nullable() });
+
+export async function PATCH(request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Проект не найден или нет доступа", 404);
+    if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
+    const parsed = updateProjectSchema.safeParse(await request.json());
+    if (!parsed.success) return badRequest("Некорректная папка");
+    if (parsed.data.folderId) {
+      const folder = await prisma.projectFolder.findUnique({ where: { id: parsed.data.folderId } });
+      if (!folder) return badRequest("Папка не найдена", 404);
+    }
+    const project = await prisma.project.update({ where: { id }, data: { folderId: parsed.data.folderId } });
+    publishProjectEvent(id, "project");
+    return NextResponse.json({ project: serializeProject(project) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось переместить проект");
   }
 }
 
