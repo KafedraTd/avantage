@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Building2, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Plus, UserRound } from "lucide-react";
+import { BarChart3, BookOpen, Building2, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound } from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -57,12 +57,52 @@ function InlineCreateInput({ placeholder, label, onCreate, onClose }: { placehol
   );
 }
 
+function InlineRenameInput({ initialValue, label, onSave, onClose }: { initialValue: string; label: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState(initialValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 20);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  function finish(save: boolean) {
+    if (finished.current) return;
+    finished.current = true;
+    const next = value.trim();
+    if (save && next && next !== initialValue) void onSave(next);
+    onClose();
+  }
+
+  return (
+    <Input
+      ref={inputRef}
+      aria-label={label}
+      value={value}
+      maxLength={120}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") finish(true);
+        if (event.key === "Escape") finish(false);
+      }}
+      className="h-7 w-full text-sm"
+    />
+  );
+}
+
 export function AppShell({ user, children, activeProjectId }: { user: Profile | null; children: ReactNode; activeProjectId?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [projects, setProjects] = useState<Project[]>([]);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
   const [creatingKind, setCreatingKind] = useState<"project" | "folder" | null>(null);
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const displayName = user?.full_name || user?.email || "Пользователь";
 
@@ -105,6 +145,16 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
     });
     const data = await response.json().catch(() => ({}));
     if (response.ok && data.folder) setFolders((current) => [...current, data.folder]);
+  }
+
+  async function renameFolder(folderId: string, name: string) {
+    const response = await fetch(`/api/project-folders/${folderId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.folder) setFolders((current) => current.map((folder) => folder.id === folderId ? data.folder : folder));
   }
 
   async function moveProject(projectId: string, folderId: string | null) {
@@ -214,10 +264,19 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
               }}
               onDrop={(event) => dropProject(event, folder.id)}
             >
-              <div className="ml-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600">
-                <Folder className="h-4 w-4 shrink-0" />
-                <span className="truncate">{folder.name}</span>
-              </div>
+              {renamingFolderId === folder.id ? (
+                <div className="ml-2 px-3 py-1">
+                  <InlineRenameInput initialValue={folder.name} label={`Название папки ${folder.name}`} onSave={(name) => renameFolder(folder.id, name)} onClose={() => setRenamingFolderId(null)} />
+                </div>
+              ) : (
+                <div className="group/folder ml-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600">
+                  <Folder className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{folder.name}</span>
+                  {user?.id === folder.owner_id && <button type="button" aria-label={`Переименовать папку ${folder.name}`} title="Переименовать" className="ml-auto rounded p-0.5 text-slate-500 opacity-0 transition hover:bg-slate-200 hover:text-slate-900 focus:opacity-100 group-hover/folder:opacity-100" onClick={() => setRenamingFolderId(folder.id)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>}
+                </div>
+              )}
               {projects.filter((project) => project.folder_id === folder.id).map((project) => projectLink(project, true))}
             </div>
           ))}
