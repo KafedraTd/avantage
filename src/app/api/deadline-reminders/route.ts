@@ -15,11 +15,8 @@ function dueReminders(userId: string): Prisma.TaskWhereInput {
     archivedAt: null,
     remindAt: { lte: new Date() },
     reminderDismissed: false,
+    reminderDismissals: { none: { userId } },
   };
-}
-
-function visibleReminder<T extends { remindAt: Date | null; reminderRevision: number; reminderDismissals: { remindAt: Date; reminderRevision: number }[] }>(task: T) {
-  return !task.reminderDismissals.some((dismissal) => dismissal.reminderRevision === task.reminderRevision && dismissal.remindAt.getTime() === task.remindAt?.getTime());
 }
 
 export async function GET() {
@@ -29,13 +26,10 @@ export async function GET() {
     const tasks = await prisma.task.findMany({
       where: dueReminders(user.id),
       orderBy: [{ remindAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true, projectId: true, title: true, remindAt: true, reminderRevision: true, dueDate: true, dueStartDate: true, dueTime: true, dueStartTime: true,
-        reminderDismissals: { where: { userId: user.id }, select: { remindAt: true, reminderRevision: true } },
-      },
-      take: 50,
+      select: { id: true, projectId: true, title: true, remindAt: true, reminderRevision: true, dueDate: true, dueStartDate: true, dueTime: true, dueStartTime: true },
+      take: 10,
     });
-    const reminders = tasks.filter(visibleReminder).slice(0, 10).map(({ reminderDismissals: _reminderDismissals, ...task }) => task);
+    const reminders = tasks;
     return NextResponse.json({ reminders }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить напоминания");

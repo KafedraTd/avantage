@@ -167,13 +167,14 @@ export async function PATCH(request: Request, { params }: Context) {
         current.reminderMinutes !== data.reminderMinutes
       );
       const resetReminder = { reminderDismissed: false, reminderRevision: { increment: 1 } };
-      if ((data.remindAt || current?.remindAt) && (scheduleChanged || assigneesChanged)) Object.assign(data, resetReminder);
+      if ((data.remindAt || current?.remindAt) && scheduleChanged) Object.assign(data, resetReminder);
 
       const writeData = movingProject ? {
         ...data,
         projectId: targetProjectId,
         responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds!.has(task.responsibleId) ? task.responsibleId : null),
       } : data;
+      if ((data.remindAt || current?.remindAt) && scheduleChanged) await tx.taskReminderDismissal.deleteMany({ where: { taskId: id } });
       const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
       if (!guarded.count) return null;
       if (assigneesChanged && finalAssigneeIds) {
