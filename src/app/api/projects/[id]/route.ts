@@ -25,6 +25,7 @@ export async function GET(_request: Request, { params }: Context) {
         stickers: { orderBy: { position: "asc" } },
         hiddenStickerFilters: { select: { filterKey: true } },
         stickerAutomations: { select: { groupName: true, requireOnCreate: true, defaultStickerId: true } },
+        systemStickerAutomations: { select: { group: true, requireOnCreate: true, defaultValue: true, timeZone: true } },
         members: { include: { user: true }, orderBy: { createdAt: "asc" } },
       },
     });
@@ -37,6 +38,7 @@ export async function GET(_request: Request, { params }: Context) {
       stickers: project.stickers.map(serializeSticker),
       hiddenStickerFilters: project.hiddenStickerFilters.map((filter) => filter.filterKey),
       stickerAutomations: project.stickerAutomations,
+      systemStickerAutomations: project.systemStickerAutomations,
       members: project.members.map(serializeMember),
       profiles: project.members.map((member) => serializeUser(member.user)),
     });

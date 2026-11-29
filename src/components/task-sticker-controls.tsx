@@ -1,11 +1,11 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { CalendarDays, Check, CircleDashed, PinOff, Plus, Settings, Tag } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, Settings, Tag, UserCircle } from "lucide-react";
 import { useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
-import { formatDeadline, isDeadlineGroupName, type Deadline } from "@/lib/deadlines";
+import { formatDeadline, type DeadlineValue } from "@/lib/deadlines";
 import type { Sticker } from "@/lib/types";
 
 type StickerActions = {
@@ -13,6 +13,8 @@ type StickerActions = {
   onChange: (sticker: Sticker, assigned: boolean) => Promise<void>;
   onSettings?: (group: string, trigger: HTMLButtonElement | null) => void;
 };
+
+export type CardStickerGroup = { id: string; name: string; groupName?: string; options: Sticker[] };
 
 const popupClass = "z-40 max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-20px)] overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm text-slate-900 shadow-lg";
 const groupPopupClass = `${popupClass} w-[280px]`;
@@ -52,6 +54,7 @@ function GroupActions({ group, options, current, assignedIds, onChange, onSettin
         {current && <button type="button" title="Открепить стикер" aria-label="Открепить стикер" disabled={pending} onClick={() => void change(current, false)} className={`${iconActionClass} hover:text-red-600`}><PinOff aria-hidden className="size-4" /></button>}
       </div>
       <div className="max-h-[250px] overflow-y-auto">
+        {options.length === 0 && <p className="px-3 py-2 text-slate-500">Нет доступных состояний</p>}
         {options.map((sticker, index) => (
           <button key={sticker.id} type="button" autoFocus={focusFirst && index === 0} className="flex min-h-8 w-full items-center gap-2 px-3 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 disabled:opacity-50" aria-pressed={assignedIds.includes(sticker.id)} disabled={pending} onClick={() => void change(sticker, true)}>
             <StickerChip sticker={sticker} />
@@ -64,7 +67,8 @@ function GroupActions({ group, options, current, assignedIds, onChange, onSettin
   );
 }
 
-function AttachedSticker({ sticker, options, open, onOpenChange, onSettings, restoreFocus, ...actions }: StickerActions & {
+function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, ...actions }: StickerActions & {
+  group: CardStickerGroup;
   sticker: Sticker;
   options: Sticker[];
   open: boolean;
@@ -76,12 +80,12 @@ function AttachedSticker({ sticker, options, open, onOpenChange, onSettings, res
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger ref={trigger} type="button" title={`${sticker.group_name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={`inline-flex max-w-full rounded-lg hover:ring-1 hover:ring-slate-400 ${cardButtonFocus}`}>
+      <Popover.Trigger ref={trigger} type="button" title={`${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={`inline-flex max-w-full rounded-lg hover:ring-1 hover:ring-slate-400 ${cardButtonFocus}`}>
         <StickerChip sticker={sticker} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          aria-label={`Стикеры «${sticker.group_name}»`}
+          aria-label={`Стикеры «${group.name}»`}
           className={groupPopupClass}
           sideOffset={6}
           align="start"
@@ -92,11 +96,11 @@ function AttachedSticker({ sticker, options, open, onOpenChange, onSettings, res
             openingSettings.current = false;
           }}
         >
-          <GroupActions {...actions} group={sticker.group_name} options={options} current={sticker} onClose={() => onOpenChange(false)} onSettings={onSettings && (() => {
+          <GroupActions {...actions} group={group.name} options={options} current={sticker} onClose={() => onOpenChange(false)} onSettings={group.groupName && onSettings ? (() => {
             openingSettings.current = true;
             onOpenChange(false);
-            onSettings(sticker.group_name, trigger.current);
-          })} />
+            onSettings(group.groupName!, trigger.current);
+          }) : undefined} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -105,19 +109,21 @@ function AttachedSticker({ sticker, options, open, onOpenChange, onSettings, res
 
 type OpenMenu = { kind: "add"; group?: string; deadline?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" };
 
-export function TaskStickerControls({ groups, attached, deadline, onDeadlineChange, onSettings, ...actions }: StickerActions & {
-  groups: Map<string, Sticker[]>;
-  attached: Sticker[];
-  deadline: Deadline;
-  onDeadlineChange: (deadline: Deadline) => Promise<void>;
+export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange, onSettings, onChange, assignedIds }: Omit<StickerActions, "onChange"> & {
+  groups: CardStickerGroup[];
+  hidden: string[];
+  deadline: DeadlineValue;
+  onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
+  onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const deadlineTrigger = useRef<HTMLButtonElement>(null);
   const skipAddFocus = useRef(false);
-  const addGroup = menu?.kind === "add" ? menu.group : undefined;
-  const options = addGroup ? groups.get(addGroup) : undefined;
+  const addGroup = menu?.kind === "add" && menu.group ? groups.find((group) => group.id === menu.group) : undefined;
   const newDeadline = menu?.kind === "add" && menu.deadline;
+  const visibleGroups = groups.filter((group) => !hidden.includes(group.id));
+  const canAddDeadline = !hidden.includes("deadline");
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
@@ -126,6 +132,7 @@ export function TaskStickerControls({ groups, attached, deadline, onDeadlineChan
           <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} className={`inline-flex h-6 max-w-full items-center gap-1 rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 hover:bg-blue-100 ${cardButtonFocus}`}>
             <CalendarDays aria-hidden className="size-4 shrink-0" />
             <span className="truncate">{formatDeadline(deadline, true)}</span>
+            {deadline.reminderMinutes != null && <Bell aria-hidden className="size-3 shrink-0" />}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Дедлайн»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}
@@ -135,15 +142,14 @@ export function TaskStickerControls({ groups, attached, deadline, onDeadlineChan
           </Popover.Portal>
         </Popover.Root>
       )}
-      {attached.map((sticker) => {
-        const group = sticker.group_name;
-        return <AttachedSticker key={sticker.id} sticker={sticker} options={groups.get(group) ?? [sticker]} {...actions} onSettings={onSettings}
+      {groups.flatMap((group) => group.options.filter((sticker) => assignedIds.includes(sticker.id)).map((sticker) => (
+        <AttachedSticker key={sticker.id} group={group} sticker={sticker} options={group.options} assignedIds={assignedIds} onChange={(next, assigned) => onChange(group, next, assigned)} onSettings={onSettings}
           open={menu?.kind === "attached" && menu.stickerId === sticker.id}
           onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
           restoreFocus={() => trigger.current?.focus()}
-        />;
-      })}
-      <Popover.Root open={menu?.kind === "add"} onOpenChange={(open) => setMenu((current) => open ? { kind: "add" } : current?.kind === "add" ? null : current)}>
+        />
+      )))}
+      {(canAddDeadline || visibleGroups.length > 0) && <Popover.Root open={menu?.kind === "add"} onOpenChange={(open) => setMenu((current) => open ? { kind: "add" } : current?.kind === "add" ? null : current)}>
         <Popover.Trigger
           ref={trigger}
           type="button"
@@ -157,9 +163,9 @@ export function TaskStickerControls({ groups, attached, deadline, onDeadlineChan
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
-            data-testid={options || newDeadline ? undefined : "stickers-menu"}
-            aria-label={newDeadline ? "Стикер «Дедлайн»" : options ? `Стикеры «${addGroup}»` : "Прикрепить стикер"}
-            className={newDeadline ? `${popupClass} w-max` : options ? groupPopupClass : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
+            data-testid={addGroup || newDeadline ? undefined : "stickers-menu"}
+            aria-label={newDeadline ? "Стикер «Дедлайн»" : addGroup ? `Стикеры «${addGroup.name}»` : "Прикрепить стикер"}
+            className={newDeadline ? `${popupClass} w-max` : addGroup ? groupPopupClass : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
             sideOffset={6}
             align="start"
             collisionPadding={10}
@@ -170,43 +176,44 @@ export function TaskStickerControls({ groups, attached, deadline, onDeadlineChan
           >
             {newDeadline ? (
               <DeadlinePanel deadline={deadline} onSave={onDeadlineChange} onClose={() => setMenu((current) => current?.kind === "add" && current.deadline ? null : current)} />
-            ) : options && addGroup ? (
+            ) : addGroup ? (
               <GroupActions
-                key={addGroup}
-                {...actions}
-                group={addGroup}
-                options={options}
+                key={addGroup.id}
+                assignedIds={assignedIds}
+                onChange={(sticker, assigned) => onChange(addGroup, sticker, assigned)}
+                group={addGroup.name}
+                options={addGroup.options}
                 focusFirst
-                onClose={() => setMenu((current) => current?.kind === "add" && current.group === addGroup ? null : current)}
-                onSettings={onSettings && (() => {
+                onClose={() => setMenu((current) => current?.kind === "add" && current.group === addGroup.id ? null : current)}
+                onSettings={onSettings && addGroup.groupName ? (() => {
                   skipAddFocus.current = true;
                   setMenu(null);
-                  onSettings(addGroup, trigger.current);
-                })}
+                  onSettings(addGroup.groupName!, trigger.current);
+                }) : undefined}
               />
             ) : (
               <div>
                 <p className="px-3 pt-1 pb-2 font-semibold">Прикрепить стикер</p>
-                <button type="button" className={groupRowClass} onClick={() => {
+                {canAddDeadline && <button type="button" className={groupRowClass} onClick={() => {
                   if (deadline.end) skipAddFocus.current = true;
                   setMenu(deadline.end ? { kind: "deadline" } : { kind: "add", deadline: true });
                 }}>
                   <CalendarDays aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
                   Дедлайн
-                </button>
-                {Array.from(groups, ([name, states]) => {
-                  const assigned = attached.find((sticker) => sticker.group_name === name);
-                  const icon = states.find((sticker) => sticker.icon)?.icon;
-                  const label = isDeadlineGroupName(name) ? `${name} (стикер)` : name;
+                </button>}
+                {visibleGroups.map((group) => {
+                  const assigned = group.options.find((sticker) => assignedIds.includes(sticker.id));
+                  const icon = group.options.find((sticker) => sticker.icon)?.icon;
+                  const GroupIcon = group.id === "priority" ? BarChart3 : group.id === "assignee" ? UserCircle : Tag;
                   return (
-                    <button key={name} type="button" title={label} className={groupRowClass} onClick={() => {
+                    <button key={group.id} type="button" title={group.name} className={groupRowClass} onClick={() => {
                       if (assigned) skipAddFocus.current = true;
-                      setMenu(assigned ? { kind: "attached", stickerId: assigned.id } : { kind: "add", group: name });
+                      setMenu(assigned ? { kind: "attached", stickerId: assigned.id } : { kind: "add", group: group.id });
                     }}>
                       <span className="shrink-0 text-slate-500 group-hover/sticker-row:text-white">
-                        {icon ? <StickerIcon name={icon} className="size-4" /> : <Tag aria-hidden className="size-4" />}
+                        {GroupIcon === Tag && icon ? <StickerIcon name={icon} className="size-4" /> : <GroupIcon aria-hidden className="size-4" />}
                       </span>
-                      <span className="max-w-40 truncate">{label}</span>
+                      <span className="max-w-40 truncate">{group.name}</span>
                     </button>
                   );
                 })}
@@ -214,7 +221,7 @@ export function TaskStickerControls({ groups, attached, deadline, onDeadlineChan
             )}
           </Popover.Content>
         </Popover.Portal>
-      </Popover.Root>
+      </Popover.Root>}
     </div>
   );
 }

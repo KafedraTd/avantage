@@ -4,6 +4,7 @@ import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeColumn, serializeTask } from "@/server/serializers";
 import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
+import { applySystemAutomation, loadSystemAutomation } from "@/server/system-stickers";
 import type { Prisma } from "@prisma/client";
 
 export const runtime = "nodejs";
@@ -34,18 +35,25 @@ export async function POST(_request: Request, { params }: Context) {
       });
       if (!column) return badRequest("Колонка не найдена", 404);
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
+      const context = await loadSystemAutomation(tx, projectId, user.id);
       const copiedTasks: Prisma.TaskUncheckedCreateWithoutColumnInput[] = [];
       for (const task of column.tasks) {
         const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), task.archivedAt ? [] : rules);
-        if (missing.length) return badRequest(`Перед дублированием укажите в задаче «${task.title}»: ${missing.join(", ")}`);
+        const initial = { assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate };
+        const system = task.archivedAt ? { values: initial, missing: [] } : applySystemAutomation(initial, context);
+        const missingGroups = [...missing, ...system.missing];
+        if (missingGroups.length) return badRequest(`Перед дублированием укажите в задаче «${task.title}»: ${missingGroups.join(", ")}`);
         copiedTasks.push({
           projectId,
           title: task.title,
           description: task.description,
-          priority: task.priority,
-          dueDate: task.dueDate,
+          ...system.values,
           dueStartDate: task.dueStartDate,
-          assigneeId: task.assigneeId,
+          dueTime: task.dueTime,
+          dueStartTime: task.dueStartTime,
+          dueTimeZone: task.dueTimeZone,
+          reminderMinutes: task.reminderMinutes,
+          remindAt: task.remindAt,
           responsibleId: task.responsibleId,
           color: task.color,
           coverUrl: task.coverUrl,

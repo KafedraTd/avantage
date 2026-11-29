@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatDeadline, type DateRange } from "@/lib/deadlines";
+import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { currentTimeZone, formatDeadline, type DateRange } from "@/lib/deadlines";
 import { stickerColors, type StickerFilter } from "@/lib/sticker-filters";
-import type { Sticker, StickerAutomation } from "@/lib/types";
+import type { Sticker, StickerAutomation, SystemStickerAutomation, SystemStickerGroup } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type PanelProps = {
@@ -21,14 +22,15 @@ type PanelProps = {
   selection: string[];
   deadlineRange: DateRange | null;
   automations: Map<string, StickerAutomation>;
+  systemAutomations: Map<SystemStickerGroup, SystemStickerAutomation>;
   canManage: boolean;
   onSelect: (id: string, options: string[]) => void;
   onClear: () => void;
-  onCreate: (value: { groupName: string; name: string; color: string }) => Promise<void>;
+  onCreate: (value: { groupName: string; name: string; color: string; inheritIcon?: boolean }) => Promise<void>;
   onEdit: (sticker?: Sticker) => void;
   onVisibility: (id: string, visible: boolean) => Promise<void>;
   onDeadlineRange: (range: DateRange | null) => void;
-  onAutomation: (rule: StickerAutomation) => Promise<void>;
+  onAutomation: (rule: StickerAutomation | SystemStickerAutomation) => Promise<void>;
 };
 
 function FilterIcon({ id, className = "size-3.5" }: { id: string; className?: string }) {
@@ -45,7 +47,7 @@ function OptionLabel({ id, label, color, icon }: { id: string; label: string; co
   );
 }
 
-function AddState({ groupName, onCreate }: { groupName: string; onCreate: PanelProps["onCreate"] }) {
+function AddState({ groupName, onCreate, inheritIcon = false }: { groupName: string; onCreate: PanelProps["onCreate"]; inheritIcon?: boolean }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(stickerColors[0][0]);
@@ -58,7 +60,7 @@ function AddState({ groupName, onCreate }: { groupName: string; onCreate: PanelP
     setPending(true);
     setError("");
     try {
-      await onCreate({ groupName, name: name.trim(), color });
+      await onCreate({ groupName, name: name.trim(), color, inheritIcon });
       setAdding(false);
       setName("");
       setColor(stickerColors[0][0]);
@@ -182,27 +184,41 @@ function DeadlineFilter({ value, onChange }: { value: DateRange | null; onChange
   );
 }
 
-function StickerAutomationSettings({ boardName, groupName, options, rule, onSave }: {
+function StickerAutomationSettings({ boardName, filter, rule, onSave }: {
   boardName: string;
-  groupName: string;
-  options: StickerFilter["options"];
-  rule?: StickerAutomation;
+  filter: StickerFilter;
+  rule?: StickerAutomation | SystemStickerAutomation;
   onSave: PanelProps["onAutomation"];
 }) {
+  const systemGroup = filter.groupName ? null : filter.id as SystemStickerGroup;
+  const defaultValue = rule ? ("group" in rule ? rule.defaultValue : rule.defaultStickerId) : null;
+  const timeZone = rule && "group" in rule && rule.timeZone ? rule.timeZone : currentTimeZone();
+  const options = systemGroup === "assignee"
+    ? [{ id: "creator", label: "Автор задачи", sticker: undefined }, ...filter.options.filter((option) => option.id !== "assignee:none").map((option) => ({ ...option, id: option.id.slice("assignee:".length) }))]
+    : systemGroup === "priority"
+      ? filter.options.filter((option) => option.id !== "priority:none").map((option) => ({ ...option, id: option.id.slice("priority:".length) }))
+      : filter.options;
   const [required, setRequired] = useState(rule?.requireOnCreate ?? false);
-  const [automatic, setAutomatic] = useState(Boolean(rule?.defaultStickerId));
-  const [defaultId, setDefaultId] = useState(rule?.defaultStickerId ?? "");
+  const [automatic, setAutomatic] = useState(defaultValue !== null);
+  const [defaultId, setDefaultId] = useState(defaultValue ?? (systemGroup === "deadline" ? "1" : ""));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const changed = required !== Boolean(rule?.requireOnCreate) || (automatic ? defaultId : null) !== (rule?.defaultStickerId ?? null);
+  const validDefault = systemGroup === "deadline"
+    ? /^(?:0|[1-9]\d{0,2})$/.test(defaultId) && Number(defaultId) <= 365
+    : options.some((option) => option.id === defaultId);
+  const changed = required !== Boolean(rule?.requireOnCreate) || (automatic ? defaultId : null) !== defaultValue;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending || !changed || (automatic && !defaultId)) return;
+    if (pending || !changed || (automatic && !validDefault)) return;
     setPending(true);
     setError("");
     try {
-      await onSave({ groupName, requireOnCreate: required, defaultStickerId: automatic ? defaultId : null });
+      if (systemGroup) {
+        await onSave({ group: systemGroup, requireOnCreate: required, defaultValue: automatic ? defaultId : null, timeZone: automatic && systemGroup === "deadline" ? timeZone : null });
+      } else if (filter.groupName) {
+        await onSave({ groupName: filter.groupName, requireOnCreate: required, defaultStickerId: automatic ? defaultId : null });
+      }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось сохранить автоматизацию");
     } finally {
@@ -212,25 +228,32 @@ function StickerAutomationSettings({ boardName, groupName, options, rule, onSave
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 p-4">
-      <h3 className="wrap-break-word text-base font-semibold">Автоматизация стикера «{groupName}» на доске «{boardName}»</h3>
+      <h3 className="wrap-break-word text-base font-semibold">Автоматизация стикера «{filter.name}» на доске «{boardName}»</h3>
       <fieldset disabled={pending} className="space-y-2 text-sm">
         <legend className="pb-2 text-slate-600">При создании задачи</legend>
         <label className="flex items-center gap-2"><input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Требовать указать значение</label>
         <label className="flex items-center gap-2"><input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={automatic} onChange={(event) => setAutomatic(event.target.checked)} /> Присваивать значение автоматически при создании задачи</label>
         <div className="pl-6">
-          <Select value={automatic ? defaultId : ""} disabled={!automatic || pending} onValueChange={setDefaultId}>
+          {systemGroup === "deadline" ? (
+            <div className="space-y-1">
+              <label className="flex flex-wrap items-center gap-2">Дней от создания задачи
+                <Input type="number" min={0} max={365} step={1} aria-label="Дней от создания задачи" value={automatic ? defaultId : ""} disabled={!automatic || pending} onChange={(event) => setDefaultId(event.target.value)} className="h-8 w-24" />
+              </label>
+              {automatic && <p className="text-xs text-slate-500">Часовой пояс: {timeZone}</p>}
+            </div>
+          ) : <Select value={automatic && validDefault ? defaultId : ""} disabled={!automatic || pending} onValueChange={setDefaultId}>
             <SelectTrigger aria-label="Состояние по умолчанию" className="h-8 w-full max-w-[380px]"><SelectValue placeholder="Выберите состояние" /></SelectTrigger>
             <SelectContent>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.sticker ? <StickerChip sticker={option.sticker} /> : option.label}</SelectItem>)}</SelectContent>
-          </Select>
+          </Select>}
         </div>
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <Button size="sm" disabled={pending || !changed || (automatic && !defaultId)}>Сохранить автоматизацию</Button>
+      <Button size="sm" disabled={pending || !changed || (automatic && !validDefault)}>Сохранить автоматизацию</Button>
     </form>
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation }: PanelProps) {
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -239,7 +262,11 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
   const shown = filters.filter((filter) => !hidden.includes(filter.id));
   const hasSelection = shown.some((filter) => filter.id === "deadline" ? deadlineRange !== null : filter.options.some((option) => selection.includes(option.id)));
   const currentFilter = filters.find((filter) => filter.id === details);
-  const currentRule = currentFilter?.groupName ? automations.get(currentFilter.groupName) : undefined;
+  function ruleFor(filter: StickerFilter) {
+    return filter.groupName ? automations.get(filter.groupName) : systemAutomations.get(filter.id as SystemStickerGroup);
+  }
+  const currentRule = currentFilter ? ruleFor(currentFilter) : undefined;
+  const currentDefault = currentRule ? ("group" in currentRule ? currentRule.defaultValue : currentRule.defaultStickerId) : null;
 
   function configure(id: string | null) {
     setDetails(id);
@@ -262,15 +289,12 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
   function visibilityControl(filter: StickerFilter) {
     const visible = !hidden.includes(filter.id);
     return (
-      <button
-        type="button"
-        role="switch"
-        aria-label={`Показывать фильтр «${filter.name}» на доске`}
-        aria-checked={visible}
+      <ToggleSwitch
+        label={`Показывать фильтр «${filter.name}» на доске`}
+        checked={visible}
         disabled={pendingFilter !== null}
-        onClick={() => void changeVisibility(filter.id, !visible)}
-        className={cn("inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 disabled:opacity-50", visible ? "justify-end bg-blue-500" : "bg-slate-300")}
-      ><span className="size-3 rounded-full bg-white" /></button>
+        onChange={(checked) => void changeVisibility(filter.id, checked)}
+      />
     );
   }
 
@@ -308,16 +332,13 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
                   <h3 className="text-sm font-semibold">Стикер «{currentFilter.name}»</h3>
                   <div className="flex items-center gap-2 text-xs text-slate-500">На панели {visibilityControl(currentFilter)}</div>
                 </div>
-                {currentFilter.groupName && (
-                  <StickerAutomationSettings
-                    key={`${currentFilter.id}:${currentRule?.requireOnCreate}:${currentRule?.defaultStickerId}`}
-                    boardName={boardName}
-                    groupName={currentFilter.groupName}
-                    options={currentFilter.options}
-                    rule={currentRule}
-                    onSave={onAutomation}
-                  />
-                )}
+                <StickerAutomationSettings
+                  key={`${currentFilter.id}:${currentRule?.requireOnCreate}:${currentDefault}`}
+                  boardName={boardName}
+                  filter={currentFilter}
+                  rule={currentRule}
+                  onSave={onAutomation}
+                />
                 <div className="space-y-1 rounded-xl border border-slate-200 p-3">
                   {currentFilter.groupName && <>
                     <h3 className="wrap-break-word text-base font-semibold">Изменение стикера «{currentFilter.name}»</h3>
@@ -330,7 +351,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
                       {option.sticker && <button type="button" aria-label={`Изменить «${option.label}»`} onClick={() => onEdit(option.sticker)} className="rounded p-1 text-slate-500 hover:bg-slate-100"><Pencil className="size-3.5" /></button>}
                     </div>
                   ))}
-                  {currentFilter.groupName && <AddState key={currentFilter.id} groupName={currentFilter.groupName} onCreate={onCreate} />}
+                  {currentFilter.groupName && <AddState key={currentFilter.id} groupName={currentFilter.groupName} onCreate={onCreate} inheritIcon />}
                 </div>
               </div>
             ) : (
@@ -340,7 +361,10 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
                   <button type="button" onClick={() => onEdit()} className="flex items-center gap-1 text-sm text-blue-600 hover:underline"><Plus className="size-4" /> Создать группу</button>
                 </div>
                 <div className="grid gap-2 md:grid-cols-2">
-                  {filters.map((filter) => (
+                  {filters.map((filter) => {
+                    const rule = ruleFor(filter);
+                    const defaultValue = rule ? ("group" in rule ? rule.defaultValue : rule.defaultStickerId) : null;
+                    return (
                     <article key={filter.id} className="min-w-0 rounded-xl border border-slate-200 p-3 shadow-xs">
                       <div className="mb-3 flex items-start gap-2">
                         <FilterIcon id={filter.id} className="mt-0.5 size-4 shrink-0 text-slate-500" />
@@ -348,14 +372,15 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
                           <h4 className="wrap-break-word text-sm font-semibold">{filter.name}</h4>
                           <p className="text-xs text-slate-500">{filter.groupName ? "Набор состояний" : "Системный"}</p>
                         </div>
-                        {filter.groupName && <span className="ml-auto shrink-0 text-xs text-slate-600">Автоматизации: ({Number(Boolean(automations.get(filter.groupName)?.requireOnCreate)) + Number(Boolean(automations.get(filter.groupName)?.defaultStickerId))})</span>}
+                        <span className="ml-auto shrink-0 text-xs text-slate-600">Автоматизации: ({Number(Boolean(rule?.requireOnCreate)) + Number(defaultValue !== null)})</span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Button variant="outline" size="sm" className="h-8 text-slate-600" onClick={() => setDetails(filter.id)}>Настроить</Button>
                         {visibilityControl(filter)}
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

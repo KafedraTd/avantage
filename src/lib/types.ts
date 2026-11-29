@@ -44,6 +44,10 @@ export type Task = {
   priority: Priority | null;
   due_date: string | null;
   due_start_date: string | null;
+  due_time: string | null;
+  due_start_time: string | null;
+  due_time_zone: string | null;
+  reminder_minutes: number | null;
   assignee_id: string | null;
   responsible_id: string | null;
   color: string;
@@ -72,6 +76,14 @@ export type StickerAutomation = {
   groupName: string;
   requireOnCreate: boolean;
   defaultStickerId: string | null;
+};
+
+export type SystemStickerGroup = "assignee" | "deadline" | "priority";
+export type SystemStickerAutomation = {
+  group: SystemStickerGroup;
+  requireOnCreate: boolean;
+  defaultValue: string | null;
+  timeZone: string | null;
 };
 
 export type TaskComment = {

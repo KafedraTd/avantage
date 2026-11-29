@@ -5,6 +5,8 @@ import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
+import { deadlineSchema, deadlineWriteData } from "@/server/deadlines";
+import { applySystemAutomation, loadSystemAutomation, prioritySchema } from "@/server/system-stickers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +16,9 @@ const schema = z.object({
   title: z.string().trim().min(1).max(300),
   columnId: z.string().uuid(),
   stickerIds: z.array(z.uuid()).max(200).default([]),
+  assigneeId: z.uuid().optional(),
+  priority: prioritySchema.optional(),
+  deadline: deadlineSchema.optional(),
 });
 
 export async function POST(request: Request, { params }: Context) {
@@ -23,8 +28,8 @@ export async function POST(request: Request, { params }: Context) {
     const { id: projectId } = await params;
     const membership = await requireMembership(projectId, user.id);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const parsed = schema.safeParse(await request.json());
-    if (!parsed.success) return badRequest("Введите название задачи");
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest(parsed.error.issues.some((issue) => issue.path[0] === "deadline") ? "Проверьте даты, время и интервал напоминания" : "Некорректные данные новой задачи");
 
     const { title, columnId, stickerIds } = parsed.data;
     const task = await prisma.$transaction(async (tx) => {
@@ -39,7 +44,13 @@ export async function POST(request: Request, { params }: Context) {
       if (new Set(chosen.map((sticker) => sticker.groupName)).size !== chosen.length) return badRequest("Можно указать только одно состояние каждой группы");
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const { missing, links } = applyStickerAutomation(chosen, rules);
-      if (missing.length) return badRequest(`Выберите состояние: ${missing.join(", ")}`);
+      const { assigneeId, priority, deadline } = parsed.data;
+      const context = await loadSystemAutomation(tx, projectId, user.id, assigneeId);
+      if (assigneeId && !context.memberIds.has(assigneeId)) return badRequest("Исполнитель должен быть участником проекта");
+      const deadlineData = deadline ? deadlineWriteData(deadline) : undefined;
+      const system = applySystemAutomation({ assigneeId: assigneeId ?? null, priority: priority ?? null, dueDate: deadlineData?.dueDate ?? null }, context);
+      const missingGroups = [...missing, ...system.missing];
+      if (missingGroups.length) return badRequest(`Выберите состояние: ${missingGroups.join(", ")}`);
       const position = await tx.task.count({ where: { columnId } });
       return tx.task.create({
         data: {
@@ -48,6 +59,8 @@ export async function POST(request: Request, { params }: Context) {
           title,
           position,
           createdById: user.id,
+          ...deadlineData,
+          ...system.values,
           stickers: { createMany: { data: links } },
         },
         include: { stickers: true },

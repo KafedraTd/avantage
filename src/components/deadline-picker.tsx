@@ -1,10 +1,12 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight, PinOff } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, PinOff } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatCalendarDate, formatDeadline, parseDateInput, type Deadline } from "@/lib/deadlines";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { currentTimeZone, dailyReminderChoices, defaultReminderMinutes, formatCalendarDate, formatDeadline, parseDateInput, reminderChoices, type Deadline, type DeadlineValue } from "@/lib/deadlines";
 import { cn } from "@/lib/utils";
 
 const monthFormatter = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -66,11 +68,13 @@ export function DateCalendar({ month, onMonthChange, selected, onSelect }: {
   );
 }
 
-function DateField({ label, text, onText, selected, autoFocus = false }: {
+function DateField({ label, text, onText, selected, time, onTime, autoFocus = false }: {
   label: string;
   text: string;
   onText: (text: string) => void;
   selected: Deadline;
+  time?: string;
+  onTime: (time: string) => void;
   autoFocus?: boolean;
 }) {
   const id = useId();
@@ -87,26 +91,33 @@ function DateField({ label, text, onText, selected, autoFocus = false }: {
           if (date) setMonth(monthOf(date));
         }} />
       </label>
+      {time !== undefined && <Input type="time" aria-label={label === "С" ? "Время начала" : "Время окончания"} required value={time} onChange={(event) => onTime(event.target.value)} className="h-8" />}
       <DateCalendar month={month} onMonthChange={setMonth} selected={selected} onSelect={(date) => onText(formatCalendarDate(date))} />
     </div>
   );
 }
 
 export function DeadlinePanel({ deadline, onSave, onClose }: {
-  deadline: Deadline;
-  onSave: (deadline: Deadline) => Promise<void>;
+  deadline: DeadlineValue;
+  onSave: (deadline: DeadlineValue) => Promise<void>;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState(!deadline.end);
   const [useStart, setUseStart] = useState(Boolean(deadline.start));
   const [startText, setStartText] = useState(deadline.start ? formatCalendarDate(deadline.start) : "");
   const [endText, setEndText] = useState(deadline.end ? formatCalendarDate(deadline.end) : "");
+  const [useTime, setUseTime] = useState(Boolean(deadline.endTime));
+  const [startTime, setStartTime] = useState(deadline.startTime ?? "09:00");
+  const [endTime, setEndTime] = useState(deadline.endTime ?? "12:00");
+  const [useReminder, setUseReminder] = useState(deadline.reminderMinutes != null);
+  const [reminderMinutes, setReminderMinutes] = useState(deadline.reminderMinutes ?? defaultReminderMinutes);
+  const timeZone = deadline.timeZone ?? currentTimeZone();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const start = useStart ? parseDateInput(startText) : null;
   const end = parseDateInput(endText);
 
-  async function save(next: Deadline) {
+  async function save(next: DeadlineValue) {
     setPending(true);
     setError("");
     try {
@@ -125,12 +136,20 @@ export function DeadlinePanel({ deadline, onSave, onClose }: {
       setError("Введите даты в формате ДД.ММ.ГГГГ.");
       return;
     }
-    if (start && start > end) {
-      setError("Дата начала должна быть не позже даты окончания.");
+    if (start && (start > end || (useTime && start === end && startTime > endTime))) {
+      setError("Начало должно быть не позже окончания.");
       return;
     }
-    void save({ start, end });
+    void save({
+      start, end,
+      startTime: useTime && start ? startTime : null,
+      endTime: useTime ? endTime : null,
+      timeZone: useTime || useReminder ? timeZone : null,
+      reminderMinutes: useReminder ? reminderMinutes : null,
+    });
   }
+
+  const reminderOptions = useTime ? reminderChoices : dailyReminderChoices;
 
   return (
     <div className={cn("w-[280px] max-w-full", editing && useStart && "w-[460px]")}>
@@ -142,12 +161,25 @@ export function DeadlinePanel({ deadline, onSave, onClose }: {
         <form className="space-y-3 px-3 pb-1" onSubmit={submit}>
           <fieldset disabled={pending} className="space-y-3">
             <div className={cn("grid gap-3", useStart && "min-[500px]:grid-cols-2")}>
-              {useStart && <DateField key="start" label="С" text={startText} onText={setStartText} selected={{ start, end }} />}
-              <DateField key="end" label={useStart ? "До" : "Дата"} text={endText} onText={setEndText} selected={{ start, end }} autoFocus />
+              {useStart && <DateField key="start" label="С" text={startText} onText={setStartText} selected={{ start, end }} time={useTime ? startTime : undefined} onTime={setStartTime} />}
+              <DateField key="end" label={useStart ? "До" : "Дата"} text={endText} onText={setEndText} selected={{ start, end }} time={useTime ? endTime : undefined} onTime={setEndTime} autoFocus />
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="accent-blue-600" checked={useStart} onChange={(event) => setUseStart(event.target.checked)} /> Добавить дату начала
-            </label>
+            <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+              <div className="flex items-center justify-between gap-2"><span>Добавить время</span><ToggleSwitch label="Добавить время" checked={useTime} onChange={(enabled) => {
+                setUseTime(enabled);
+                if (!enabled && reminderMinutes < defaultReminderMinutes) setReminderMinutes(defaultReminderMinutes);
+              }} /></div>
+              <div className="flex items-center justify-between gap-2"><span>Добавить дату начала</span><ToggleSwitch label="Добавить дату начала" checked={useStart} onChange={setUseStart} /></div>
+              <div className="flex items-center justify-between gap-2"><span>Добавить напоминание</span><ToggleSwitch label="Добавить напоминание" checked={useReminder} onChange={setUseReminder} /></div>
+              {useReminder && <>
+                <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
+                  <SelectTrigger aria-label="За сколько напомнить" className="h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+                <p className="text-xs text-slate-500">Напоминание появится у исполнителя в CRM{!useTime && " в 09:00"}.</p>
+              </>}
+              {(useTime || useReminder) && <p className="text-xs text-slate-500">Часовой пояс: {timeZone}</p>}
+            </div>
             <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="ghost" onClick={onClose}>Отмена</Button>
               <Button size="sm">Сохранить</Button>
@@ -155,10 +187,13 @@ export function DeadlinePanel({ deadline, onSave, onClose }: {
           </fieldset>
         </form>
       ) : (
-        <div className="flex items-center gap-2 px-3 py-2">
-          <CalendarDays aria-hidden className="size-4 text-slate-500" />
-          <span>{formatDeadline(deadline)}</span>
-          <button type="button" disabled={pending} className="ml-auto text-blue-700 hover:underline" onClick={() => setEditing(true)}>Изменить</button>
+        <div className="space-y-2 px-3 py-2">
+          <div className="flex items-center gap-2">
+            <CalendarDays aria-hidden className="size-4 shrink-0 text-slate-500" />
+            <span>{formatDeadline(deadline)}</span>
+            <button type="button" disabled={pending} className="ml-auto cursor-pointer text-blue-700 hover:underline" onClick={() => setEditing(true)}>Изменить</button>
+          </div>
+          {deadline.reminderMinutes != null && <p className="flex items-center gap-2 text-xs text-slate-600"><Bell aria-hidden className="size-4" /> Напоминание: за {reminderChoices.find(([value]) => value === deadline.reminderMinutes)?.[1]}</p>}
         </div>
       )}
       {error && <p role="alert" className="px-3 py-1 text-xs text-red-700">{error}</p>}

@@ -20,6 +20,12 @@ enum Priority {
   urgent
 }
 
+enum SystemStickerGroup {
+  assignee
+  deadline
+  priority
+}
+
 model User {
   id            String   @id @default(uuid()) @db.Uuid
   email         String   @unique
@@ -69,6 +75,7 @@ model Project {
   stickers    Sticker[]
   hiddenStickerFilters BoardHiddenStickerFilter[]
   stickerAutomations BoardStickerAutomation[]
+  systemStickerAutomations BoardSystemStickerAutomation[]
 
   @@index([ownerId])
   @@map("projects")
@@ -110,6 +117,19 @@ model BoardStickerAutomation {
   @@id([projectId, groupName])
   @@index([defaultStickerId])
   @@map("board_sticker_automations")
+}
+
+model BoardSystemStickerAutomation {
+  projectId       String             @map("project_id") @db.Uuid
+  group           SystemStickerGroup
+  requireOnCreate Boolean            @default(false) @map("require_on_create")
+  defaultValue    String?            @map("default_value")
+  timeZone        String?            @map("time_zone")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, group])
+  @@map("board_system_sticker_automations")
 }
 
 model ProjectInvitation {
@@ -155,6 +175,12 @@ model Task {
   priority    Priority?
   dueDate     DateTime? @map("due_date") @db.Date
   dueStartDate DateTime? @map("due_start_date") @db.Date
+  dueTime       String?   @map("due_time") @db.VarChar(5)
+  dueStartTime  String?   @map("due_start_time") @db.VarChar(5)
+  dueTimeZone   String?   @map("due_time_zone")
+  reminderMinutes Int?   @map("reminder_minutes")
+  remindAt      DateTime? @map("remind_at") @db.Timestamptz(3)
+  reminderDismissed Boolean @default(false) @map("reminder_dismissed")
   assigneeId  String?   @map("assignee_id") @db.Uuid
   responsibleId String?  @map("responsible_id") @db.Uuid
   color       String    @default("#ffffff")
@@ -177,6 +203,7 @@ model Task {
   @@index([projectId])
   @@index([columnId, position])
   @@index([assigneeId])
+  @@index([assigneeId, remindAt])
   @@index([responsibleId])
   @@map("tasks")
 }

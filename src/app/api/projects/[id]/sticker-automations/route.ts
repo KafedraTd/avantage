@@ -4,15 +4,17 @@ import { badRequest, canManageProject, errorResponse, isResponse, requireMembers
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { lockProjectStickers } from "@/server/sticker-filters";
+import { systemAutomationSchema } from "@/server/system-stickers";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 
-const schema = z.object({
+const customAutomationSchema = z.object({
   groupName: z.string().trim().min(1).max(80),
   requireOnCreate: z.boolean(),
   defaultStickerId: z.uuid().nullable(),
-});
+}).strict();
+const schema = z.union([customAutomationSchema, systemAutomationSchema]);
 
 export async function PATCH(request: Request, { params }: Context) {
   try {
@@ -23,12 +25,29 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!membership || !canManageProject(membership.role)) {
       return badRequest("Настроить автоматизацию может только владелец или управляющий", 403);
     }
-    const parsed = schema.safeParse(await request.json());
+    const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректные настройки автоматизации");
     const rule = parsed.data;
-    const { groupName, requireOnCreate, defaultStickerId } = rule;
     const result = await prisma.$transaction(async (tx) => {
       await lockProjectStickers(tx, projectId);
+      if ("group" in rule) {
+        const { group, requireOnCreate, defaultValue } = rule;
+        if (group === "assignee" && defaultValue && defaultValue !== "creator") {
+          const membership = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: defaultValue } }, select: { userId: true } });
+          if (!membership) return badRequest("Исполнитель должен быть участником проекта");
+        }
+        if (!requireOnCreate && defaultValue === null) {
+          await tx.boardSystemStickerAutomation.deleteMany({ where: { projectId, group } });
+        } else {
+          await tx.boardSystemStickerAutomation.upsert({
+            where: { projectId_group: { projectId, group } },
+            create: { projectId, ...rule },
+            update: rule,
+          });
+        }
+        return rule;
+      }
+      const { groupName, requireOnCreate, defaultStickerId } = rule;
       const valid = await tx.sticker.findFirst({
         where: { projectId, groupName, id: defaultStickerId ?? undefined },
         select: { id: true },

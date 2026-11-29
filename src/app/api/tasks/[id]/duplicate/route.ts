@@ -4,6 +4,7 @@ import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
+import { applySystemAutomation, loadSystemAutomation } from "@/server/system-stickers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,9 @@ export async function POST(_request: Request, { params }: Context) {
       if (!task) return badRequest("Задача была перемещена или удалена", 409);
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), rules);
-      if (missing.length) return badRequest(`Перед дублированием укажите в исходной задаче: ${missing.join(", ")}`);
+      const system = applySystemAutomation({ assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate }, await loadSystemAutomation(tx, projectId, user.id));
+      const missingGroups = [...missing, ...system.missing];
+      if (missingGroups.length) return badRequest(`Перед дублированием укажите в исходной задаче: ${missingGroups.join(", ")}`);
       const position = await tx.task.count({ where: { columnId: task.columnId } });
       return tx.task.create({
         data: {
@@ -36,10 +39,13 @@ export async function POST(_request: Request, { params }: Context) {
           columnId: task.columnId,
           title: `${task.title} (копия)`,
           description: task.description,
-          priority: task.priority,
-          dueDate: task.dueDate,
+          ...system.values,
           dueStartDate: task.dueStartDate,
-          assigneeId: task.assigneeId,
+          dueTime: task.dueTime,
+          dueStartTime: task.dueStartTime,
+          dueTimeZone: task.dueTimeZone,
+          reminderMinutes: task.reminderMinutes,
+          remindAt: task.remindAt,
           responsibleId: task.responsibleId,
           color: task.color,
           coverUrl: task.coverUrl,

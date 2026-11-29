@@ -8,9 +8,8 @@ import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
-import { TaskStickerControls } from "@/components/task-sticker-controls";
+import { TaskStickerControls, type CardStickerGroup } from "@/components/task-sticker-controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -18,14 +17,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { deadlineOverlaps, type DateRange, type Deadline } from "@/lib/deadlines";
+import { deadlineOverlaps, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
-import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors } from "@/lib/sticker-filters";
+import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
+type TaskCreationValues = { stickerIds: string[]; assigneeId?: string; priority?: Priority; deadline?: DeadlineValue };
 
 function pastelHex(hex: string, whiteShare = 0.72) {
   const value = hex.replace("#", "");
@@ -68,13 +68,13 @@ export default function ProjectBoardPage() {
   const [stickerSelection, setStickerSelection] = useState<string[]>([]);
   const [deadlineRange, setDeadlineRange] = useState<DateRange | null>(null);
   const [stickerAutomations, setStickerAutomations] = useState<StickerAutomation[]>([]);
+  const [systemStickerAutomations, setSystemStickerAutomations] = useState<SystemStickerAutomation[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
-  const stickersById = useMemo(() => new Map(stickers.map((sticker) => [sticker.id, sticker])), [stickers]);
   const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
   const automationsByGroup = useMemo(() => new Map(stickerAutomations.map((rule) => [rule.groupName, rule])), [stickerAutomations]);
   const requiredStickerGroups = useMemo(() => Array.from(stickerGroups).filter(([name]) => {
@@ -82,6 +82,24 @@ export default function ProjectBoardPage() {
     return rule?.requireOnCreate && !rule.defaultStickerId;
   }), [stickerGroups, automationsByGroup]);
   const stickerFilters = useMemo(() => buildStickerFilters(stickers, profiles), [stickers, profiles]);
+  const systemAutomationsByGroup = useMemo(() => new Map(systemStickerAutomations.map((rule) => [rule.group, rule])), [systemStickerAutomations]);
+  const requiredSystemGroups = useMemo(() => systemStickerAutomations.filter((rule) => rule.requireOnCreate && (
+    rule.defaultValue === null || (rule.group === "assignee" && rule.defaultValue !== "creator" && !profilesById.has(rule.defaultValue))
+  )).map((rule) => rule.group), [systemStickerAutomations, profilesById]);
+  const cardStickerGroups = useMemo<CardStickerGroup[]>(() => stickerFilters.filter((filter) => filter.id !== "deadline").map((filter) => ({
+    id: filter.id,
+    name: filter.name,
+    groupName: filter.groupName,
+    options: filter.options.filter((option) => option.id !== "assignee:none" && option.id !== "priority:none").map((option, position) => option.sticker ?? {
+      id: option.id,
+      project_id: projectId,
+      name: option.label,
+      color: option.color ?? "#e0f2fe",
+      icon: filter.id === "assignee" ? "users" : "flag",
+      group_name: filter.name,
+      position,
+    }),
+  })), [stickerFilters, projectId]);
   const visibleTasks = useMemo(() => {
     const active = activeStickerFilters(stickerFilters, hiddenStickerFilters, stickerSelection);
     const range = hiddenStickerFilters.includes("deadline") ? null : deadlineRange;
@@ -106,6 +124,7 @@ export default function ProjectBoardPage() {
         stickers: Sticker[];
         hiddenStickerFilters: string[];
         stickerAutomations: StickerAutomation[];
+        systemStickerAutomations: SystemStickerAutomation[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -134,6 +153,7 @@ export default function ProjectBoardPage() {
       setStickers(data.stickers ?? []);
       setHiddenStickerFilters(data.hiddenStickerFilters ?? []);
       setStickerAutomations(data.stickerAutomations ?? []);
+      setSystemStickerAutomations(data.systemStickerAutomations ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -209,14 +229,18 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function changeDeadline(taskId: string, deadline: Deadline) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeId: string | null } | { priority: Priority | null }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dueStartDate: deadline.start, dueDate: deadline.end }),
+      body: JSON.stringify(patch),
     });
-    const { task } = await apiJson<{ task: Task }>(response, "Не удалось сохранить дедлайн");
-    setTasks((current) => current.map((item) => item.id === taskId ? { ...item, due_start_date: task.due_start_date, due_date: task.due_date } : item));
+    const { task } = await apiJson<{ task: Task }>(response, "Не удалось обновить стикер");
+    const updated = "deadline" in patch ? {
+      due_start_date: task.due_start_date, due_date: task.due_date, due_time: task.due_time,
+      due_start_time: task.due_start_time, due_time_zone: task.due_time_zone, reminder_minutes: task.reminder_minutes,
+    } : "assigneeId" in patch ? { assignee_id: task.assignee_id } : { priority: task.priority };
+    setTasks((current) => current.map((item) => item.id === taskId ? { ...item, ...updated } : item));
   }
 
   async function copyTaskLink(taskId: string) {
@@ -319,7 +343,7 @@ export default function ProjectBoardPage() {
       : [...current, sticker]);
   }
 
-  async function createSticker(state: { groupName: string; name: string; color: string }) {
+  async function createSticker(state: { groupName: string; name: string; color: string; inheritIcon?: boolean }) {
     const response = await fetch(`/api/projects/${projectId}/stickers`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -343,17 +367,24 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function saveStickerAutomation(rule: StickerAutomation) {
+  async function saveStickerAutomation(rule: StickerAutomation | SystemStickerAutomation) {
     const response = await fetch(`/api/projects/${projectId}/sticker-automations`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(rule),
     });
-    const { automation } = await apiJson<{ automation: StickerAutomation }>(response, "Не удалось сохранить автоматизацию");
-    setStickerAutomations((rules) => [
-      ...rules.filter((item) => item.groupName !== automation.groupName),
-      ...(automation.requireOnCreate || automation.defaultStickerId ? [automation] : []),
-    ]);
+    const { automation } = await apiJson<{ automation: StickerAutomation | SystemStickerAutomation }>(response, "Не удалось сохранить автоматизацию");
+    if ("group" in automation) {
+      setSystemStickerAutomations((rules) => [
+        ...rules.filter((item) => item.group !== automation.group),
+        ...(automation.requireOnCreate || automation.defaultValue !== null ? [automation] : []),
+      ]);
+    } else {
+      setStickerAutomations((rules) => [
+        ...rules.filter((item) => item.groupName !== automation.groupName),
+        ...(automation.requireOnCreate || automation.defaultStickerId ? [automation] : []),
+      ]);
+    }
   }
 
   function setFilterSelection(id: string, options: string[]) {
@@ -442,11 +473,11 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function createTask(columnId: string, title: string, stickerIds: string[]) {
+  async function createTask(columnId: string, title: string, values: TaskCreationValues) {
     const response = await fetch(`/api/projects/${projectId}/tasks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, columnId, stickerIds }),
+      body: JSON.stringify({ title, columnId, ...values }),
     });
     const { task } = await apiJson<{ task: Task }>(response, "Не удалось создать задачу");
     setTasks((current) => current.some((item) => item.id === task.id) ? current : [...current, task]);
@@ -553,6 +584,7 @@ export default function ProjectBoardPage() {
           selection={stickerSelection}
           deadlineRange={deadlineRange}
           automations={automationsByGroup}
+          systemAutomations={systemAutomationsByGroup}
           canManage={canManageStickers}
           onSelect={setFilterSelection}
           onClear={() => { setStickerSelection([]); setDeadlineRange(null); }}
@@ -610,13 +642,15 @@ export default function ProjectBoardPage() {
                     </DropdownMenu>
                   </div>
 
-                  <ColumnTaskForm requiredGroups={requiredStickerGroups} onCreate={(title, stickerIds) => createTask(column.id, title, stickerIds)} />
+                  <ColumnTaskForm requiredGroups={requiredStickerGroups} requiredSystems={requiredSystemGroups} stickerGroups={cardStickerGroups} onCreate={(title, values) => createTask(column.id, title, values)} />
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
-                      const assignee = task.assignee_id ? profilesById.get(task.assignee_id) : null;
-                      const assignedStickerIds = task.sticker_ids ?? [];
-                      const attachedStickers = assignedStickerIds.flatMap((id) => stickersById.get(id) ?? []);
+                      const assignedStickerIds = [
+                        ...(task.sticker_ids ?? []),
+                        ...(task.assignee_id ? [`assignee:${task.assignee_id}`] : []),
+                        ...(task.priority ? [`priority:${task.priority}`] : []),
+                      ];
                       return (
                         <div
                           key={task.id}
@@ -629,7 +663,7 @@ export default function ProjectBoardPage() {
                             void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
                           }}
                           style={{ backgroundColor: task.color }}
-                          className="group/card cursor-grab shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
+                          className="group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                           {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}
@@ -692,23 +726,19 @@ export default function ProjectBoardPage() {
                             </div>
                             {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
                             <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                              {task.priority && <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>}
                               <TaskStickerControls
-                                groups={stickerGroups}
-                                attached={attachedStickers}
-                                deadline={{ start: task.due_start_date, end: task.due_date }}
-                                onDeadlineChange={(deadline) => changeDeadline(task.id, deadline)}
+                                groups={cardStickerGroups}
+                                hidden={hiddenStickerFilters}
+                                deadline={taskDeadline(task)}
+                                onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
                                 assignedIds={assignedStickerIds}
-                                onChange={(sticker, assigned) => changeTaskSticker(task.id, sticker, assigned)}
+                                onChange={(group, sticker, assigned) => group.id === "assignee"
+                                  ? patchTaskSticker(task.id, { assigneeId: assigned ? sticker.id.slice("assignee:".length) : null })
+                                  : group.id === "priority"
+                                    ? patchTaskSticker(task.id, { priority: assigned ? sticker.id.slice("priority:".length) as Priority : null })
+                                    : changeTaskSticker(task.id, sticker, assigned)}
                                 onSettings={canManageStickers ? (settingsGroup, trigger) => setStickerEditor({ settingsGroup, trigger }) : undefined}
                               />
-                            </div>
-                            <div className="flex items-center justify-end text-xs text-slate-500">
-                              {assignee ? (
-                                <Avatar className="h-6 w-6"><AvatarFallback className="text-[10px]">{initials(assignee.full_name, assignee.email)}</AvatarFallback></Avatar>
-                              ) : (
-                                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-slate-300 text-[10px]">?</span>
-                              )}
                             </div>
                           </div>
                         </div>
@@ -838,25 +868,36 @@ export default function ProjectBoardPage() {
   );
 }
 
-function ColumnTaskForm({ requiredGroups, onCreate }: {
+function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, onCreate }: {
   requiredGroups: [string, Sticker[]][];
-  onCreate: (title: string, stickerIds: string[]) => Promise<void>;
+  requiredSystems: SystemStickerGroup[];
+  stickerGroups: CardStickerGroup[];
+  onCreate: (title: string, values: TaskCreationValues) => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
   const [selection, setSelection] = useState(() => new Map<string, string>());
+  const [systemSelection, setSystemSelection] = useState<Partial<Record<SystemStickerGroup, string>>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const pickedIds = requiredGroups.flatMap(([group, options]) => options.find((option) => option.id === selection.get(group))?.id ?? []);
+  const hasAllChoices = pickedIds.length === requiredGroups.length && requiredSystems.every((group) => group === "deadline"
+    ? /^\d{4}-\d{2}-\d{2}$/.test(systemSelection[group] ?? "")
+    : stickerGroups.find((item) => item.id === group)?.options.some((option) => option.id === systemSelection[group]));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim() || pending || pickedIds.length !== requiredGroups.length) return;
+    if (!title.trim() || pending || !hasAllChoices) return;
     setPending(true);
     setError("");
     try {
-      await onCreate(title.trim(), pickedIds);
+      const values: TaskCreationValues = { stickerIds: pickedIds };
+      if (requiredSystems.includes("assignee")) values.assigneeId = systemSelection.assignee?.slice("assignee:".length);
+      if (requiredSystems.includes("priority")) values.priority = systemSelection.priority?.slice("priority:".length) as Priority;
+      if (requiredSystems.includes("deadline")) values.deadline = { start: null, end: systemSelection.deadline ?? null };
+      await onCreate(title.trim(), values);
       setTitle("");
       setSelection(new Map());
+      setSystemSelection({});
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось создать задачу");
     } finally {
@@ -868,7 +909,7 @@ function ColumnTaskForm({ requiredGroups, onCreate }: {
     <form onSubmit={submit} className="mb-3 space-y-2">
       <div className="flex gap-2">
         <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="+ Добавить задачу" maxLength={300} disabled={pending} className="h-9 border-0 bg-white/85 shadow-sm" />
-        <Button size="icon" aria-label="Добавить задачу" className="h-9 w-9 shrink-0" variant="secondary" disabled={pending || !title.trim() || pickedIds.length !== requiredGroups.length}><Plus aria-hidden className="h-4 w-4" /></Button>
+        <Button size="icon" aria-label="Добавить задачу" className="h-9 w-9 shrink-0" variant="secondary" disabled={pending || !title.trim() || !hasAllChoices}><Plus aria-hidden className="h-4 w-4" /></Button>
       </div>
       {title.trim() && requiredGroups.map(([group, options]) => (
         <div key={group} className="space-y-1">
@@ -877,6 +918,19 @@ function ColumnTaskForm({ requiredGroups, onCreate }: {
             <SelectTrigger aria-label={`Обязательный стикер «${group}»`} className="h-8"><SelectValue placeholder="Выберите состояние" /></SelectTrigger>
             <SelectContent>{options.map((option) => <SelectItem key={option.id} value={option.id}><StickerChip sticker={option} /></SelectItem>)}</SelectContent>
           </Select>
+        </div>
+      ))}
+      {title.trim() && requiredSystems.map((group) => (
+        <div key={group} className="space-y-1">
+          <p className="text-xs font-medium text-slate-700">{systemFilterNames[group]} <span className="text-red-700">*</span></p>
+          {group === "deadline" ? (
+            <Input type="date" max="9999-12-31" aria-label="Обязательный стикер «Дедлайн»" value={systemSelection.deadline ?? ""} disabled={pending} onChange={(event) => setSystemSelection((current) => ({ ...current, deadline: event.target.value }))} className="h-8" />
+          ) : (
+            <Select value={systemSelection[group] ?? ""} disabled={pending} onValueChange={(value) => setSystemSelection((current) => ({ ...current, [group]: value }))}>
+              <SelectTrigger aria-label={`Обязательный стикер «${systemFilterNames[group]}»`} className="h-8"><SelectValue placeholder="Выберите состояние" /></SelectTrigger>
+              <SelectContent>{stickerGroups.find((item) => item.id === group)?.options.map((option) => <SelectItem key={option.id} value={option.id}><StickerChip sticker={option} /></SelectItem>)}</SelectContent>
+            </Select>
+          )}
         </div>
       ))}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -1209,8 +1263,10 @@ function TaskDialog({
     if ((draft.description || null) !== initialTask.description) payload.description = draft.description || null;
     if (draft.priority !== initialTask.priority) payload.priority = draft.priority;
     if (draft.due_date !== initialTask.due_date || draft.due_start_date !== initialTask.due_start_date) {
-      payload.dueDate = draft.due_date;
-      payload.dueStartDate = draft.due_start_date;
+      payload.deadline = draft.due_date ? {
+        ...taskDeadline(draft),
+        startTime: draft.due_start_date && draft.due_time ? draft.due_start_time ?? "09:00" : null,
+      } : { start: null, end: null };
     }
     if ((draft.assignee_id || null) !== initialTask.assignee_id) payload.assigneeId = draft.assignee_id || null;
     if ((draft.responsible_id || null) !== initialTask.responsible_id) payload.responsibleId = draft.responsible_id || null;

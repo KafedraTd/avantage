@@ -4,6 +4,7 @@ import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, Building2, FolderKanban, ListTodo, LogOut, MessageSquare, Newspaper, UserRound } from "lucide-react";
+import { DeadlineReminders } from "@/components/deadline-reminders";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import type { Profile, Project } from "@/lib/types";
@@ -82,6 +83,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
         </div>
       </aside>
       <div className="min-h-screen md:pl-60">{children}</div>
+      {user && <DeadlineReminders key={user.id} />}
     </div>
   );
 }

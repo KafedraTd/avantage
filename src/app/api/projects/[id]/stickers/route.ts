@@ -16,6 +16,7 @@ const schema = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#dbeafe"),
   icon: z.enum(stickerIconNames).nullable().optional(),
   groupName: z.string().trim().min(1).max(80).default("Общие"),
+  inheritIcon: z.boolean().default(false),
 });
 
 export async function POST(request: Request, { params }: Context) {
@@ -30,11 +31,16 @@ export async function POST(request: Request, { params }: Context) {
     if (!parsed.success) return badRequest("Некорректные данные стикера");
     if (isDeadlineGroupName(parsed.data.groupName)) return badRequest("«Дедлайн» — системный стикер. Выберите дату или период на карточке задачи.");
     const sticker = await prisma.$transaction(async (tx) => {
-      const { name, color, icon, groupName } = parsed.data;
+      const { name, color, icon, groupName, inheritIcon } = parsed.data;
       await lockProjectStickers(tx, id);
       await clearUnusedStickerGroupSettings(tx, id, groupName);
       const position = await tx.sticker.count({ where: { projectId: id } });
-      return tx.sticker.create({ data: { projectId: id, name, color, icon, groupName, position } });
+      const previous = inheritIcon && icon === undefined ? await tx.sticker.findFirst({
+        where: { projectId: id, groupName },
+        orderBy: [{ createdAt: "desc" }, { position: "desc" }, { id: "desc" }],
+        select: { icon: true },
+      }) : null;
+      return tx.sticker.create({ data: { projectId: id, name, color, icon: icon === undefined ? previous?.icon : icon, groupName, position } });
     });
     publishProjectEvent(id);
     return NextResponse.json({ sticker: serializeSticker(sticker) }, { status: 201 });

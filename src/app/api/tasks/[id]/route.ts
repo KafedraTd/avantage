@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
@@ -9,13 +10,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-const date = z.iso.date().refine((value) => !value.startsWith("0000-")).nullable().optional();
+const date = isoDate.nullable().optional();
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().trim().max(10000).nullable().optional(),
   priority: z.enum(["low", "medium", "high", "urgent"]).nullable().optional(),
   dueDate: date,
   dueStartDate: date,
+  deadline: deadlineSchema.optional(),
   assigneeId: z.string().uuid().nullable().optional(),
   responsibleId: z.string().uuid().nullable().optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -25,9 +27,9 @@ const updateSchema = z.object({
   columnId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
-}).refine((input) => input.dueStartDate === undefined || (
+}).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) && (input.dueStartDate === undefined || (
   input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate))
-), { path: ["dueStartDate"], message: "Укажите дату окончания не раньше даты начала" });
+)), { path: ["dueStartDate"], message: "Укажите дату окончания не раньше даты начала" });
 
 async function loadAccessibleTask(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true } });
@@ -59,8 +61,11 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
 
-    const parsed = updateSchema.safeParse(await request.json());
-    if (!parsed.success) return badRequest("Некорректные данные задачи");
+    const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      const deadlineIssue = parsed.error.issues.find((issue) => issue.path[0] === "deadline");
+      return badRequest(deadlineIssue ? "Проверьте даты, время и интервал напоминания" : "Некорректные данные задачи");
+    }
     const input = parsed.data;
 
     const targetProjectId = input.projectId ?? task.projectId;
@@ -87,6 +92,12 @@ export async function PATCH(request: Request, { params }: Context) {
       priority?: "low" | "medium" | "high" | "urgent" | null;
       dueDate?: Date | null;
       dueStartDate?: Date | null;
+      dueTime?: string | null;
+      dueStartTime?: string | null;
+      dueTimeZone?: string | null;
+      reminderMinutes?: number | null;
+      remindAt?: Date | null;
+      reminderDismissed?: boolean;
       assigneeId?: string | null;
       responsibleId?: string | null;
       color?: string;
@@ -100,9 +111,9 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.title !== undefined) data.title = input.title;
     if (input.description !== undefined) data.description = input.description || null;
     if (input.priority !== undefined) data.priority = input.priority;
-    if (input.dueDate !== undefined) {
-      data.dueDate = input.dueDate ? new Date(`${input.dueDate}T00:00:00.000Z`) : null;
-      data.dueStartDate = input.dueStartDate ? new Date(`${input.dueStartDate}T00:00:00.000Z`) : null;
+    if (input.deadline || input.dueDate !== undefined) {
+      const deadline = deadlineWriteData(input.deadline ?? { end: input.dueDate ?? null, start: input.dueStartDate ?? null });
+      Object.assign(data, deadline);
     }
     if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
     if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
@@ -115,13 +126,23 @@ export async function PATCH(request: Request, { params }: Context) {
 
     const movingProject = targetProjectId !== task.projectId;
     const updated = await prisma.$transaction(async (tx) => {
+      const tracksReminder = movingProject || data.remindAt !== undefined || data.assigneeId !== undefined;
+      const [current] = tracksReminder ? await tx.$queryRaw<{ assigneeId: string | null; remindAt: Date | null }[]>`
+        SELECT assignee_id AS "assigneeId", remind_at AS "remindAt" FROM tasks
+        WHERE id = ${id}::uuid AND project_id = ${task.projectId}::uuid FOR UPDATE
+      ` : [];
+      if (tracksReminder && !current) return null;
+      if ((data.remindAt !== undefined && current?.remindAt?.getTime() !== data.remindAt?.getTime()) ||
+        (data.assigneeId !== undefined && current?.assigneeId !== data.assigneeId)) data.reminderDismissed = false;
       if (movingProject) {
         const targetMembers = await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } });
         const targetMemberIds = new Set(targetMembers.map((member) => member.userId));
+        const assigneeId = input.assigneeId !== undefined ? input.assigneeId : (current.assigneeId && targetMemberIds.has(current.assigneeId) ? current.assigneeId : null);
         const writeData = {
           ...data,
           projectId: targetProjectId,
-          assigneeId: input.assigneeId !== undefined ? input.assigneeId : (task.assigneeId && targetMemberIds.has(task.assigneeId) ? task.assigneeId : null),
+          assigneeId,
+          ...(current.assigneeId !== assigneeId ? { reminderDismissed: false } : {}),
           responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
         };
         const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
