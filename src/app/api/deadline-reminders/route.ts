@@ -46,6 +46,11 @@ export async function PATCH(request: Request) {
     if (!parsed.success) return badRequest("Некорректное напоминание");
     const { taskId, reminderRevision } = parsed.data;
     const remindAt = new Date(parsed.data.remindAt);
+    const candidate = await prisma.task.findFirst({
+      where: { ...dueReminders(user.id), id: taskId, reminderRevision, AND: { remindAt } },
+      select: { id: true },
+    });
+    if (!candidate) return NextResponse.json({ ok: true });
     await prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tasks WHERE id = ${taskId}::uuid FOR UPDATE`;
       if (!locked.length) return;
