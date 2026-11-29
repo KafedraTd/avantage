@@ -25,7 +25,9 @@ export async function POST(request: Request, { params }: Context) {
     const { stickerId, assigned } = parsed.data;
     const { projectId } = task;
     const result = await prisma.$transaction(async (tx) => {
-      // Serialize selections with each other and with cross-project task moves.
+      // Serialize sticker selections and group moves within this project.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${projectId}, 0))`;
+      // Serialize selections with cross-project task moves.
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM tasks WHERE id = ${id}::uuid AND project_id = ${projectId}::uuid FOR UPDATE
       `;

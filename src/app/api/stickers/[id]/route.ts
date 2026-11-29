@@ -35,12 +35,38 @@ export async function PATCH(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
     const updated = await prisma.$transaction(async (tx) => {
+      // Serialize with task sticker selections before locking any task rows.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${sticker.projectId}, 0))`;
+      const [locked] = await tx.$queryRaw<{ id: string; groupName: string }[]>`
+        SELECT id, group_name AS "groupName" FROM stickers WHERE id = ${id}::uuid FOR UPDATE
+      `;
+      if (!locked) return badRequest("Стикер не найден", 404);
       const groupName = parsed.data.groupName;
-      if (groupName && groupName !== sticker.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, groupName);
+      const movingGroup = groupName && groupName !== locked.groupName ? groupName : null;
+      if (movingGroup) await clearUnusedStickerFilter(tx, sticker.projectId, movingGroup);
+      const taskRows = movingGroup ? await tx.$queryRaw<{ id: string }[]>`
+        SELECT t.id
+        FROM tasks t
+        JOIN task_stickers ts ON ts.task_id = t.id
+        WHERE t.project_id = ${sticker.projectId}::uuid AND ts.sticker_id = ${id}::uuid
+        ORDER BY t.id
+        FOR UPDATE OF t
+      ` : [];
       const updated = await tx.sticker.update({ where: { id }, data: parsed.data });
-      if (updated.groupName !== sticker.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, sticker.groupName);
+      if (movingGroup && taskRows.length) {
+        // A task can carry only one state from the target group; the moved state wins.
+        await tx.taskSticker.deleteMany({
+          where: {
+            taskId: { in: taskRows.map((task) => task.id) },
+            stickerId: { not: id },
+            sticker: { projectId: sticker.projectId, groupName: movingGroup },
+          },
+        });
+      }
+      if (updated.groupName !== locked.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, locked.groupName);
       return updated;
     });
+    if (isResponse(updated)) return updated;
     publishProjectEvent(sticker.projectId);
     return NextResponse.json({ sticker: serializeSticker(updated) });
   } catch (error) {
