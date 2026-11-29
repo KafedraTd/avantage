@@ -44,6 +44,7 @@ function InlineCreateInput({ placeholder, label, onCreate, onClose }: { placehol
       aria-label={label}
       value={value}
       placeholder={placeholder}
+      maxLength={120}
       onChange={(event) => setValue(event.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
