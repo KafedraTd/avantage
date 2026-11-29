@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeColumn, serializeTask } from "@/server/serializers";
 import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
 import { applySystemAutomation, loadSystemAutomation } from "@/server/system-stickers";
-import type { Prisma } from "@prisma/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +28,10 @@ export async function POST(_request: Request, { params }: Context) {
         include: {
           tasks: {
             where: { projectId },
-            include: { stickers: { select: { sticker: { select: { id: true, groupName: true } } } } },
+            include: {
+              stickers: { select: { sticker: { select: { id: true, groupName: true } } } },
+              assignees: { select: { userId: true } },
+            },
             orderBy: { position: "asc" },
           },
         },
@@ -36,45 +39,61 @@ export async function POST(_request: Request, { params }: Context) {
       if (!column) return badRequest("Колонка не найдена", 404);
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const context = await loadSystemAutomation(tx, projectId, user.id);
-      const copiedTasks: Prisma.TaskUncheckedCreateWithoutColumnInput[] = [];
+      const prepared: { assigneeIds: string[]; links: { stickerId: string }[]; data: Prisma.TaskUncheckedCreateWithoutColumnInput }[] = [];
       for (const task of column.tasks) {
         const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), task.archivedAt ? [] : rules);
-        const initial = { assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate };
+        const initial = { assigneeIds: task.assignees.map((assignee) => assignee.userId), priority: task.priority, dueDate: task.dueDate };
         const system = task.archivedAt ? { values: initial, missing: [] } : applySystemAutomation(initial, context);
         const missingGroups = [...missing, ...system.missing];
         if (missingGroups.length) return badRequest(`Перед дублированием укажите в задаче «${task.title}»: ${missingGroups.join(", ")}`);
-        copiedTasks.push({
-          projectId,
-          title: task.title,
-          description: task.description,
-          ...system.values,
-          dueStartDate: task.dueStartDate,
-          dueTime: task.dueTime,
-          dueStartTime: task.dueStartTime,
-          dueTimeZone: task.dueTimeZone,
-          reminderMinutes: task.reminderMinutes,
-          remindAt: task.remindAt,
-          responsibleId: task.responsibleId,
-          color: task.color,
-          coverUrl: task.coverUrl,
-          completedAt: task.completedAt,
-          archivedAt: task.archivedAt,
-          position: task.position,
-          createdById: user.id,
-          stickers: { createMany: { data: links } },
+        const { assigneeIds, ...systemValues } = system.values;
+        prepared.push({
+          assigneeIds,
+          links,
+          data: {
+            projectId,
+            title: task.title,
+            description: task.description,
+            ...systemValues,
+            dueStartDate: task.dueStartDate,
+            dueTime: task.dueTime,
+            dueStartTime: task.dueStartTime,
+            dueTimeZone: task.dueTimeZone,
+            reminderMinutes: task.reminderMinutes,
+            remindAt: task.remindAt,
+            responsibleId: task.responsibleId,
+            color: task.color,
+            coverUrl: task.coverUrl,
+            completedAt: task.completedAt,
+            archivedAt: task.archivedAt,
+            position: task.position,
+            createdById: user.id,
+          },
         });
       }
       const last = await tx.boardColumn.findFirst({ where: { projectId }, orderBy: { position: "desc" }, select: { position: true } });
-      return tx.boardColumn.create({
+      const copiedColumn = await tx.boardColumn.create({
         data: {
           projectId,
           title: `${column.title} (копия)`,
           color: column.color,
           position: (last?.position ?? -1) + 1,
-          tasks: { create: copiedTasks },
         },
-        include: { tasks: { include: { stickers: true }, orderBy: { position: "asc" } } },
       });
+      const tasks = [];
+      for (const item of prepared) {
+        tasks.push(await tx.task.create({
+          data: {
+            ...item.data,
+            columnId: copiedColumn.id,
+            assigneeId: item.assigneeIds[0] ?? null,
+            assignees: { createMany: { data: item.assigneeIds.map((userId) => ({ userId })) } },
+            stickers: { createMany: { data: item.links } },
+          },
+          include: { stickers: true, assignees: true },
+        }));
+      }
+      return { ...copiedColumn, tasks };
     });
     if (isResponse(copy)) return copy;
     publishProjectEvent(projectId);

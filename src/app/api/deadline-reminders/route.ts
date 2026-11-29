@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 function dueReminders(userId: string): Prisma.TaskWhereInput {
   return {
-    assigneeId: userId,
+    assignees: { some: { userId } },
     project: { members: { some: { userId } } },
     completedAt: null,
     archivedAt: null,
@@ -18,16 +18,24 @@ function dueReminders(userId: string): Prisma.TaskWhereInput {
   };
 }
 
+function visibleReminder<T extends { remindAt: Date | null; reminderRevision: number; reminderDismissals: { remindAt: Date; reminderRevision: number }[] }>(task: T) {
+  return !task.reminderDismissals.some((dismissal) => dismissal.reminderRevision === task.reminderRevision && dismissal.remindAt.getTime() === task.remindAt?.getTime());
+}
+
 export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    const reminders = await prisma.task.findMany({
+    const tasks = await prisma.task.findMany({
       where: dueReminders(user.id),
       orderBy: [{ remindAt: "asc" }, { id: "asc" }],
-      select: { id: true, projectId: true, title: true, remindAt: true, reminderRevision: true, dueDate: true, dueStartDate: true, dueTime: true, dueStartTime: true },
-      take: 10,
+      select: {
+        id: true, projectId: true, title: true, remindAt: true, reminderRevision: true, dueDate: true, dueStartDate: true, dueTime: true, dueStartTime: true,
+        reminderDismissals: { where: { userId: user.id }, select: { remindAt: true, reminderRevision: true } },
+      },
+      take: 50,
     });
+    const reminders = tasks.filter(visibleReminder).slice(0, 10).map(({ reminderDismissals: _reminderDismissals, ...task }) => task);
     return NextResponse.json({ reminders }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить напоминания");
@@ -42,11 +50,19 @@ export async function PATCH(request: Request) {
     if (isResponse(user)) return user;
     const parsed = dismissSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректное напоминание");
-    const { taskId, remindAt, reminderRevision } = parsed.data;
-    await prisma.task.updateMany({
-      where: { ...dueReminders(user.id), id: taskId, reminderRevision, AND: { remindAt: new Date(remindAt) } },
-      data: { reminderDismissed: true },
+    const { taskId, reminderRevision } = parsed.data;
+    const remindAt = new Date(parsed.data.remindAt);
+    const task = await prisma.task.findFirst({
+      where: { ...dueReminders(user.id), id: taskId, reminderRevision, AND: { remindAt } },
+      select: { id: true },
     });
+    if (task) {
+      await prisma.taskReminderDismissal.upsert({
+        where: { taskId_userId_reminderRevision: { taskId, userId: user.id, reminderRevision } },
+        update: { remindAt },
+        create: { taskId, userId: user.id, reminderRevision, remindAt },
+      });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, "Не удалось закрыть напоминание");

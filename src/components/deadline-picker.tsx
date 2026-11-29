@@ -82,16 +82,18 @@ function DateField({ label, text, onText, selected, time, onTime, autoFocus = fa
 
   return (
     <div className="min-w-0 space-y-2">
-      <label htmlFor={id} className="flex items-center gap-2 text-xs font-medium text-slate-600">
-        <span className="shrink-0">{label}</span>
-        <Input id={id} className="h-8 min-w-0" autoFocus={autoFocus} placeholder="ДД.ММ.ГГГГ" maxLength={10} value={text} onChange={(event) => {
-          const value = event.target.value;
-          onText(value);
-          const date = parseDateInput(value);
-          if (date) setMonth(monthOf(date));
-        }} />
-      </label>
-      {time !== undefined && <Input type="time" aria-label={label === "С" ? "Время начала" : "Время окончания"} required value={time} onChange={(event) => onTime(event.target.value)} className="h-8" />}
+      <div className="flex items-center gap-1.5">
+        <label htmlFor={id} className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-slate-600">
+          <span className="shrink-0">{label}</span>
+          <Input id={id} className="h-8 min-w-0" autoFocus={autoFocus} placeholder="ДД.ММ.ГГГГ" maxLength={10} value={text} onChange={(event) => {
+            const value = event.target.value;
+            onText(value);
+            const date = parseDateInput(value);
+            if (date) setMonth(monthOf(date));
+          }} />
+        </label>
+        {time !== undefined && <Input type="time" aria-label={label === "С" ? "Время начала" : "Время окончания"} required value={time} onChange={(event) => onTime(event.target.value)} className="h-8 w-[82px] shrink-0 px-2" />}
+      </div>
       <DateCalendar month={month} onMonthChange={setMonth} selected={selected} onSelect={(date) => onText(formatCalendarDate(date))} />
     </div>
   );
@@ -154,7 +156,7 @@ export function DeadlinePanel({ deadline, onSave, onClose, saveLabel = "Сохр
   const reminderOptions = useTime ? reminderChoices : dailyReminderChoices;
 
   return (
-    <div className={cn("w-[280px] max-w-full", editing && useStart && "w-[460px]")}>
+    <div className={cn("w-[320px] max-w-full", editing && useStart && "w-[560px]")}>
       <div className="flex items-center justify-between gap-2 px-3 pt-1 pb-2 font-semibold">
         <span>Стикер «Дедлайн»</span>
         {deadline.end && <button type="button" disabled={pending} aria-label="Открепить дедлайн" title="Открепить дедлайн" className="rounded p-0.5 text-slate-500 hover:text-red-600" onClick={() => void save({ start: null, end: null })}><PinOff aria-hidden className="size-4" /></button>}
@@ -167,19 +169,27 @@ export function DeadlinePanel({ deadline, onSave, onClose, saveLabel = "Сохр
               <DateField key="end" label={useStart ? "До" : "Дата"} text={endText} onText={setEndText} selected={{ start, end }} time={useTime ? endTime : undefined} onTime={setEndTime} autoFocus />
             </div>
             <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-              <div className="flex items-center justify-between gap-2"><span>Добавить время</span><ToggleSwitch label="Добавить время" checked={useTime} onChange={(enabled) => {
-                setUseTime(enabled);
-                if (!enabled && reminderMinutes < defaultReminderMinutes) setReminderMinutes(defaultReminderMinutes);
-              }} /></div>
-              <div className="flex items-center justify-between gap-2"><span>Добавить дату начала</span><ToggleSwitch label="Добавить дату начала" checked={useStart} onChange={setUseStart} /></div>
-              <div className="flex items-center justify-between gap-2"><span>Добавить напоминание</span><ToggleSwitch label="Добавить напоминание" checked={useReminder} onChange={setUseReminder} /></div>
-              {useReminder && <>
-                <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
-                  <SelectTrigger aria-label="За сколько напомнить" className="h-8"><SelectValue /></SelectTrigger>
-                  <SelectContent className="z-70">{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
-                </Select>
-                <p className="text-xs text-slate-500">Напоминание появится у исполнителя в CRM{!useTime && " в 09:00"}.</p>
-              </>}
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span>Добавить время</span><ToggleSwitch label="Добавить время" checked={useTime} onChange={(enabled) => {
+                    setUseTime(enabled);
+                    if (!enabled && reminderMinutes < defaultReminderMinutes) setReminderMinutes(defaultReminderMinutes);
+                  }} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>Добавить дату начала</span><ToggleSwitch label="Добавить дату начала" checked={useStart} onChange={setUseStart} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>Добавить напоминание</span><ToggleSwitch label="Добавить напоминание" checked={useReminder} onChange={setUseReminder} />
+                  <div className="min-w-0 flex-1">{useReminder && (
+                    <Select value={String(reminderMinutes)} onValueChange={(value) => setReminderMinutes(Number(value))} disabled={pending}>
+                      <SelectTrigger aria-label="За сколько напомнить" className="h-8 w-full max-w-36"><SelectValue /></SelectTrigger>
+                      <SelectContent className="z-70">{reminderOptions.map(([value, label]) => <SelectItem key={value} value={String(value)}>{label}</SelectItem>)}</SelectContent>
+                    </Select>
+                  )}</div>
+                </div>
+              </div>
+              {useReminder && <p className="text-xs text-slate-500">Напоминание появится у исполнителя в CRM{!useTime && " в 09:00"}.</p>}
               {(useTime || useReminder) && <p className="text-xs text-slate-500">Часовой пояс: {timeZone}</p>}
             </div>
             <div className="flex justify-end gap-2">

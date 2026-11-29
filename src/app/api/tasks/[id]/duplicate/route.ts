@@ -24,22 +24,25 @@ export async function POST(_request: Request, { params }: Context) {
       await lockProjectStickers(tx, projectId);
       const task = await tx.task.findUnique({
         where: { id, projectId },
-        include: { stickers: { select: { sticker: { select: { id: true, groupName: true } } } } },
+        include: { stickers: { select: { sticker: { select: { id: true, groupName: true } } } }, assignees: true },
       });
       if (!task) return badRequest("Задача была перемещена или удалена", 409);
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), rules);
-      const system = applySystemAutomation({ assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate }, await loadSystemAutomation(tx, projectId, user.id));
+      const system = applySystemAutomation({ assigneeIds: task.assignees.map((assignee) => assignee.userId), priority: task.priority, dueDate: task.dueDate }, await loadSystemAutomation(tx, projectId, user.id));
       const missingGroups = [...missing, ...system.missing];
       if (missingGroups.length) return badRequest(`Перед дублированием укажите в исходной задаче: ${missingGroups.join(", ")}`);
       const position = await tx.task.count({ where: { columnId: task.columnId } });
+      const { assigneeIds, ...systemValues } = system.values;
       return tx.task.create({
         data: {
           projectId,
           columnId: task.columnId,
           title: `${task.title} (копия)`,
           description: task.description,
-          ...system.values,
+          ...systemValues,
+          assigneeId: assigneeIds[0] ?? null,
+          assignees: { createMany: { data: assigneeIds.map((userId) => ({ userId })) } },
           dueStartDate: task.dueStartDate,
           dueTime: task.dueTime,
           dueStartTime: task.dueStartTime,
@@ -53,7 +56,7 @@ export async function POST(_request: Request, { params }: Context) {
           createdById: user.id,
           stickers: { createMany: { data: links } },
         },
-        include: { stickers: true },
+        include: { stickers: true, assignees: true },
       });
     });
     if (isResponse(copy)) return copy;

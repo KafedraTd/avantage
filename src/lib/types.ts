@@ -22,6 +22,7 @@ export type ProjectMember = {
   project_id: string;
   user_id: string;
   role: ProjectRole;
+  department: string;
   created_at: string;
   profiles?: Profile | null;
 };
@@ -49,6 +50,7 @@ export type Task = {
   due_time_zone: string | null;
   reminder_minutes: number | null;
   assignee_id: string | null;
+  assignee_ids?: string[];
   responsible_id: string | null;
   color: string;
   cover_url: string | null;

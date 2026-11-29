@@ -2,7 +2,9 @@ import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
+import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
+import { serializeMember } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,5 +59,41 @@ export async function POST(request: Request, { params }: Context) {
     }, { status: existingInvitation ? 200 : 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось создать приглашение");
+  }
+}
+
+const updateSchema = z.object({
+  userId: z.uuid(),
+  role: z.enum(["manager", "member"]).optional(),
+  department: z.string().trim().min(1).max(100).optional(),
+}).refine((value) => value.role !== undefined || value.department !== undefined);
+
+export async function PATCH(request: Request, { params }: Context) {
+  try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership || !canManageProject(membership.role)) return badRequest("Изменять участников могут владелец или управляющий", 403);
+    const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Некорректные данные участника");
+    const target = await prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
+    });
+    if (!target) return badRequest("Участник не найден", 404);
+    if (target.role === "owner") return badRequest("Роль и отдел владельца проекта изменить нельзя", 400);
+    const updated = await prisma.projectMember.update({
+      where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
+      data: {
+        ...(parsed.data.role !== undefined ? { role: parsed.data.role } : {}),
+        ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+      },
+    });
+    publishProjectEvent(id);
+    return NextResponse.json({ member: serializeMember(updated) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось обновить участника");
   }
 }

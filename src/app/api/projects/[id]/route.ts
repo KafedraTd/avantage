@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: Context) {
       where: { id },
       include: {
         columns: { orderBy: { position: "asc" } },
-        tasks: { include: { stickers: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+        tasks: { include: { stickers: true, assignees: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
         stickers: { orderBy: { position: "asc" } },
         hiddenStickerFilters: { select: { filterKey: true } },
         stickerAutomations: { select: { groupName: true, requireOnCreate: true, defaultStickerId: true } },

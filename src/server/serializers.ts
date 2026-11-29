@@ -26,6 +26,7 @@ export function serializeMember(member: ProjectMember) {
     project_id: member.projectId,
     user_id: member.userId,
     role: member.role,
+    department: member.department,
     created_at: member.createdAt.toISOString(),
   };
 }
@@ -41,7 +42,7 @@ export function serializeColumn(column: BoardColumn) {
   };
 }
 
-export function serializeTask(task: Task) {
+export function serializeTask(task: Task & { assignees?: { userId: string }[] }) {
   return {
     id: task.id,
     project_id: task.projectId,
@@ -56,6 +57,7 @@ export function serializeTask(task: Task) {
     due_time_zone: task.dueTimeZone,
     reminder_minutes: task.reminderMinutes,
     assignee_id: task.assigneeId,
+    assignee_ids: task.assignees?.map((assignee) => assignee.userId) ?? (task.assigneeId ? [task.assigneeId] : []),
     responsible_id: task.responsibleId,
     color: task.color,
     cover_url: task.coverUrl,

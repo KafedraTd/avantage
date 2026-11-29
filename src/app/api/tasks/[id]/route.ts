@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-type ReminderSchedule = Pick<Task, "assigneeId" | "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
+type ReminderSchedule = Pick<Task, "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
 const date = isoDate.nullable().optional();
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
@@ -21,6 +21,7 @@ const updateSchema = z.object({
   dueStartDate: date,
   deadline: deadlineSchema.optional(),
   assigneeId: z.string().uuid().nullable().optional(),
+  assigneeIds: z.array(z.string().uuid()).max(50).optional(),
   responsibleId: z.string().uuid().nullable().optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   coverUrl: z.string().max(1500000).nullable().optional().refine((value) => value == null || value.startsWith("data:image/jpeg;base64,"), { message: "Недопустимый формат обложки" }),
@@ -29,12 +30,17 @@ const updateSchema = z.object({
   columnId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
-}).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) && (input.dueStartDate === undefined || (
-  input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate))
-)), { path: ["dueStartDate"], message: "Укажите дату окончания не раньше даты начала" });
+}).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
+  !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
+  (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
+{ path: ["dueStartDate"], message: "Проверьте даты и исполнителей задачи" });
+
+function sameMembers(left: string[], right: string[]) {
+  return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
+}
 
 async function loadAccessibleTask(taskId: string, userId: string) {
-  const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true } });
+  const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true, assignees: true } });
   if (!task) return { task: null, membership: null };
   const membership = await requireMembership(task.projectId, userId);
   return { task, membership };
@@ -69,6 +75,11 @@ export async function PATCH(request: Request, { params }: Context) {
       return badRequest(deadlineIssue ? "Проверьте даты, время и интервал напоминания" : "Некорректные данные задачи");
     }
     const input = parsed.data;
+    const requestedAssigneeIds = input.assigneeIds !== undefined
+      ? [...new Set(input.assigneeIds)]
+      : input.assigneeId !== undefined
+        ? (input.assigneeId ? [input.assigneeId] : [])
+        : undefined;
 
     const targetProjectId = input.projectId ?? task.projectId;
     if (input.projectId && input.projectId !== task.projectId) {
@@ -80,12 +91,13 @@ export async function PATCH(request: Request, { params }: Context) {
       const column = await prisma.boardColumn.findFirst({ where: { id: input.columnId, projectId: targetProjectId } });
       if (!column) return badRequest("Колонка не найдена в целевом проекте", 404);
     }
-    for (const [userId, message] of [[input.assigneeId, "Исполнитель должен быть участником проекта"], [input.responsibleId, "Ответственный должен быть участником проекта"]] as const) {
-      if (!userId) continue;
-      const member = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: targetProjectId, userId } },
-      });
-      if (!member) return badRequest(message, 400);
+    if (requestedAssigneeIds?.length) {
+      const count = await prisma.projectMember.count({ where: { projectId: targetProjectId, userId: { in: requestedAssigneeIds } } });
+      if (count !== requestedAssigneeIds.length) return badRequest("Исполнитель должен быть участником проекта", 400);
+    }
+    if (input.responsibleId) {
+      const member = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: targetProjectId, userId: input.responsibleId } } });
+      if (!member) return badRequest("Ответственный должен быть участником проекта", 400);
     }
 
     const data: {
@@ -118,7 +130,6 @@ export async function PATCH(request: Request, { params }: Context) {
       const deadline = deadlineWriteData(input.deadline ?? { end: input.dueDate ?? null, start: input.dueStartDate ?? null });
       Object.assign(data, deadline);
     }
-    if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
     if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
     if (input.color !== undefined) data.color = input.color;
     if (input.coverUrl !== undefined) data.coverUrl = input.coverUrl;
@@ -129,13 +140,25 @@ export async function PATCH(request: Request, { params }: Context) {
 
     const movingProject = targetProjectId !== task.projectId;
     const updated = await prisma.$transaction(async (tx) => {
-      const tracksReminder = movingProject || data.remindAt !== undefined || data.assigneeId !== undefined;
-      const [current] = tracksReminder ? await tx.$queryRaw<ReminderSchedule[]>`
-        SELECT assignee_id AS "assigneeId", remind_at AS "remindAt", due_date AS "dueDate",
-          due_time AS "dueTime", due_time_zone AS "dueTimeZone", reminder_minutes AS "reminderMinutes" FROM tasks
+      const lockTask = movingProject || data.remindAt !== undefined || requestedAssigneeIds !== undefined;
+      const [current] = lockTask ? await tx.$queryRaw<ReminderSchedule[]>`
+        SELECT remind_at AS "remindAt", due_date AS "dueDate", due_time AS "dueTime",
+          due_time_zone AS "dueTimeZone", reminder_minutes AS "reminderMinutes" FROM tasks
         WHERE id = ${id}::uuid AND project_id = ${task.projectId}::uuid FOR UPDATE
       ` : [];
-      if (tracksReminder && !current) return null;
+      if (lockTask && !current) return null;
+      const currentAssignees = lockTask
+        ? (await tx.taskAssignee.findMany({ where: { taskId: id }, select: { userId: true }, orderBy: { createdAt: "asc" } })).map((assignee) => assignee.userId)
+        : [];
+      const targetMemberIds = movingProject
+        ? new Set((await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } })).map((member) => member.userId))
+        : null;
+      const finalAssigneeIds = movingProject
+        ? (requestedAssigneeIds ?? currentAssignees).filter((assigneeId) => targetMemberIds!.has(assigneeId))
+        : requestedAssigneeIds;
+      const assigneesChanged = finalAssigneeIds !== undefined && !sameMembers(finalAssigneeIds, currentAssignees);
+      if (finalAssigneeIds !== undefined) data.assigneeId = finalAssigneeIds[0] ?? null;
+
       const scheduleChanged = current && data.remindAt !== undefined && (
         current.remindAt?.getTime() !== data.remindAt?.getTime() ||
         current.dueDate?.getTime() !== data.dueDate?.getTime() ||
@@ -144,27 +167,21 @@ export async function PATCH(request: Request, { params }: Context) {
         current.reminderMinutes !== data.reminderMinutes
       );
       const resetReminder = { reminderDismissed: false, reminderRevision: { increment: 1 } };
-      if ((data.remindAt || current?.remindAt) && (scheduleChanged ||
-        (data.assigneeId !== undefined && current?.assigneeId !== data.assigneeId))) Object.assign(data, resetReminder);
-      if (movingProject) {
-        const targetMembers = await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } });
-        const targetMemberIds = new Set(targetMembers.map((member) => member.userId));
-        const assigneeId = input.assigneeId !== undefined ? input.assigneeId : (current.assigneeId && targetMemberIds.has(current.assigneeId) ? current.assigneeId : null);
-        const writeData = {
-          ...data,
-          projectId: targetProjectId,
-          assigneeId,
-          ...(current.remindAt && current.assigneeId !== assigneeId ? resetReminder : {}),
-          responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
-        };
-        const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
-        if (!guarded.count) return null;
-        await tx.taskSticker.deleteMany({ where: { taskId: id } });
-      } else {
-        const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data });
-        if (!guarded.count) return null;
+      if ((data.remindAt || current?.remindAt) && (scheduleChanged || assigneesChanged)) Object.assign(data, resetReminder);
+
+      const writeData = movingProject ? {
+        ...data,
+        projectId: targetProjectId,
+        responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds!.has(task.responsibleId) ? task.responsibleId : null),
+      } : data;
+      const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
+      if (!guarded.count) return null;
+      if (assigneesChanged && finalAssigneeIds) {
+        await tx.taskAssignee.deleteMany({ where: { taskId: id } });
+        if (finalAssigneeIds.length) await tx.taskAssignee.createMany({ data: finalAssigneeIds.map((userId) => ({ taskId: id, userId })) });
       }
-      return tx.task.findUnique({ where: { id }, include: { stickers: true } });
+      if (movingProject) await tx.taskSticker.deleteMany({ where: { taskId: id } });
+      return tx.task.findUnique({ where: { id }, include: { stickers: true, assignees: true } });
     });
     if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);

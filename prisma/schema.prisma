@@ -42,6 +42,8 @@ model User {
   comments          Comment[]
   sentInvitations   ProjectInvitation[] @relation("InvitationSender")
   responsibleTasks  Task[]              @relation("TaskResponsible")
+  taskAssignments   TaskAssignee[]
+  reminderDismissals TaskReminderDismissal[]
 
   @@map("users")
 }
@@ -84,8 +86,9 @@ model Project {
 model ProjectMember {
   projectId String      @map("project_id") @db.Uuid
   userId    String      @map("user_id") @db.Uuid
-  role      ProjectRole @default(member)
-  createdAt DateTime    @default(now()) @map("created_at")
+  role       ProjectRole @default(member)
+  department String      @default("Основной отдел")
+  createdAt  DateTime    @default(now()) @map("created_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -200,6 +203,8 @@ model Task {
   createdBy   User      @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Cascade)
   comments  Comment[]
   stickers  TaskSticker[]
+  assignees TaskAssignee[]
+  reminderDismissals TaskReminderDismissal[]
 
   @@index([projectId])
   @@index([columnId, position])
@@ -207,6 +212,35 @@ model Task {
   @@index([assigneeId, remindAt])
   @@index([responsibleId])
   @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId    String   @map("task_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+
+model TaskReminderDismissal {
+  taskId           String   @map("task_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  reminderRevision Int      @map("reminder_revision")
+  remindAt         DateTime @map("remind_at") @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId, reminderRevision])
+  @@index([userId])
+  @@map("task_reminder_dismissals")
 }
 
 model Comment {

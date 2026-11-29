@@ -55,9 +55,32 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
   return <Icon aria-hidden data-sticker-icon={name} className={className} />;
 }
 
+
+function rgbParts(color: string) {
+  const match = /^#?([0-9a-fA-F]{6})$/.exec(color.trim());
+  if (!match) return [37, 99, 235];
+  return [0, 2, 4].map((index) => parseInt(match[1].slice(index, index + 2), 16));
+}
+
+function mixColor(color: string, target: number, targetShare: number) {
+  return rgbParts(color).map((channel) => Math.round(channel * (1 - targetShare) + target * targetShare));
+}
+
+function cssRgb(parts: number[]) {
+  return `rgb(${parts.join(", ")})`;
+}
+
+export function stickerTone(color: string) {
+  return {
+    backgroundColor: cssRgb(mixColor(color, 255, 0.66)),
+    borderColor: cssRgb(mixColor(color, 0, 0.2)),
+    color: cssRgb(mixColor(color, 0, 0.48)),
+  };
+}
+
 export function StickerChip({ sticker }: { sticker: Pick<Sticker, "name" | "icon" | "color"> }) {
   return (
-    <span className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg pr-2 text-xs leading-4 text-slate-900 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={{ backgroundColor: sticker.color }}>
+    <span className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg border pr-2 text-xs leading-4 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={stickerTone(sticker.color)}>
       {sticker.icon && <span className="shrink-0 rounded-md bg-black/5 p-0.5"><StickerIcon name={sticker.icon} className="size-4" /></span>}
       <span className="max-w-[148px] truncate">{sticker.name}</span>
     </span>

@@ -11,8 +11,8 @@ export async function GET() {
     const user = await requireUser();
     if (isResponse(user)) return user;
     const tasks = await prisma.task.findMany({
-      where: { OR: [{ assigneeId: user.id }, { responsibleId: user.id }] },
-      include: { project: true, column: true },
+      where: { OR: [{ assignees: { some: { userId: user.id } } }, { responsibleId: user.id }] },
+      include: { project: true, column: true, assignees: true },
       orderBy: { updatedAt: "desc" },
     });
     return NextResponse.json({

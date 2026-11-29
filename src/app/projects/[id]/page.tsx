@@ -10,7 +10,7 @@ import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
-import { TaskStickerControls, type CardStickerGroup } from "@/components/task-sticker-controls";
+import { AssigneeAvatar, TaskStickerControls, type CardStickerGroup } from "@/components/task-sticker-controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,11 +23,19 @@ import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type De
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
 type TaskCreationValues = { stickerIds: string[]; assigneeId?: string; priority?: Priority; deadline?: DeadlineValue };
+
+function taskAssigneeIds(task: Task) {
+  return task.assignee_ids ?? (task.assignee_id ? [task.assignee_id] : []);
+}
+
+function sameIds(left: string[], right: string[]) {
+  return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
+}
 
 function pastelHex(hex: string, whiteShare = 0.72) {
   const value = hex.replace("#", "");
@@ -75,6 +83,7 @@ export default function ProjectBoardPage() {
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
   const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
@@ -231,7 +240,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeId: string | null } | { priority: Priority | null }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -241,7 +250,7 @@ export default function ProjectBoardPage() {
     const updated = "deadline" in patch ? {
       due_start_date: task.due_start_date, due_date: task.due_date, due_time: task.due_time,
       due_start_time: task.due_start_time, due_time_zone: task.due_time_zone, reminder_minutes: task.reminder_minutes,
-    } : "assigneeId" in patch ? { assignee_id: task.assignee_id } : { priority: task.priority };
+    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : { priority: task.priority };
     setTasks((current) => current.map((item) => item.id === taskId ? { ...item, ...updated } : item));
   }
 
@@ -498,6 +507,16 @@ export default function ProjectBoardPage() {
     await reorderTask(taskId, targetColumn);
   }
 
+  async function saveMember(memberId: string, patch: { role?: ProjectRole; department?: string }) {
+    const response = await fetch(`/api/projects/${projectId}/members`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: memberId, ...patch }),
+    });
+    const { member } = await apiJson<{ member: ProjectMember }>(response, "Не удалось сохранить участника");
+    setMembers((current) => current.map((item) => item.user_id === memberId ? { ...item, ...member } : item));
+  }
+
   async function inviteMember(event: FormEvent) {
     event.preventDefault();
     setInviteLoading(true);
@@ -650,7 +669,7 @@ export default function ProjectBoardPage() {
                     {columnTasks.map((task) => {
                       const assignedStickerIds = [
                         ...(task.sticker_ids ?? []),
-                        ...(task.assignee_id ? [`assignee:${task.assignee_id}`] : []),
+                        ...taskAssigneeIds(task).map((userId) => `assignee:${userId}`),
                         ...(task.priority ? [`priority:${task.priority}`] : []),
                       ];
                       return (
@@ -734,12 +753,20 @@ export default function ProjectBoardPage() {
                                 deadline={taskDeadline(task)}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
                                 assignedIds={assignedStickerIds}
-                                onChange={(group, sticker, assigned) => group.id === "assignee"
-                                  ? patchTaskSticker(task.id, { assigneeId: assigned ? sticker.id.slice("assignee:".length) : null })
-                                  : group.id === "priority"
+                                onChange={(group, sticker, assigned) => {
+                                  if (group.id === "assignee") {
+                                    const userId = sticker.id.slice("assignee:".length);
+                                    const currentIds = taskAssigneeIds(task);
+                                    return patchTaskSticker(task.id, { assigneeIds: assigned ? [...new Set([...currentIds, userId])] : currentIds.filter((id) => id !== userId) });
+                                  }
+                                  return group.id === "priority"
                                     ? patchTaskSticker(task.id, { priority: assigned ? sticker.id.slice("priority:".length) as Priority : null })
-                                    : changeTaskSticker(task.id, sticker, assigned)}
+                                    : changeTaskSticker(task.id, sticker, assigned);
+                                }}
                                 onSettings={canManageStickers ? (settingsGroup, trigger) => setStickerEditor({ settingsGroup, trigger }) : undefined}
+                                members={members}
+                                profilesById={profilesById}
+                                onManageMembers={() => setMembersOpen(true)}
                               />
                             </div>
                           </div>
@@ -794,6 +821,19 @@ export default function ProjectBoardPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ProjectMembersDialog
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+        members={members}
+        profilesById={profilesById}
+        canManage={canManageStickers}
+        onSave={saveMember}
+        onInvite={() => {
+          setMembersOpen(false);
+          setInviteOpen(true);
+        }}
+      />
 
       <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
         <DialogContent className="max-w-2xl">
@@ -867,6 +907,87 @@ export default function ProjectBoardPage() {
       />
     </div>
     </AppShell>
+  );
+}
+
+function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canManage, onSave, onInvite }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  members: ProjectMember[];
+  profilesById: Map<string, Profile>;
+  canManage: boolean;
+  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string }) => Promise<void>;
+  onInvite: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Участники проекта</DialogTitle>
+          <DialogDescription>Управляющий может назначать роли и отделы участникам.</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-slate-200">
+          <div className="grid grid-cols-[minmax(0,1fr)_150px_140px_86px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 max-md:grid-cols-[minmax(0,1fr)_110px]">
+            <span>Имя</span><span className="max-md:hidden">Отдел</span><span className="max-md:hidden">Роль</span><span className="max-md:hidden" />
+          </div>
+          {members.map((member) => <ProjectMemberRow key={`${member.user_id}:${member.role}:${member.department}`} member={member} profile={profilesById.get(member.user_id)} canManage={canManage} onSave={onSave} />)}
+        </div>
+        {canManage && <div className="flex justify-end">
+          <Button type="button" variant="outline" onClick={onInvite}><UserPlus className="h-4 w-4" /> Добавить сотрудников в проект</Button>
+        </div>}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ProjectMemberRow({ member, profile, canManage, onSave }: {
+  member: ProjectMember;
+  profile?: Profile;
+  canManage: boolean;
+  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string }) => Promise<void>;
+}) {
+  const [department, setDepartment] = useState(member.department);
+  const [role, setRole] = useState<ProjectRole>(member.role);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const owner = member.role === "owner";
+  const changed = department.trim() !== member.department || role !== member.role;
+
+  async function save() {
+    if (!changed || pending || !department.trim()) return;
+    setPending(true);
+    setError("");
+    try {
+      await onSave(member.user_id, {
+        ...(role !== member.role ? { role } : {}),
+        ...(department.trim() !== member.department ? { department: department.trim() } : {}),
+      });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить участника");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_150px_140px_86px] items-center gap-2 border-b border-slate-100 px-3 py-2 last:border-b-0 max-md:grid-cols-[minmax(0,1fr)_110px]">
+      <div className="flex min-w-0 items-center gap-2">
+        <AssigneeAvatar userId={member.user_id} profile={profile} />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{profile?.full_name || profile?.email || "Участник"}</p>
+          {profile?.full_name && <p className="truncate text-xs text-slate-500">{profile.email}</p>}
+        </div>
+      </div>
+      <Input aria-label={`Отдел участника ${profile?.full_name || profile?.email || "Участник"}`} value={department} disabled={!canManage || owner || pending} onChange={(event) => setDepartment(event.target.value)} className="h-8 max-md:col-start-1" />
+      <Select value={role} disabled={!canManage || owner || pending} onValueChange={(value) => setRole(value as ProjectRole)}>
+        <SelectTrigger aria-label={`Роль участника ${profile?.full_name || profile?.email || "Участник"}`} className="h-8"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {owner ? <SelectItem value="owner">Владелец</SelectItem> : <><SelectItem value="manager">Управляющий</SelectItem><SelectItem value="member">Участник</SelectItem></>}
+        </SelectContent>
+      </Select>
+      <Button type="button" size="sm" variant="outline" disabled={!canManage || owner || pending || !changed || !department.trim()} onClick={() => void save()}>Сохранить</Button>
+      {error && <p role="alert" className="col-span-full text-xs text-red-700">{error}</p>}
+    </div>
   );
 }
 
@@ -1268,7 +1389,7 @@ function TaskDialog({
     if ((draft.description || null) !== initialTask.description) payload.description = draft.description || null;
     if (draft.priority !== initialTask.priority) payload.priority = draft.priority;
     if (deadlineDraft) payload.deadline = deadlineDraft;
-    if ((draft.assignee_id || null) !== initialTask.assignee_id) payload.assigneeId = draft.assignee_id || null;
+    if (!sameIds(taskAssigneeIds(draft), taskAssigneeIds(initialTask))) payload.assigneeIds = taskAssigneeIds(draft);
     if ((draft.responsible_id || null) !== initialTask.responsible_id) payload.responsibleId = draft.responsible_id || null;
     if (draft.column_id !== initialTask.column_id) payload.columnId = draft.column_id;
     try {
@@ -1315,6 +1436,13 @@ function TaskDialog({
       setCommentText(content);
       setError(actionError instanceof Error ? actionError.message : "Не удалось добавить комментарий");
     }
+  }
+
+  function toggleAssignee(userId: string, checked: boolean) {
+    if (!draft) return;
+    const currentIds = taskAssigneeIds(draft);
+    const nextIds = checked ? [...new Set([...currentIds, userId])] : currentIds.filter((id) => id !== userId);
+    setDraft({ ...draft, assignee_ids: nextIds, assignee_id: nextIds[0] ?? null });
   }
 
   return (
@@ -1368,17 +1496,20 @@ function TaskDialog({
                 </Popover.Root>
               </div>
               <div className="space-y-2">
-                <Label>Исполнитель</Label>
-                <Select value={draft.assignee_id ?? "none"} onValueChange={(value) => setDraft({ ...draft, assignee_id: value === "none" ? null : value })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Не назначен</SelectItem>
-                    {members.map((member) => {
-                      const profile = profilesById.get(member.user_id);
-                      return <SelectItem key={member.user_id} value={member.user_id}>{profile?.full_name || profile?.email || "Участник"}</SelectItem>;
-                    })}
-                  </SelectContent>
-                </Select>
+                <Label>Исполнители</Label>
+                <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
+                  {members.map((member) => {
+                    const profile = profilesById.get(member.user_id);
+                    const name = profile?.full_name || profile?.email || "Участник";
+                    return (
+                      <label key={member.user_id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" className="size-4 accent-blue-600" checked={taskAssigneeIds(draft).includes(member.user_id)} onChange={(event) => toggleAssignee(member.user_id, event.target.checked)} />
+                        <AssigneeAvatar userId={member.user_id} profile={profile} className="size-5 text-[9px]" />
+                        <span className="truncate">{name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
               <div className="space-y-2">
                 <Label>Ответственный</Label>

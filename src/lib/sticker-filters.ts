@@ -43,11 +43,11 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[]): S
       id: "assignee",
       name: systemFilterNames.assignee,
       options: [
-        { id: "assignee:none", label: "Не назначен", matches: (task) => !task.assignee_id },
+        { id: "assignee:none", label: "Не назначен", matches: (task) => !(task.assignee_ids?.length ?? (task.assignee_id ? 1 : 0)) },
         ...profiles.map((profile) => ({
           id: `assignee:${profile.id}`,
           label: profile.full_name || profile.email || "Участник",
-          matches: (task: Task) => task.assignee_id === profile.id,
+          matches: (task: Task) => (task.assignee_ids ?? (task.assignee_id ? [task.assignee_id] : [])).includes(profile.id),
         })),
       ],
     },

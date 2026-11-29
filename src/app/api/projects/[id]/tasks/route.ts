@@ -17,6 +17,7 @@ const schema = z.object({
   columnId: z.string().uuid(),
   stickerIds: z.array(z.uuid()).max(200).default([]),
   assigneeId: z.uuid().optional(),
+  assigneeIds: z.array(z.uuid()).max(50).optional(),
   priority: prioritySchema.optional(),
   deadline: deadlineSchema.optional(),
 });
@@ -44,14 +45,16 @@ export async function POST(request: Request, { params }: Context) {
       if (new Set(chosen.map((sticker) => sticker.groupName)).size !== chosen.length) return badRequest("Можно указать только одно состояние каждой группы");
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const { missing, links } = applyStickerAutomation(chosen, rules);
-      const { assigneeId, priority, deadline } = parsed.data;
-      const context = await loadSystemAutomation(tx, projectId, user.id, assigneeId);
-      if (assigneeId && !context.memberIds.has(assigneeId)) return badRequest("Исполнитель должен быть участником проекта");
+      const { assigneeId, assigneeIds, priority, deadline } = parsed.data;
+      const requestedAssignees = [...new Set(assigneeIds ?? (assigneeId ? [assigneeId] : []))];
+      const context = await loadSystemAutomation(tx, projectId, user.id, requestedAssignees);
+      if (requestedAssignees.some((assignee) => !context.memberIds.has(assignee))) return badRequest("Исполнитель должен быть участником проекта");
       const deadlineData = deadline ? deadlineWriteData(deadline) : undefined;
-      const system = applySystemAutomation({ assigneeId: assigneeId ?? null, priority: priority ?? null, dueDate: deadlineData?.dueDate ?? null }, context);
+      const system = applySystemAutomation({ assigneeIds: requestedAssignees, priority: priority ?? null, dueDate: deadlineData?.dueDate ?? null }, context);
       const missingGroups = [...missing, ...system.missing];
       if (missingGroups.length) return badRequest(`Выберите состояние: ${missingGroups.join(", ")}`);
       const position = await tx.task.count({ where: { columnId } });
+      const { assigneeIds: taskAssigneeIds, ...systemValues } = system.values;
       return tx.task.create({
         data: {
           projectId,
@@ -60,10 +63,12 @@ export async function POST(request: Request, { params }: Context) {
           position,
           createdById: user.id,
           ...deadlineData,
-          ...system.values,
+          ...systemValues,
+          assigneeId: taskAssigneeIds[0] ?? null,
+          assignees: { createMany: { data: taskAssigneeIds.map((userId) => ({ userId })) } },
           stickers: { createMany: { data: links } },
         },
-        include: { stickers: true },
+        include: { stickers: true, assignees: true },
       });
     });
     if (isResponse(task)) return task;

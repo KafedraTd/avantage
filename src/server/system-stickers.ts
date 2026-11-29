@@ -19,13 +19,13 @@ export const systemAutomationSchema = z.object({
   return timeZone !== null && /^(?:0|[1-9]\d{0,2})$/.test(defaultValue) && Number(defaultValue) <= 365;
 });
 
-type SystemTaskValues = { assigneeId: string | null; priority: Priority | null; dueDate: Date | null };
+type SystemTaskValues = { assigneeIds: string[]; priority: Priority | null; dueDate: Date | null };
 type AutomationContext = { rules: BoardSystemStickerAutomation[]; memberIds: Set<string>; creatorId: string; now: Date };
 
-export async function loadSystemAutomation(tx: Prisma.TransactionClient, projectId: string, creatorId: string, explicitAssigneeId?: string) {
+export async function loadSystemAutomation(tx: Prisma.TransactionClient, projectId: string, creatorId: string, explicitAssigneeIds: string[] = []) {
   const rules = await tx.boardSystemStickerAutomation.findMany({ where: { projectId } });
   const assignee = rules.find((rule) => rule.group === "assignee")?.defaultValue;
-  const ids = [explicitAssigneeId, assignee].flatMap((id) => id && id !== "creator" ? [id] : []);
+  const ids = [...explicitAssigneeIds, assignee].flatMap((id) => id && id !== "creator" ? [id] : []);
   const members = ids.length ? await tx.projectMember.findMany({ where: { projectId, userId: { in: ids } }, select: { userId: true } }) : [];
   return { rules, creatorId, now: new Date(), memberIds: new Set(members.map(({ userId }) => userId)) };
 }
@@ -35,11 +35,11 @@ export function applySystemAutomation(initial: SystemTaskValues, { rules, member
   const missing: string[] = [];
   for (const { group, defaultValue, timeZone, requireOnCreate } of rules) {
     if (group === "assignee") {
-      if (!values.assigneeId && defaultValue) {
-        if (defaultValue === "creator") values.assigneeId = creatorId;
-        else if (memberIds.has(defaultValue)) values.assigneeId = defaultValue;
+      if (!values.assigneeIds.length && defaultValue) {
+        if (defaultValue === "creator") values.assigneeIds = [creatorId];
+        else if (memberIds.has(defaultValue)) values.assigneeIds = [defaultValue];
       }
-      if (requireOnCreate && !values.assigneeId) missing.push(systemFilterNames[group]);
+      if (requireOnCreate && !values.assigneeIds.length) missing.push(systemFilterNames[group]);
     } else if (group === "priority") {
       if (!values.priority && defaultValue) values.priority = prioritySchema.parse(defaultValue);
       if (requireOnCreate && !values.priority) missing.push(systemFilterNames[group]);
