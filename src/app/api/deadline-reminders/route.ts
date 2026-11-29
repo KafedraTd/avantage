@@ -46,17 +46,21 @@ export async function PATCH(request: Request) {
     if (!parsed.success) return badRequest("Некорректное напоминание");
     const { taskId, reminderRevision } = parsed.data;
     const remindAt = new Date(parsed.data.remindAt);
-    const task = await prisma.task.findFirst({
-      where: { ...dueReminders(user.id), id: taskId, reminderRevision, AND: { remindAt } },
-      select: { id: true },
-    });
-    if (task) {
-      await prisma.taskReminderDismissal.upsert({
-        where: { taskId_userId_reminderRevision: { taskId, userId: user.id, reminderRevision } },
-        update: { remindAt },
-        create: { taskId, userId: user.id, reminderRevision, remindAt },
+    await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tasks WHERE id = ${taskId}::uuid FOR UPDATE`;
+      if (!locked.length) return;
+      const task = await tx.task.findFirst({
+        where: { ...dueReminders(user.id), id: taskId, reminderRevision, AND: { remindAt } },
+        select: { id: true },
       });
-    }
+      if (task) {
+        await tx.taskReminderDismissal.upsert({
+          where: { taskId_userId_reminderRevision: { taskId, userId: user.id, reminderRevision } },
+          update: { remindAt },
+          create: { taskId, userId: user.id, reminderRevision, remindAt },
+        });
+      }
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, "Не удалось закрыть напоминание");
