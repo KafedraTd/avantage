@@ -52,7 +52,16 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
   className?: string;
 }) {
   const [value, setValue] = useState(initialValue);
+  const inputRef = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 20);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   function finish(save: boolean) {
     if (finished.current) return;
@@ -64,6 +73,7 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
 
   return (
     <Input
+      ref={inputRef}
       autoFocus
       aria-label={label}
       value={value}

@@ -1,53 +1,95 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { Bell, BookOpen, Bookmark, Briefcase, Bug, CalendarDays, Check, ChevronDown, ClipboardList, Clock, Code, FileText, Flag, Flame, Globe, GraduationCap, Heart, Hourglass, Image, ImageOff, Layers, LayoutGrid, Link, List, Mail, Megaphone, MessageSquare, Monitor, Palette, Paperclip, Rocket, Search, Settings, Smartphone, Star, Tag, Target, Timer, Trophy, Users, Wrench, Zap, type LucideIcon } from "lucide-react";
-import { useState } from "react";
-import { readableForeground, softBackground } from "@/lib/color";
+import { ChevronDown, ImageOff } from "lucide-react";
+import {
+  AcademicCapIcon,
+  BellIcon,
+  BookOpenIcon,
+  BookmarkIcon,
+  BriefcaseIcon,
+  BugAntIcon,
+  CalendarDaysIcon,
+  ChatBubbleLeftRightIcon,
+  CheckIcon,
+  ClipboardDocumentListIcon,
+  ClockIcon,
+  CodeBracketIcon,
+  Cog6ToothIcon,
+  ComputerDesktopIcon,
+  DevicePhoneMobileIcon,
+  DocumentIcon,
+  EnvelopeIcon,
+  FireIcon,
+  FlagIcon,
+  GlobeAltIcon,
+  HeartIcon,
+  LinkIcon,
+  ListBulletIcon,
+  MagnifyingGlassIcon,
+  MegaphoneIcon,
+  PaperClipIcon,
+  PhotoIcon,
+  RectangleGroupIcon,
+  RocketLaunchIcon,
+  Square3Stack3DIcon,
+  StarIcon,
+  SwatchIcon,
+  TagIcon,
+  TrophyIcon,
+  UsersIcon,
+  ViewfinderCircleIcon,
+  WrenchIcon,
+  BoltIcon,
+} from "@heroicons/react/24/solid";
+import { useState, type ComponentType, type SVGProps } from "react";
+import { softBackground } from "@/lib/color";
 import { stickerIconNames, type StickerIconName } from "@/lib/sticker-icons";
 import type { Sticker } from "@/lib/types";
 
-const stickerIconOptions: Record<StickerIconName, [string, LucideIcon]> = {
-  tag: ["Бирка", Tag],
-  star: ["Звезда", Star],
-  flag: ["Флаг", Flag],
-  check: ["Галочка", Check],
-  clock: ["Часы", Clock],
-  bolt: ["Молния", Zap],
-  flame: ["Огонь", Flame],
-  bug: ["Ошибка", Bug],
-  monitor: ["Компьютер", Monitor],
-  smartphone: ["Телефон", Smartphone],
-  globe: ["Глобус", Globe],
-  palette: ["Палитра", Palette],
-  book: ["Книга", BookOpen],
-  users: ["Команда", Users],
-  briefcase: ["Портфель", Briefcase],
-  graduation: ["Обучение", GraduationCap],
-  code: ["Код", Code],
-  layers: ["Слои", Layers],
-  layout: ["Макет", LayoutGrid],
-  list: ["Список", List],
-  clipboard: ["План", ClipboardList],
-  calendar: ["Календарь", CalendarDays],
-  timer: ["Таймер", Timer],
-  hourglass: ["Песочные часы", Hourglass],
-  target: ["Цель", Target],
-  trophy: ["Кубок", Trophy],
-  heart: ["Сердце", Heart],
-  bookmark: ["Закладка", Bookmark],
-  bell: ["Уведомление", Bell],
-  message: ["Сообщение", MessageSquare],
-  mail: ["Письмо", Mail],
-  megaphone: ["Мегафон", Megaphone],
-  link: ["Ссылка", Link],
-  paperclip: ["Вложение", Paperclip],
-  file: ["Документ", FileText],
-  image: ["Изображение", Image],
-  search: ["Поиск", Search],
-  settings: ["Шестерёнка", Settings],
-  wrench: ["Инструмент", Wrench],
-  rocket: ["Ракета", Rocket],
+type FilledIcon = ComponentType<SVGProps<SVGSVGElement>>;
+
+const stickerIconOptions: Record<StickerIconName, [string, FilledIcon]> = {
+  tag: ["Бирка", TagIcon],
+  star: ["Звезда", StarIcon],
+  flag: ["Флаг", FlagIcon],
+  check: ["Галочка", CheckIcon],
+  clock: ["Часы", ClockIcon],
+  bolt: ["Молния", BoltIcon],
+  flame: ["Огонь", FireIcon],
+  bug: ["Ошибка", BugAntIcon],
+  monitor: ["Компьютер", ComputerDesktopIcon],
+  smartphone: ["Телефон", DevicePhoneMobileIcon],
+  globe: ["Глобус", GlobeAltIcon],
+  palette: ["Палитра", SwatchIcon],
+  book: ["Книга", BookOpenIcon],
+  users: ["Команда", UsersIcon],
+  briefcase: ["Портфель", BriefcaseIcon],
+  graduation: ["Обучение", AcademicCapIcon],
+  code: ["Код", CodeBracketIcon],
+  layers: ["Слои", Square3Stack3DIcon],
+  layout: ["Макет", RectangleGroupIcon],
+  list: ["Список", ListBulletIcon],
+  clipboard: ["План", ClipboardDocumentListIcon],
+  calendar: ["Календарь", CalendarDaysIcon],
+  timer: ["Таймер", ClockIcon],
+  hourglass: ["Песочные часы", ClockIcon],
+  target: ["Цель", ViewfinderCircleIcon],
+  trophy: ["Кубок", TrophyIcon],
+  heart: ["Сердце", HeartIcon],
+  bookmark: ["Закладка", BookmarkIcon],
+  bell: ["Уведомление", BellIcon],
+  message: ["Сообщение", ChatBubbleLeftRightIcon],
+  mail: ["Письмо", EnvelopeIcon],
+  megaphone: ["Мегафон", MegaphoneIcon],
+  link: ["Ссылка", LinkIcon],
+  paperclip: ["Вложение", PaperClipIcon],
+  file: ["Документ", DocumentIcon],
+  image: ["Изображение", PhotoIcon],
+  search: ["Поиск", MagnifyingGlassIcon],
+  settings: ["Шестерёнка", Cog6ToothIcon],
+  wrench: ["Инструмент", WrenchIcon],
+  rocket: ["Ракета", RocketLaunchIcon],
 };
 
 export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: string | null; className?: string }) {
@@ -58,9 +100,9 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
 
 
 export function stickerTone(color: string) {
-  const foreground = readableForeground(color);
+  const foreground = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#7b869e";
   return {
-    backgroundColor: softBackground(color),
+    backgroundColor: softBackground(foreground),
     color: foreground,
     "--sticker-outline": foreground,
   } as React.CSSProperties;
