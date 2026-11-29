@@ -36,7 +36,7 @@ export async function POST(_request: Request, { params }: Context) {
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const copiedTasks: Prisma.TaskUncheckedCreateWithoutColumnInput[] = [];
       for (const task of column.tasks) {
-        const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), rules);
+        const { missing, links } = applyStickerAutomation(task.stickers.map((link) => link.sticker), task.archivedAt ? [] : rules);
         if (missing.length) return badRequest(`Перед дублированием укажите в задаче «${task.title}»: ${missing.join(", ")}`);
         copiedTasks.push({
           projectId,
