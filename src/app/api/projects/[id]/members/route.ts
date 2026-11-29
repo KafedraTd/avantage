@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
@@ -76,21 +77,29 @@ export async function PATCH(request: Request, { params }: Context) {
     if (isResponse(user)) return user;
     const { id } = await params;
     const membership = await requireMembership(id, user.id);
-    if (!membership || !canManageProject(membership.role)) return badRequest("Изменять участников могут владелец или управляющий", 403);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
     const parsed = updateSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректные данные участника");
-    const target = await prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
-    });
-    if (!target) return badRequest("Участник не найден", 404);
-    if (target.role === "owner") return badRequest("Роль и отдел владельца проекта изменить нельзя", 400);
-    const updated = await prisma.projectMember.update({
-      where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
-      data: {
-        ...(parsed.data.role !== undefined ? { role: parsed.data.role } : {}),
-        ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
-      },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const caller = await tx.projectMember.findUnique({
+        where: { projectId_userId: { projectId: id, userId: user.id } },
+        select: { role: true },
+      });
+      if (!caller || !canManageProject(caller.role)) return badRequest("Изменять участников могут владелец или управляющий", 403);
+      const target = await tx.projectMember.findUnique({
+        where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
+      });
+      if (!target) return badRequest("Участник не найден", 404);
+      if (target.role === "owner") return badRequest("Роль и отдел владельца проекта изменить нельзя", 400);
+      return tx.projectMember.update({
+        where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
+        data: {
+          ...(parsed.data.role !== undefined ? { role: parsed.data.role } : {}),
+          ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (isResponse(updated)) return updated;
     publishProjectEvent(id);
     return NextResponse.json({ member: serializeMember(updated) });
   } catch (error) {
