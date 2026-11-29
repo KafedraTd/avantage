@@ -41,8 +41,9 @@ export type Task = {
   column_id: string;
   title: string;
   description: string | null;
-  priority: Priority;
+  priority: Priority | null;
   due_date: string | null;
+  due_start_date: string | null;
   assignee_id: string | null;
   responsible_id: string | null;
   color: string;
@@ -65,6 +66,12 @@ export type Sticker = {
   icon: string | null;
   group_name: string;
   position: number;
+};
+
+export type StickerAutomation = {
+  groupName: string;
+  requireOnCreate: boolean;
+  defaultStickerId: string | null;
 };
 
 export type TaskComment = {

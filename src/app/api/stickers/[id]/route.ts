@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isDeadlineGroupName } from "@/lib/deadlines";
 import { stickerIconNames } from "@/lib/sticker-icons";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeSticker } from "@/server/serializers";
-import { clearUnusedStickerFilter } from "@/server/sticker-filters";
+import { clearUnusedStickerGroupSettings, lockProjectStickers } from "@/server/sticker-filters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,14 +37,21 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!parsed.success) return badRequest("Некорректные данные стикера");
     const updated = await prisma.$transaction(async (tx) => {
       // Serialize with task sticker selections before locking any task rows.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${sticker.projectId}, 0))`;
+      await lockProjectStickers(tx, sticker.projectId);
       const [locked] = await tx.$queryRaw<{ id: string; groupName: string }[]>`
         SELECT id, group_name AS "groupName" FROM stickers WHERE id = ${id}::uuid FOR UPDATE
       `;
       if (!locked) return badRequest("Стикер не найден", 404);
       const groupName = parsed.data.groupName;
       const movingGroup = groupName && groupName !== locked.groupName ? groupName : null;
-      if (movingGroup) await clearUnusedStickerFilter(tx, sticker.projectId, movingGroup);
+      if (movingGroup) {
+        if (isDeadlineGroupName(movingGroup)) return badRequest("«Дедлайн» — системный стикер. Выберите дату или период на карточке задачи.");
+        await clearUnusedStickerGroupSettings(tx, sticker.projectId, movingGroup);
+        await tx.boardStickerAutomation.updateMany({
+          where: { projectId: sticker.projectId, groupName: locked.groupName, defaultStickerId: id },
+          data: { defaultStickerId: null },
+        });
+      }
       const taskRows = movingGroup ? await tx.$queryRaw<{ id: string }[]>`
         SELECT t.id
         FROM tasks t
@@ -63,7 +71,7 @@ export async function PATCH(request: Request, { params }: Context) {
           },
         });
       }
-      if (updated.groupName !== locked.groupName) await clearUnusedStickerFilter(tx, sticker.projectId, locked.groupName);
+      if (movingGroup) await clearUnusedStickerGroupSettings(tx, sticker.projectId, locked.groupName);
       return updated;
     });
     if (isResponse(updated)) return updated;
@@ -83,8 +91,9 @@ export async function DELETE(_request: Request, { params }: Context) {
     if (!sticker) return badRequest("Стикер не найден", 404);
     if (!membership || membership.role === "member") return badRequest("Удалять стикеры может только владелец или управляющий", 403);
     await prisma.$transaction(async (tx) => {
+      await lockProjectStickers(tx, sticker.projectId);
       const deleted = await tx.sticker.delete({ where: { id } });
-      await clearUnusedStickerFilter(tx, deleted.projectId, deleted.groupName);
+      await clearUnusedStickerGroupSettings(tx, deleted.projectId, deleted.groupName);
     });
     publishProjectEvent(sticker.projectId);
     return NextResponse.json({ ok: true });

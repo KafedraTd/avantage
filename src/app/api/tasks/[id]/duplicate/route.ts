@@ -26,6 +26,7 @@ export async function POST(_request: Request, { params }: Context) {
         description: task.description,
         priority: task.priority,
         dueDate: task.dueDate,
+        dueStartDate: task.dueStartDate,
         assigneeId: task.assigneeId,
         responsibleId: task.responsibleId,
         color: task.color,

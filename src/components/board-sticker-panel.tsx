@@ -3,12 +3,15 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { StickerIcon } from "@/components/sticker-icon";
+import { DateCalendar, todayDate } from "@/components/deadline-picker";
+import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatDeadline, type DateRange } from "@/lib/deadlines";
 import { stickerColors, type StickerFilter } from "@/lib/sticker-filters";
-import type { Sticker } from "@/lib/types";
+import type { Sticker, StickerAutomation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type PanelProps = {
@@ -16,12 +19,16 @@ type PanelProps = {
   filters: StickerFilter[];
   hidden: string[];
   selection: string[];
+  deadlineRange: DateRange | null;
+  automations: Map<string, StickerAutomation>;
   canManage: boolean;
   onSelect: (id: string, options: string[]) => void;
   onClear: () => void;
   onCreate: (value: { groupName: string; name: string; color: string }) => Promise<void>;
   onEdit: (sticker?: Sticker) => void;
   onVisibility: (id: string, visible: boolean) => Promise<void>;
+  onDeadlineRange: (range: DateRange | null) => void;
+  onAutomation: (rule: StickerAutomation) => Promise<void>;
 };
 
 function FilterIcon({ id, className = "size-3.5" }: { id: string; className?: string }) {
@@ -125,15 +132,114 @@ function FilterDropdown({ filter, selected, canManage, onSelect, onConfigure, on
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, canManage, onSelect, onClear, onCreate, onEdit, onVisibility }: PanelProps) {
+function DeadlineFilter({ value, onChange }: { value: DateRange | null; onChange: PanelProps["onDeadlineRange"] }) {
+  const [open, setOpen] = useState(false);
+  const [start, setStart] = useState<string | null>(null);
+  const [end, setEnd] = useState<string | null>(null);
+  const [month, setMonth] = useState(() => `${todayDate().slice(0, 7)}-01`);
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) return;
+    setStart(value?.start ?? null);
+    setEnd(value?.end ?? null);
+    setMonth(`${(value?.start ?? todayDate()).slice(0, 7)}-01`);
+  }
+
+  function select(date: string) {
+    if (!start || end) {
+      setStart(date);
+      setEnd(null);
+    } else if (date < start) {
+      setStart(date);
+      setEnd(start);
+    } else {
+      setEnd(date);
+    }
+  }
+
+  return (
+    <Popover.Root open={open} onOpenChange={changeOpen}>
+      <Popover.Trigger title={value ? formatDeadline(value) : undefined} className={cn("inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border border-slate-200 bg-white px-1.5 text-xs text-slate-600 hover:border-blue-400", (value || open) && "border-blue-400 text-blue-700")}>
+        <FilterIcon id="deadline" />
+        Дедлайн
+        <span className={cn("grid min-w-4 place-items-center rounded bg-slate-200 p-0.5", value && "bg-blue-600 text-white")}><Funnel aria-hidden className="size-3" /></span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content aria-label="Фильтр «Дедлайн»" align="start" sideOffset={6} collisionPadding={10} className="z-40 w-60 max-w-[calc(100vw-20px)] max-h-(--radix-popover-content-available-height) space-y-2 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+          <h3 className="text-sm font-semibold">Стикер «Дедлайн»</h3>
+          <p className="border-t border-slate-100 pt-2 text-sm font-medium">Фильтрация доски</p>
+          <p className="text-xs text-slate-500">Выберите диапазон дат для фильтрации доски.</p>
+          <DateCalendar month={month} onMonthChange={setMonth} selected={{ start, end }} onSelect={select} />
+          {start && <p className="text-center text-xs text-slate-600">{formatDeadline({ start, end: end ?? start })}</p>}
+          <div className="flex justify-between gap-1">
+            <Button size="sm" variant="ghost" disabled={!value && !start} onClick={() => { onChange(null); setOpen(false); }}>Сбросить</Button>
+            <Button size="sm" disabled={!start} onClick={() => { if (start) { onChange({ start, end: end ?? start }); setOpen(false); } }}>Применить</Button>
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function StickerAutomationSettings({ boardName, groupName, options, rule, onSave }: {
+  boardName: string;
+  groupName: string;
+  options: StickerFilter["options"];
+  rule?: StickerAutomation;
+  onSave: PanelProps["onAutomation"];
+}) {
+  const [required, setRequired] = useState(rule?.requireOnCreate ?? false);
+  const [automatic, setAutomatic] = useState(Boolean(rule?.defaultStickerId));
+  const [defaultId, setDefaultId] = useState(rule?.defaultStickerId ?? "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const changed = required !== Boolean(rule?.requireOnCreate) || (automatic ? defaultId : null) !== (rule?.defaultStickerId ?? null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending || !changed || (automatic && !defaultId)) return;
+    setPending(true);
+    setError("");
+    try {
+      await onSave({ groupName, requireOnCreate: required, defaultStickerId: automatic ? defaultId : null });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить автоматизацию");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 p-4">
+      <h3 className="wrap-break-word text-base font-semibold">Автоматизация стикера «{groupName}» на доске «{boardName}»</h3>
+      <fieldset disabled={pending} className="space-y-2 text-sm">
+        <legend className="pb-2 text-slate-600">При создании задачи</legend>
+        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={required} onChange={(event) => setRequired(event.target.checked)} /> Требовать указать значение</label>
+        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={automatic} onChange={(event) => setAutomatic(event.target.checked)} /> Присваивать значение автоматически при создании задачи</label>
+        <div className="pl-6">
+          <Select value={automatic ? defaultId : ""} disabled={!automatic || pending} onValueChange={setDefaultId}>
+            <SelectTrigger aria-label="Состояние по умолчанию" className="h-8 w-full max-w-[380px]"><SelectValue placeholder="Выберите состояние" /></SelectTrigger>
+            <SelectContent>{options.map((option) => <SelectItem key={option.id} value={option.id}>{option.sticker ? <StickerChip sticker={option.sticker} /> : option.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <Button size="sm" disabled={pending || !changed || (automatic && !defaultId)}>Сохранить автоматизацию</Button>
+    </form>
+  );
+}
+
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState("");
   const shown = filters.filter((filter) => !hidden.includes(filter.id));
-  const hasSelection = shown.some((filter) => filter.options.some((option) => selection.includes(option.id)));
+  const hasSelection = shown.some((filter) => filter.id === "deadline" ? deadlineRange !== null : filter.options.some((option) => selection.includes(option.id)));
   const currentFilter = filters.find((filter) => filter.id === details);
+  const currentRule = currentFilter?.groupName ? automations.get(currentFilter.groupName) : undefined;
 
   function configure(id: string | null) {
     setDetails(id);
@@ -173,7 +279,9 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
       <div className="mb-2 flex flex-wrap items-start gap-2" aria-label="Фильтры доски">
         <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100/95 p-1 shadow-sm">
           {canManage && <DialogTrigger asChild><button type="button" aria-label="Настройки доски" title="Настройки доски" className="grid size-6 place-items-center rounded-md text-slate-600 hover:bg-white"><Settings className="size-4" /></button></DialogTrigger>}
-          {shown.slice(0, expanded ? undefined : 4).map((filter) => (
+          {shown.slice(0, expanded ? undefined : 4).map((filter) => filter.id === "deadline" ? (
+            <DeadlineFilter key={filter.id} value={deadlineRange} onChange={onDeadlineRange} />
+          ) : (
             <FilterDropdown key={filter.id} filter={filter} selected={filter.options.filter((option) => selection.includes(option.id)).map((option) => option.id)} canManage={canManage} onSelect={onSelect} onConfigure={configure} onCreate={onCreate} />
           ))}
           {shown.length > 4 && <button type="button" aria-expanded={expanded} className="flex h-6 items-center gap-1 rounded-md bg-white px-1.5 text-xs text-slate-600 hover:text-blue-700" onClick={() => setExpanded(!expanded)}><ChevronDown className={cn("size-3.5", expanded && "rotate-180")} /> {expanded ? "Свернуть" : `Ещё ${shown.length - 4}`}</button>}
@@ -185,7 +293,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
       {canManage && <DialogContent className="flex h-[min(42rem,90dvh)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 border-b border-slate-200 px-6 py-5 pr-12">
           <DialogTitle className="wrap-break-word leading-tight">Настройки доски «{boardName}»</DialogTitle>
-          <DialogDescription className="sr-only">Настройте фильтры и состояния стикеров этой доски.</DialogDescription>
+          <DialogDescription className="sr-only">Настройте фильтры, состояния стикеров и автоматизацию этой доски.</DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <aside className="shrink-0 border-b border-slate-200 p-3 sm:w-48 sm:border-r sm:border-b-0">
@@ -200,8 +308,22 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
                   <h3 className="text-sm font-semibold">Стикер «{currentFilter.name}»</h3>
                   <div className="flex items-center gap-2 text-xs text-slate-500">На панели {visibilityControl(currentFilter)}</div>
                 </div>
+                {currentFilter.groupName && (
+                  <StickerAutomationSettings
+                    key={`${currentFilter.id}:${currentRule?.requireOnCreate}:${currentRule?.defaultStickerId}`}
+                    boardName={boardName}
+                    groupName={currentFilter.groupName}
+                    options={currentFilter.options}
+                    rule={currentRule}
+                    onSave={onAutomation}
+                  />
+                )}
                 <div className="space-y-1 rounded-xl border border-slate-200 p-3">
-                  <p className="pb-1 text-sm text-slate-500">{currentFilter.groupName ? "Состояния" : "Значения из полей задачи"}</p>
+                  {currentFilter.groupName && <>
+                    <h3 className="wrap-break-word text-base font-semibold">Изменение стикера «{currentFilter.name}»</h3>
+                    <p className="text-sm text-slate-500">Изменения применятся ко всем задачам этой доски с этим стикером.</p>
+                  </>}
+                  <p className="pb-1 text-sm text-slate-500">{currentFilter.groupName ? "Состояния" : currentFilter.id === "deadline" ? "Дата или период дат из задачи" : "Значения из полей задачи"}</p>
                   {currentFilter.options.map((option) => (
                     <div key={option.id} className="flex items-center gap-2 text-sm">
                       <OptionLabel id={currentFilter.id} label={option.label} color={option.color} icon={option.sticker?.icon} />
@@ -214,7 +336,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
             ) : (
               <>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Стикеры на доске</h3>
+                  <h3 className="text-sm font-semibold">Стикеры и автоматизация</h3>
                   <button type="button" onClick={() => onEdit()} className="flex items-center gap-1 text-sm text-blue-600 hover:underline"><Plus className="size-4" /> Создать группу</button>
                 </div>
                 <div className="grid gap-2 md:grid-cols-2">
@@ -224,8 +346,9 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
                         <FilterIcon id={filter.id} className="mt-0.5 size-4 shrink-0 text-slate-500" />
                         <div className="min-w-0">
                           <h4 className="wrap-break-word text-sm font-semibold">{filter.name}</h4>
-                          <p className="text-xs text-slate-500">{filter.groupName ? `Набор состояний (${filter.options.length})` : "Системный"}</p>
+                          <p className="text-xs text-slate-500">{filter.groupName ? "Набор состояний" : "Системный"}</p>
                         </div>
+                        {filter.groupName && <span className="ml-auto shrink-0 text-xs text-slate-600">Автоматизации: ({Number(Boolean(automations.get(filter.groupName)?.requireOnCreate)) + Number(Boolean(automations.get(filter.groupName)?.defaultStickerId))})</span>}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Button variant="outline" size="sm" className="h-8 text-slate-600" onClick={() => setDetails(filter.id)}>Настроить</Button>

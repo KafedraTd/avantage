@@ -3,7 +3,7 @@
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
 import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
@@ -18,10 +18,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { deadlineOverlaps, type DateRange, type Deadline } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors } from "@/lib/sticker-filters";
-import { formatDate, initials } from "@/lib/utils";
-import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
+import { initials } from "@/lib/utils";
+import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
@@ -54,7 +55,6 @@ export default function ProjectBoardPage() {
   const [dataLoading, setDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newColumnTitle, setNewColumnTitle] = useState("");
-  const [newTaskTitles, setNewTaskTitles] = useState<Record<string, string>>({});
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -66,6 +66,8 @@ export default function ProjectBoardPage() {
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
   const [stickerSelection, setStickerSelection] = useState<string[]>([]);
+  const [deadlineRange, setDeadlineRange] = useState<DateRange | null>(null);
+  const [stickerAutomations, setStickerAutomations] = useState<StickerAutomation[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -74,13 +76,21 @@ export default function ProjectBoardPage() {
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
   const stickersById = useMemo(() => new Map(stickers.map((sticker) => [sticker.id, sticker])), [stickers]);
   const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
-  const today = new Date().toLocaleDateString("sv-SE");
-  const stickerFilters = useMemo(() => buildStickerFilters(stickers, profiles, today), [stickers, profiles, today]);
+  const automationsByGroup = useMemo(() => new Map(stickerAutomations.map((rule) => [rule.groupName, rule])), [stickerAutomations]);
+  const requiredStickerGroups = useMemo(() => Array.from(stickerGroups).filter(([name]) => {
+    const rule = automationsByGroup.get(name);
+    return rule?.requireOnCreate && !rule.defaultStickerId;
+  }), [stickerGroups, automationsByGroup]);
+  const stickerFilters = useMemo(() => buildStickerFilters(stickers, profiles), [stickers, profiles]);
   const visibleTasks = useMemo(() => {
     const active = activeStickerFilters(stickerFilters, hiddenStickerFilters, stickerSelection);
-    if (!active.length) return tasks;
-    return tasks.filter((task) => active.every((filter) => filter.options.some((option) => option.matches(task))));
-  }, [tasks, stickerFilters, hiddenStickerFilters, stickerSelection]);
+    const range = hiddenStickerFilters.includes("deadline") ? null : deadlineRange;
+    if (!active.length && !range) return tasks;
+    return tasks.filter((task) =>
+      (!range || deadlineOverlaps({ start: task.due_start_date, end: task.due_date }, range)) &&
+      active.every((filter) => filter.options.some((option) => option.matches(task)))
+    );
+  }, [tasks, stickerFilters, hiddenStickerFilters, stickerSelection, deadlineRange]);
   const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
 
   const loadBoard = useCallback(async () => {
@@ -95,6 +105,7 @@ export default function ProjectBoardPage() {
         profiles: Profile[];
         stickers: Sticker[];
         hiddenStickerFilters: string[];
+        stickerAutomations: StickerAutomation[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -122,6 +133,7 @@ export default function ProjectBoardPage() {
       setProfiles(data.profiles ?? []);
       setStickers(data.stickers ?? []);
       setHiddenStickerFilters(data.hiddenStickerFilters ?? []);
+      setStickerAutomations(data.stickerAutomations ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -195,6 +207,16 @@ export default function ProjectBoardPage() {
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось обновить задачу");
     }
+  }
+
+  async function changeDeadline(taskId: string, deadline: Deadline) {
+    const response = await fetch(`/api/tasks/${taskId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dueStartDate: deadline.start, dueDate: deadline.end }),
+    });
+    const { task } = await apiJson<{ task: Task }>(response, "Не удалось сохранить дедлайн");
+    setTasks((current) => current.map((item) => item.id === taskId ? { ...item, due_start_date: task.due_start_date, due_date: task.due_date } : item));
   }
 
   async function copyTaskLink(taskId: string) {
@@ -315,7 +337,23 @@ export default function ProjectBoardPage() {
     });
     await apiJson(response, "Не удалось сохранить настройки фильтра");
     setHiddenStickerFilters((current) => visible ? current.filter((key) => key !== id) : [...new Set([...current, id])]);
-    if (!visible) setFilterSelection(id, []);
+    if (!visible) {
+      if (id === "deadline") setDeadlineRange(null);
+      else setFilterSelection(id, []);
+    }
+  }
+
+  async function saveStickerAutomation(rule: StickerAutomation) {
+    const response = await fetch(`/api/projects/${projectId}/sticker-automations`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(rule),
+    });
+    const { automation } = await apiJson<{ automation: StickerAutomation }>(response, "Не удалось сохранить автоматизацию");
+    setStickerAutomations((rules) => [
+      ...rules.filter((item) => item.groupName !== automation.groupName),
+      ...(automation.requireOnCreate || automation.defaultStickerId ? [automation] : []),
+    ]);
   }
 
   function setFilterSelection(id: string, options: string[]) {
@@ -404,22 +442,14 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function createTask(event: FormEvent, column: BoardColumn) {
-    event.preventDefault();
-    const title = (newTaskTitles[column.id] ?? "").trim();
-    if (!title) return;
-    try {
-      const response = await fetch(`/api/projects/${projectId}/tasks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, columnId: column.id }),
-      });
-      const data = await apiJson<{ task: Task }>(response, "Не удалось создать задачу");
-      setNewTaskTitles((current) => ({ ...current, [column.id]: "" }));
-      setTasks((current) => [...current, data.task]);
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Не удалось создать задачу");
-    }
+  async function createTask(columnId: string, title: string, stickerIds: string[]) {
+    const response = await fetch(`/api/projects/${projectId}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, columnId, stickerIds }),
+    });
+    const { task } = await apiJson<{ task: Task }>(response, "Не удалось создать задачу");
+    setTasks((current) => current.some((item) => item.id === task.id) ? current : [...current, task]);
   }
 
   function onTaskDragStart(event: DragEvent<HTMLDivElement>, taskId: string) {
@@ -521,12 +551,16 @@ export default function ProjectBoardPage() {
           filters={stickerFilters}
           hidden={hiddenStickerFilters}
           selection={stickerSelection}
+          deadlineRange={deadlineRange}
+          automations={automationsByGroup}
           canManage={canManageStickers}
           onSelect={setFilterSelection}
-          onClear={() => setStickerSelection([])}
+          onClear={() => { setStickerSelection([]); setDeadlineRange(null); }}
           onCreate={createSticker}
           onEdit={(sticker) => setStickerEditor({ groupName: sticker?.group_name, sticker })}
           onVisibility={setStickerFilterVisibility}
+          onDeadlineRange={setDeadlineRange}
+          onAutomation={saveStickerAutomation}
         />}
 
         {dataLoading ? (
@@ -576,15 +610,7 @@ export default function ProjectBoardPage() {
                     </DropdownMenu>
                   </div>
 
-                  <form onSubmit={(event) => createTask(event, column)} className="mb-3 flex gap-2">
-                    <Input
-                      value={newTaskTitles[column.id] ?? ""}
-                      onChange={(event) => setNewTaskTitles((current) => ({ ...current, [column.id]: event.target.value }))}
-                      placeholder="+ Добавить задачу"
-                      className="h-9 border-0 bg-white/85 shadow-sm"
-                    />
-                    <Button size="icon" className="h-9 w-9 shrink-0" variant="secondary"><Plus className="h-4 w-4" /></Button>
-                  </form>
+                  <ColumnTaskForm requiredGroups={requiredStickerGroups} onCreate={(title, stickerIds) => createTask(column.id, title, stickerIds)} />
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
@@ -602,7 +628,6 @@ export default function ProjectBoardPage() {
                             event.stopPropagation();
                             void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
                           }}
-                          onClick={() => setSelectedTask(task)}
                           style={{ backgroundColor: task.color }}
                           className="group/card cursor-grab shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
                         >
@@ -625,9 +650,10 @@ export default function ProjectBoardPage() {
                               <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
+                                    <Button variant="ghost" size="icon" aria-label="Меню задачи" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-64">
+                                    <DropdownMenuItem onSelect={() => setSelectedTask(task)}><Settings className="mr-2 h-4 w-4" /> Настройки задачи</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void updateTask(task.id, { completed: !task.completed_at })}>
                                       <Check className="mr-2 h-4 w-4" /> {task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
                                     </DropdownMenuItem>
@@ -666,17 +692,18 @@ export default function ProjectBoardPage() {
                             </div>
                             {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
                             <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                              <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
+                              {task.priority && <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>}
                               <TaskStickerControls
                                 groups={stickerGroups}
                                 attached={attachedStickers}
+                                deadline={{ start: task.due_start_date, end: task.due_date }}
+                                onDeadlineChange={(deadline) => changeDeadline(task.id, deadline)}
                                 assignedIds={assignedStickerIds}
                                 onChange={(sticker, assigned) => changeTaskSticker(task.id, sticker, assigned)}
                                 onSettings={canManageStickers ? (settingsGroup, trigger) => setStickerEditor({ settingsGroup, trigger }) : undefined}
                               />
                             </div>
-                            <div className="flex items-center justify-between text-xs text-slate-500">
-                              <span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{formatDate(task.due_date)}</span>
+                            <div className="flex items-center justify-end text-xs text-slate-500">
                               {assignee ? (
                                 <Avatar className="h-6 w-6"><AvatarFallback className="text-[10px]">{initials(assignee.full_name, assignee.email)}</AvatarFallback></Avatar>
                               ) : (
@@ -808,6 +835,52 @@ export default function ProjectBoardPage() {
       />
     </div>
     </AppShell>
+  );
+}
+
+function ColumnTaskForm({ requiredGroups, onCreate }: {
+  requiredGroups: [string, Sticker[]][];
+  onCreate: (title: string, stickerIds: string[]) => Promise<void>;
+}) {
+  const [title, setTitle] = useState("");
+  const [selection, setSelection] = useState(() => new Map<string, string>());
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const pickedIds = requiredGroups.flatMap(([group, options]) => options.find((option) => option.id === selection.get(group))?.id ?? []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim() || pending || pickedIds.length !== requiredGroups.length) return;
+    setPending(true);
+    setError("");
+    try {
+      await onCreate(title.trim(), pickedIds);
+      setTitle("");
+      setSelection(new Map());
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось создать задачу");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mb-3 space-y-2">
+      <div className="flex gap-2">
+        <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="+ Добавить задачу" maxLength={300} disabled={pending} className="h-9 border-0 bg-white/85 shadow-sm" />
+        <Button size="icon" aria-label="Добавить задачу" className="h-9 w-9 shrink-0" variant="secondary" disabled={pending || !title.trim() || pickedIds.length !== requiredGroups.length}><Plus aria-hidden className="h-4 w-4" /></Button>
+      </div>
+      {title.trim() && requiredGroups.map(([group, options]) => (
+        <div key={group} className="space-y-1">
+          <p className="text-xs font-medium text-slate-700">{group} <span className="text-red-700">*</span></p>
+          <Select value={options.some((option) => option.id === selection.get(group)) ? selection.get(group) : ""} disabled={pending} onValueChange={(id) => setSelection((current) => new Map(current).set(group, id))}>
+            <SelectTrigger aria-label={`Обязательный стикер «${group}»`} className="h-8"><SelectValue placeholder="Выберите состояние" /></SelectTrigger>
+            <SelectContent>{options.map((option) => <SelectItem key={option.id} value={option.id}><StickerChip sticker={option} /></SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      ))}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </form>
   );
 }
 
@@ -1135,7 +1208,10 @@ function TaskDialog({
     if (draft.title !== initialTask.title) payload.title = draft.title;
     if ((draft.description || null) !== initialTask.description) payload.description = draft.description || null;
     if (draft.priority !== initialTask.priority) payload.priority = draft.priority;
-    if ((draft.due_date || null) !== initialTask.due_date) payload.dueDate = draft.due_date || null;
+    if (draft.due_date !== initialTask.due_date || draft.due_start_date !== initialTask.due_start_date) {
+      payload.dueDate = draft.due_date;
+      payload.dueStartDate = draft.due_start_date;
+    }
     if ((draft.assignee_id || null) !== initialTask.assignee_id) payload.assigneeId = draft.assignee_id || null;
     if ((draft.responsible_id || null) !== initialTask.responsible_id) payload.responsibleId = draft.responsible_id || null;
     if (draft.column_id !== initialTask.column_id) payload.columnId = draft.column_id;
@@ -1211,14 +1287,21 @@ function TaskDialog({
               </div>
               <div className="space-y-2">
                 <Label>Приоритет</Label>
-                <Select value={draft.priority} onValueChange={(value) => setDraft({ ...draft, priority: value as Priority })}>
+                <Select value={draft.priority ?? "none"} onValueChange={(value) => setDraft({ ...draft, priority: value === "none" ? null : value as Priority })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(priorityLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    <SelectItem value="none">Без приоритета</SelectItem>
+                    {Object.entries(priorityLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Срок</Label>
-                <Input type="date" value={draft.due_date ?? ""} onChange={(event) => setDraft({ ...draft, due_date: event.target.value || null })} />
+                <Label htmlFor="task-due-start">Дата начала (необязательно)</Label>
+                <Input id="task-due-start" type="date" max={draft.due_date ?? undefined} value={draft.due_start_date ?? ""} onChange={(event) => setDraft({ ...draft, due_start_date: event.target.value || null })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="task-due-end">Дедлайн</Label>
+                <Input id="task-due-end" type="date" min={draft.due_start_date ?? undefined} required={Boolean(draft.due_start_date)} value={draft.due_date ?? ""} onChange={(event) => setDraft({ ...draft, due_date: event.target.value || null })} />
               </div>
               <div className="space-y-2">
                 <Label>Исполнитель</Label>

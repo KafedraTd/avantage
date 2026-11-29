@@ -68,6 +68,7 @@ model Project {
   invitations ProjectInvitation[]
   stickers    Sticker[]
   hiddenStickerFilters BoardHiddenStickerFilter[]
+  stickerAutomations BoardStickerAutomation[]
 
   @@index([ownerId])
   @@map("projects")
@@ -95,6 +96,20 @@ model BoardHiddenStickerFilter {
 
   @@id([projectId, filterKey])
   @@map("board_hidden_sticker_filters")
+}
+
+model BoardStickerAutomation {
+  projectId        String  @map("project_id") @db.Uuid
+  groupName        String  @map("group_name")
+  requireOnCreate  Boolean @default(false) @map("require_on_create")
+  defaultStickerId String? @map("default_sticker_id") @db.Uuid
+
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  defaultSticker Sticker? @relation(fields: [defaultStickerId], references: [id], onDelete: SetNull)
+
+  @@id([projectId, groupName])
+  @@index([defaultStickerId])
+  @@map("board_sticker_automations")
 }
 
 model ProjectInvitation {
@@ -137,8 +152,9 @@ model Task {
   columnId    String    @map("column_id") @db.Uuid
   title       String
   description String?
-  priority    Priority  @default(medium)
+  priority    Priority?
   dueDate     DateTime? @map("due_date") @db.Date
+  dueStartDate DateTime? @map("due_start_date") @db.Date
   assigneeId  String?   @map("assignee_id") @db.Uuid
   responsibleId String?  @map("responsible_id") @db.Uuid
   color       String    @default("#ffffff")
@@ -191,6 +207,7 @@ model Sticker {
 
   project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   TaskSticker[]
+  automations BoardStickerAutomation[]
 
   @@index([projectId])
   @@map("stickers")

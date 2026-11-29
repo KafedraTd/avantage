@@ -9,11 +9,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
+const date = z.iso.date().refine((value) => !value.startsWith("0000-")).nullable().optional();
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().trim().max(10000).nullable().optional(),
-  priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  priority: z.enum(["low", "medium", "high", "urgent"]).nullable().optional(),
+  dueDate: date,
+  dueStartDate: date,
   assigneeId: z.string().uuid().nullable().optional(),
   responsibleId: z.string().uuid().nullable().optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -23,7 +25,9 @@ const updateSchema = z.object({
   columnId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
-});
+}).refine((input) => input.dueStartDate === undefined || (
+  input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate))
+), { path: ["dueStartDate"], message: "Укажите дату окончания не раньше даты начала" });
 
 async function loadAccessibleTask(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true } });
@@ -80,8 +84,9 @@ export async function PATCH(request: Request, { params }: Context) {
     const data: {
       title?: string;
       description?: string | null;
-      priority?: "low" | "medium" | "high" | "urgent";
+      priority?: "low" | "medium" | "high" | "urgent" | null;
       dueDate?: Date | null;
+      dueStartDate?: Date | null;
       assigneeId?: string | null;
       responsibleId?: string | null;
       color?: string;
@@ -95,7 +100,10 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.title !== undefined) data.title = input.title;
     if (input.description !== undefined) data.description = input.description || null;
     if (input.priority !== undefined) data.priority = input.priority;
-    if (input.dueDate !== undefined) data.dueDate = input.dueDate ? new Date(`${input.dueDate}T00:00:00.000Z`) : null;
+    if (input.dueDate !== undefined) {
+      data.dueDate = input.dueDate ? new Date(`${input.dueDate}T00:00:00.000Z`) : null;
+      data.dueStartDate = input.dueStartDate ? new Date(`${input.dueStartDate}T00:00:00.000Z`) : null;
+    }
     if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
     if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
     if (input.color !== undefined) data.color = input.color;

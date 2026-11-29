@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isDeadlineGroupName } from "@/lib/deadlines";
 import { stickerIconNames } from "@/lib/sticker-icons";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeSticker } from "@/server/serializers";
-import { clearUnusedStickerFilter } from "@/server/sticker-filters";
+import { clearUnusedStickerGroupSettings, lockProjectStickers } from "@/server/sticker-filters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,9 +28,11 @@ export async function POST(request: Request, { params }: Context) {
     if (membership.role === "member") return badRequest("Создавать стикеры может только владелец или управляющий", 403);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
+    if (isDeadlineGroupName(parsed.data.groupName)) return badRequest("«Дедлайн» — системный стикер. Выберите дату или период на карточке задачи.");
     const sticker = await prisma.$transaction(async (tx) => {
       const { name, color, icon, groupName } = parsed.data;
-      await clearUnusedStickerFilter(tx, id, groupName);
+      await lockProjectStickers(tx, id);
+      await clearUnusedStickerGroupSettings(tx, id, groupName);
       const position = await tx.sticker.count({ where: { projectId: id } });
       return tx.sticker.create({ data: { projectId: id, name, color, icon, groupName, position } });
     });

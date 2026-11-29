@@ -1,3 +1,4 @@
+import { isDeadlineGroupName } from "@/lib/deadlines";
 import { priorityLabels, type Priority, type Profile, type Sticker, type Task } from "@/lib/types";
 
 export const systemFilterNames = {
@@ -36,7 +37,7 @@ export function groupStickers(stickers: Sticker[]) {
   return groups;
 }
 
-export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], today: string): StickerFilter[] {
+export function buildStickerFilters(stickers: Sticker[], profiles: Profile[]): StickerFilter[] {
   return [
     {
       id: "assignee",
@@ -53,12 +54,7 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], to
     {
       id: "deadline",
       name: systemFilterNames.deadline,
-      options: [
-        { id: "deadline:past", label: "Срок прошёл", color: "#fecaca", matches: (task) => Boolean(task.due_date && task.due_date < today) },
-        { id: "deadline:today", label: "Сегодня", color: "#fde68a", matches: (task) => task.due_date === today },
-        { id: "deadline:later", label: "Позже", color: "#bfdbfe", matches: (task) => Boolean(task.due_date && task.due_date > today) },
-        { id: "deadline:none", label: "Без срока", matches: (task) => !task.due_date },
-      ],
+      options: [],
     },
     {
       id: "priority",
@@ -69,7 +65,7 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], to
     },
     ...Array.from(groupStickers(stickers), ([name, items]) => ({
       id: `custom:${name}`,
-      name: Object.values(systemFilterNames).some((value) => value === name) ? `${name} (стикер)` : name,
+      name: isDeadlineGroupName(name) || Object.values(systemFilterNames).some((value) => value === name) ? `${name} (стикер)` : name,
       groupName: name,
       options: items.map((sticker) => ({
         id: sticker.id,

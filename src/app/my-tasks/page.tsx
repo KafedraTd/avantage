@@ -8,7 +8,7 @@ import { LoadingScreen } from "@/components/loading-screen";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useRequireAuth } from "@/lib/use-auth";
-import { formatDate } from "@/lib/utils";
+import { formatDeadline } from "@/lib/deadlines";
 import { priorityLabels, priorityStyles, type Task } from "@/lib/types";
 
 type MyTask = Task & { project_name: string; project_color: string; column_title: string; is_responsible: boolean };
@@ -63,8 +63,8 @@ export default function MyTasksPage() {
                             <p className="font-medium">{task.title}</p>
                           </div>
                           <div className="flex items-center gap-3 text-sm text-slate-500">
-                            <span className="flex items-center gap-1"><CalendarDays className="h-4 w-4" />{formatDate(task.due_date)}</span>
-                            <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
+                            {task.due_date && <span className="flex items-center gap-1"><CalendarDays className="h-4 w-4" />{formatDeadline({ start: task.due_start_date, end: task.due_date })}</span>}
+                            {task.priority && <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>}
                           </div>
                         </CardContent>
                       </Card>
