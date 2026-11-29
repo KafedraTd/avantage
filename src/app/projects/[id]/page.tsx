@@ -579,13 +579,13 @@ export default function ProjectBoardPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="mr-1 flex -space-x-2">
+            <button type="button" aria-label="Участники проекта" title="Участники проекта" onClick={() => setMembersOpen(true)} className="mr-1 flex -space-x-2 rounded-full focus-visible:outline-2 focus-visible:outline-blue-300">
               {members.slice(0, 5).map((member) => {
                 const profile = profilesById.get(member.user_id);
                 const name = profile?.full_name || profile?.email || "Участник";
                 return <Avatar key={member.user_id} className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar>;
               })}
-            </div>
+            </button>
             <Button variant="outline" size="sm" onClick={() => setArchiveOpen(true)}><Archive className="h-4 w-4" /> Архив {archivedTasks.length ? `(${archivedTasks.length})` : ""}</Button>
             <Button variant="outline" size="sm" onClick={() => setInviteOpen(true)}><UserPlus className="h-4 w-4" /> Пригласить</Button>
             {isOwner && <Button variant="ghost" size="sm" onClick={deleteProject}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
