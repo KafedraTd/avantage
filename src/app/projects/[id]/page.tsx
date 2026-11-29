@@ -684,7 +684,7 @@ export default function ProjectBoardPage() {
                             void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
                           }}
                           style={{ backgroundColor: task.color }}
-                          className="group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer"
+                          className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                           {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}
@@ -701,7 +701,7 @@ export default function ProjectBoardPage() {
                               >
                                 <Check className="h-3.5 w-3.5" />
                               </button>
-                              <h3 className={`min-w-0 flex-1 text-sm font-medium leading-5 ${task.completed_at ? "text-slate-400 line-through" : ""}`}>{task.title}</h3>
+                              <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>
                               <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>

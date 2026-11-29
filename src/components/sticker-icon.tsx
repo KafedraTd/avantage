@@ -56,32 +56,33 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
 }
 
 
-function rgbParts(color: string) {
-  const match = /^#?([0-9a-fA-F]{6})$/.exec(color.trim());
-  if (!match) return [37, 99, 235];
-  return [0, 2, 4].map((index) => parseInt(match[1].slice(index, index + 2), 16));
-}
-
-function mixColor(color: string, target: number, targetShare: number) {
-  return rgbParts(color).map((channel) => Math.round(channel * (1 - targetShare) + target * targetShare));
-}
-
-function cssRgb(parts: number[]) {
-  return `rgb(${parts.join(", ")})`;
-}
+const tailwindTonePairs: [string, string, string][] = [
+  ["#e2e8f0", "#94a3b8", "#334155"],
+  ["#fecaca", "#f87171", "#b91c1c"],
+  ["#fbcfe8", "#f472b6", "#be185d"],
+  ["#fde68a", "#fbbf24", "#b45309"],
+  ["#bbf7d0", "#4ade80", "#15803d"],
+  ["#99f6e4", "#2dd4bf", "#0f766e"],
+  ["#bfdbfe", "#60a5fa", "#1d4ed8"],
+  ["#dbeafe", "#60a5fa", "#1d4ed8"],
+  ["#e0f2fe", "#38bdf8", "#0369a1"],
+  ["#e9d5ff", "#c084fc", "#7e22ce"],
+];
 
 export function stickerTone(color: string) {
+  const pair = tailwindTonePairs.find(([source, background]) => source.toLowerCase() === color.toLowerCase() || background.toLowerCase() === color.toLowerCase());
+  const [, background = "#60a5fa", foreground = "#1d4ed8"] = pair ?? [];
   return {
-    backgroundColor: cssRgb(mixColor(color, 255, 0.66)),
-    borderColor: cssRgb(mixColor(color, 0, 0.2)),
-    color: cssRgb(mixColor(color, 0, 0.48)),
-  };
+    backgroundColor: background,
+    color: foreground,
+    "--sticker-outline": foreground,
+  } as React.CSSProperties;
 }
 
 export function StickerChip({ sticker }: { sticker: Pick<Sticker, "name" | "icon" | "color"> }) {
   return (
-    <span className={`inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg border pr-2 text-xs leading-4 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={stickerTone(sticker.color)}>
-      {sticker.icon && <span className="shrink-0 rounded-md bg-black/5 p-0.5"><StickerIcon name={sticker.icon} className="size-4" /></span>}
+    <span className={`sticker-chip inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg border border-transparent pr-2 text-xs font-medium leading-4 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={stickerTone(sticker.color)}>
+      {sticker.icon && <span className="shrink-0 p-0.5"><StickerIcon name={sticker.icon} className="size-4" /></span>}
       <span className="max-w-[148px] truncate">{sticker.name}</span>
     </span>
   );

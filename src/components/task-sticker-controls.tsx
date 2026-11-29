@@ -198,7 +198,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger ref={trigger} type="button" title={`${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={assignee ? `relative inline-flex rounded-full hover:ring-2 hover:ring-blue-400 ${cardButtonFocus}` : `inline-flex max-w-full rounded-lg hover:ring-1 hover:ring-slate-400 ${cardButtonFocus}`}>
+      <Popover.Trigger ref={trigger} type="button" title={`${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={assignee ? `relative inline-flex rounded-full hover:ring-2 hover:ring-blue-400 ${cardButtonFocus}` : `inline-flex max-w-full rounded-lg ${cardButtonFocus}`}>
         {assignee ? <AssigneeAvatar userId={userId} profile={profilesById.get(userId)} /> : <StickerChip sticker={sticker} />}
       </Popover.Trigger>
       <Popover.Portal>

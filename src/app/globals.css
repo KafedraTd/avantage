@@ -33,3 +33,7 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+.sticker-chip:hover {
+  border-color: var(--sticker-outline);
+}
