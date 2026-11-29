@@ -7,6 +7,8 @@ import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader
 import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
+import { StickerIcon, stickerIconOptions } from "@/components/sticker-icon";
+import { TaskStickerControls } from "@/components/task-sticker-controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
-import { activeStickerFilters, buildStickerFilters, stickerColors } from "@/lib/sticker-filters";
+import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors } from "@/lib/sticker-filters";
+import { stickerIconNames } from "@/lib/sticker-icons";
 import { formatDate, initials } from "@/lib/utils";
 import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
 
@@ -68,6 +71,8 @@ export default function ProjectBoardPage() {
   const [movingTask, setMovingTask] = useState<Task | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
+  const stickersById = useMemo(() => new Map(stickers.map((sticker) => [sticker.id, sticker])), [stickers]);
+  const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
   const today = new Date().toLocaleDateString("sv-SE");
   const stickerFilters = useMemo(() => buildStickerFilters(stickers, profiles, today), [stickers, profiles, today]);
   const visibleTasks = useMemo(() => {
@@ -319,19 +324,19 @@ export default function ProjectBoardPage() {
     setStickerSelection((current) => [...current.filter((option) => !groupOptions.has(option)), ...options]);
   }
 
+  async function changeTaskSticker(taskId: string, sticker: Sticker, assigned: boolean) {
+    const response = await fetch(`/api/tasks/${taskId}/stickers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stickerId: sticker.id, assigned }),
+    });
+    const { stickerIds } = await apiJson<{ stickerIds: string[] }>(response, "Не удалось обновить стикер");
+    setTasks((current) => current.map((item) => item.id === taskId ? { ...item, sticker_ids: stickerIds } : item));
+  }
+
   async function toggleSticker(task: Task, sticker: Sticker) {
-    const assigned = Boolean(task.sticker_ids?.includes(sticker.id));
     try {
-      const response = await fetch(`/api/tasks/${task.id}/stickers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stickerId: sticker.id, assigned: !assigned }),
-      });
-      await apiJson(response, "Не удалось обновить стикер");
-      setTasks((current) => current.map((item) => item.id === task.id ? {
-        ...item,
-        sticker_ids: assigned ? (item.sticker_ids ?? []).filter((id) => id !== sticker.id) : [...(item.sticker_ids ?? []), sticker.id],
-      } : item));
+      await changeTaskSticker(task.id, sticker, !task.sticker_ids?.includes(sticker.id));
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось обновить стикер");
     }
@@ -583,6 +588,8 @@ export default function ProjectBoardPage() {
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
                       const assignee = task.assignee_id ? profilesById.get(task.assignee_id) : null;
+                      const assignedStickerIds = task.sticker_ids ?? [];
+                      const attachedStickers = assignedStickerIds.flatMap((id) => stickersById.get(id) ?? []);
                       return (
                         <div
                           key={task.id}
@@ -596,7 +603,7 @@ export default function ProjectBoardPage() {
                           }}
                           onClick={() => setSelectedTask(task)}
                           style={{ backgroundColor: task.color }}
-                          className="cursor-grab shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
+                          className="group/card cursor-grab shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                           {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}
@@ -639,7 +646,7 @@ export default function ProjectBoardPage() {
                                     {stickers.length === 0 ? <div className="px-2 py-1 text-xs text-slate-400">Сначала создайте стикер над доской</div> : stickers.map((sticker) => (
                                       <DropdownMenuItem key={sticker.id} onSelect={() => void toggleSticker(task, sticker)}>
                                         <span className="mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-slate-300" style={{ backgroundColor: sticker.color }}>{task.sticker_ids?.includes(sticker.id) ? "✓" : ""}</span>
-                                        {sticker.name}
+                                        <StickerIcon name={sticker.icon} /> {sticker.name}
                                       </DropdownMenuItem>
                                     ))}
                                     <div className="px-2 py-2">
@@ -657,12 +664,15 @@ export default function ProjectBoardPage() {
                               </div>
                             </div>
                             {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
-                            <div className="mb-2 flex flex-wrap gap-1.5">
+                            <div className="mb-2 flex flex-wrap items-center gap-1.5">
                               <Badge className={priorityStyles[task.priority]}>{priorityLabels[task.priority]}</Badge>
-                              {(task.sticker_ids ?? []).map((stickerId) => {
-                                const sticker = stickers.find((item) => item.id === stickerId);
-                                return sticker ? <span key={stickerId} className="rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-700" style={{ backgroundColor: sticker.color }}>{sticker.name}</span> : null;
-                              })}
+                              <TaskStickerControls
+                                groups={stickerGroups}
+                                attached={attachedStickers}
+                                assignedIds={assignedStickerIds}
+                                onChange={(sticker, assigned) => changeTaskSticker(task.id, sticker, assigned)}
+                                onSettings={canManageStickers ? (sticker) => setStickerEditor({ sticker }) : undefined}
+                              />
                             </div>
                             <div className="flex items-center justify-between text-xs text-slate-500">
                               <span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{formatDate(task.due_date)}</span>
@@ -820,6 +830,7 @@ function StickerEditorDialog({
   const [groupName, setGroupName] = useState(existing?.group_name || editor?.groupName || "");
   const [name, setName] = useState(existing?.name ?? "");
   const [color, setColor] = useState<string>(existing?.color ?? stickerColors[0][0]);
+  const [icon, setIcon] = useState(existing?.icon ?? "none");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useParams<{ id: string }>();
@@ -833,7 +844,7 @@ function StickerEditorDialog({
       const response = await fetch(existing ? `/api/stickers/${existing.id}` : `/api/projects/${params.id}/stickers`, {
         method: existing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), color, groupName: groupName.trim() }),
+        body: JSON.stringify({ name: name.trim(), color, icon: icon === "none" ? null : icon, groupName: groupName.trim() }),
       });
       const data = await apiJson<{ sticker: Sticker }>(response, "Не удалось сохранить стикер");
       onSaved(data.sticker);
@@ -860,12 +871,12 @@ function StickerEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-3rem)] max-w-md flex-col gap-0 overflow-hidden rounded-lg p-0 shadow-xl">
+        <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12">
           <DialogTitle>{existing ? "Изменить состояние стикера" : "Создать группу стикеров"}</DialogTitle>
-          <DialogDescription>{existing ? "Измените название, цвет или группу этого состояния." : "Назовите группу и добавьте первое состояние, которое можно назначать задачам."}</DialogDescription>
+          <DialogDescription>{existing ? "Измените название, цвет, иконку или группу этого состояния." : "Назовите группу и добавьте первое состояние, которое можно назначать задачам."}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={save} className="space-y-4">
+        <form onSubmit={save} className="min-h-0 space-y-4 overflow-y-auto p-5">
           <div className="space-y-2">
             <Label htmlFor="sticker-group-name">Группа</Label>
             <Input id="sticker-group-name" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Например: Тип задачи" maxLength={80} required />
@@ -873,6 +884,18 @@ function StickerEditorDialog({
           <div className="space-y-2">
             <Label htmlFor="sticker-state-name">Название состояния</Label>
             <Input id="sticker-state-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: Mobile & Web" maxLength={80} required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="sticker-icon">Иконка</Label>
+            <Select value={icon} onValueChange={setIcon}>
+              <SelectTrigger id="sticker-icon" className="h-8 w-fit min-w-36 gap-3 rounded-lg"><SelectValue /></SelectTrigger>
+              <SelectContent position="popper" sideOffset={4} className="max-h-60 overflow-y-auto">
+                <SelectItem value="none">Без иконки</SelectItem>
+                {stickerIconNames.map((name) => (
+                  <SelectItem key={name} value={name}><span className="inline-flex items-center gap-2"><StickerIcon name={name} className="size-4 shrink-0" />{stickerIconOptions[name][0]}</span></SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label>Цвет</Label>

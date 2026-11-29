@@ -3,6 +3,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { StickerIcon } from "@/components/sticker-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -28,10 +29,10 @@ function FilterIcon({ id, className = "size-3.5" }: { id: string; className?: st
   return <Icon className={className} aria-hidden />;
 }
 
-function OptionLabel({ id, label, color }: { id: string; label: string; color?: string }) {
+function OptionLabel({ id, label, color, icon }: { id: string; label: string; color?: string; icon?: string | null }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5", color && "text-slate-800")} style={{ backgroundColor: color }}>
-      <FilterIcon id={id} />
+      {icon ? <StickerIcon name={icon} className="size-3.5 shrink-0" /> : <FilterIcon id={id} />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -112,7 +113,7 @@ function FilterDropdown({ filter, selected, canManage, onSelect, onConfigure, on
           <div className="max-h-56 overflow-y-auto py-1">
             {filter.options.map((option) => (
               <label key={option.id} className="flex cursor-pointer items-center justify-between gap-2 rounded px-1 py-1 text-xs hover:bg-slate-50">
-                <OptionLabel id={filter.id} label={option.label} color={option.color} />
+                <OptionLabel id={filter.id} label={option.label} color={option.color} icon={option.sticker?.icon} />
                 <input type="checkbox" className="shrink-0 accent-blue-600" checked={selected.includes(option.id)} onChange={(event) => onSelect(filter.id, event.target.checked ? [...selected, option.id] : selected.filter((id) => id !== option.id))} />
               </label>
             ))}
@@ -203,7 +204,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, canMa
                   <p className="pb-1 text-sm text-slate-500">{currentFilter.groupName ? "Состояния" : "Значения из полей задачи"}</p>
                   {currentFilter.options.map((option) => (
                     <div key={option.id} className="flex items-center gap-2 text-sm">
-                      <OptionLabel id={currentFilter.id} label={option.label} color={option.color} />
+                      <OptionLabel id={currentFilter.id} label={option.label} color={option.color} icon={option.sticker?.icon} />
                       {option.sticker && <button type="button" aria-label={`Изменить «${option.label}»`} onClick={() => onEdit(option.sticker)} className="rounded p-1 text-slate-500 hover:bg-slate-100"><Pencil className="size-3.5" /></button>}
                     </div>
                   ))}

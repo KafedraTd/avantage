@@ -62,6 +62,7 @@ export type Sticker = {
   project_id: string;
   name: string;
   color: string;
+  icon: string | null;
   group_name: string;
   position: number;
 };

@@ -8,31 +8,47 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 const schema = z.object({ stickerId: z.string().uuid(), assigned: z.boolean() });
+const taskIdSchema = z.string().uuid();
 
 export async function POST(request: Request, { params }: Context) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
     const { id } = await params;
-    const task = await prisma.task.findUnique({ where: { id } });
+    if (!taskIdSchema.safeParse(id).success) return badRequest("Задача не найдена", 404);
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Некорректные данные стикера");
+    const task = await prisma.task.findUnique({ where: { id }, select: { projectId: true } });
     if (!task) return badRequest("Задача не найдена", 404);
     const membership = await requireMembership(task.projectId, user.id);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const parsed = schema.safeParse(await request.json());
-    if (!parsed.success) return badRequest("Некорректные данные стикера");
-    const sticker = await prisma.sticker.findFirst({ where: { id: parsed.data.stickerId, projectId: task.projectId } });
-    if (!sticker) return badRequest("Стикер не найден в этом проекте", 404);
-    if (parsed.data.assigned) {
-      await prisma.taskSticker.upsert({
-        where: { taskId_stickerId: { taskId: id, stickerId: sticker.id } },
-        create: { taskId: id, stickerId: sticker.id },
-        update: {},
-      });
-    } else {
-      await prisma.taskSticker.deleteMany({ where: { taskId: id, stickerId: sticker.id } });
-    }
+    const { stickerId, assigned } = parsed.data;
+    const { projectId } = task;
+    const result = await prisma.$transaction(async (tx) => {
+      // Serialize selections with each other and with cross-project task moves.
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM tasks WHERE id = ${id}::uuid AND project_id = ${projectId}::uuid FOR UPDATE
+      `;
+      if (!rows.length) return badRequest("Задача была перемещена или удалена", 409);
+      const [sticker] = await tx.$queryRaw<{ groupName: string }[]>`
+        SELECT group_name AS "groupName" FROM stickers
+        WHERE id = ${stickerId}::uuid AND project_id = ${projectId}::uuid FOR SHARE
+      `;
+      if (!sticker) return badRequest("Стикер не найден в этом проекте", 404);
+      if (assigned) {
+        await tx.taskSticker.deleteMany({
+          where: { taskId: id, stickerId: { not: stickerId }, sticker: { projectId, groupName: sticker.groupName } },
+        });
+        await tx.taskSticker.createMany({ data: [{ taskId: id, stickerId }], skipDuplicates: true });
+      } else {
+        await tx.taskSticker.deleteMany({ where: { taskId: id, stickerId } });
+      }
+      const links = await tx.taskSticker.findMany({ where: { taskId: id }, select: { stickerId: true } });
+      return links.map((link) => link.stickerId);
+    });
+    if (isResponse(result)) return result;
     publishProjectEvent(task.projectId);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, stickerIds: result });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить стикер задачи");
   }

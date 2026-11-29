@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stickerIconNames } from "@/lib/sticker-icons";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
@@ -12,6 +13,7 @@ type Context = { params: Promise<{ id: string }> };
 const schema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  icon: z.enum(stickerIconNames).nullable().optional(),
   groupName: z.string().trim().min(1).max(80).optional(),
 });
 

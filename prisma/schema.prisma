@@ -184,6 +184,7 @@ model Sticker {
   projectId String   @map("project_id") @db.Uuid
   name      String
   color     String   @default("#dbeafe")
+  icon      String?
   groupName String   @default("Общие") @map("group_name")
   position  Int      @default(0)
   createdAt DateTime @default(now()) @map("created_at")

@@ -26,14 +26,17 @@ export type StickerFilter = {
   options: FilterOption[];
 };
 
-export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], today: string): StickerFilter[] {
-  const custom = new Map<string, Sticker[]>();
+export function groupStickers(stickers: Sticker[]) {
+  const groups = new Map<string, Sticker[]>();
   for (const sticker of stickers) {
-    const group = custom.get(sticker.group_name);
+    const group = groups.get(sticker.group_name);
     if (group) group.push(sticker);
-    else custom.set(sticker.group_name, [sticker]);
+    else groups.set(sticker.group_name, [sticker]);
   }
+  return groups;
+}
 
+export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], today: string): StickerFilter[] {
   return [
     {
       id: "assignee",
@@ -64,7 +67,7 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[], to
         id: `priority:${id}`, label, color: ["#e2e8f0", "#bfdbfe", "#fde68a", "#fecaca"][index], matches: (task) => task.priority === id,
       })),
     },
-    ...Array.from(custom, ([name, items]) => ({
+    ...Array.from(groupStickers(stickers), ([name, items]) => ({
       id: `custom:${name}`,
       name: Object.values(systemFilterNames).some((value) => value === name) ? `${name} (стикер)` : name,
       groupName: name,

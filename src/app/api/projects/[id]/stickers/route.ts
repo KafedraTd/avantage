@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { stickerIconNames } from "@/lib/sticker-icons";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
@@ -12,6 +13,7 @@ type Context = { params: Promise<{ id: string }> };
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#dbeafe"),
+  icon: z.enum(stickerIconNames).nullable().optional(),
   groupName: z.string().trim().min(1).max(80).default("Общие"),
 });
 
@@ -26,10 +28,10 @@ export async function POST(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректные данные стикера");
     const sticker = await prisma.$transaction(async (tx) => {
-      const { name, color, groupName } = parsed.data;
+      const { name, color, icon, groupName } = parsed.data;
       await clearUnusedStickerFilter(tx, id, groupName);
       const position = await tx.sticker.count({ where: { projectId: id } });
-      return tx.sticker.create({ data: { projectId: id, name, color, groupName, position } });
+      return tx.sticker.create({ data: { projectId: id, name, color, icon, groupName, position } });
     });
     publishProjectEvent(id);
     return NextResponse.json({ sticker: serializeSticker(sticker) }, { status: 201 });
