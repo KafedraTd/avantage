@@ -97,17 +97,18 @@ function DateField({ label, text, onText, selected, time, onTime, autoFocus = fa
   );
 }
 
-export function DeadlinePanel({ deadline, onSave, onClose }: {
+export function DeadlinePanel({ deadline, onSave, onClose, saveLabel = "Сохранить" }: {
   deadline: DeadlineValue;
   onSave: (deadline: DeadlineValue) => Promise<void>;
   onClose: () => void;
+  saveLabel?: string;
 }) {
   const [editing, setEditing] = useState(!deadline.end);
   const [useStart, setUseStart] = useState(Boolean(deadline.start));
   const [startText, setStartText] = useState(deadline.start ? formatCalendarDate(deadline.start) : "");
   const [endText, setEndText] = useState(deadline.end ? formatCalendarDate(deadline.end) : "");
   const [useTime, setUseTime] = useState(Boolean(deadline.endTime));
-  const [startTime, setStartTime] = useState(deadline.startTime ?? "09:00");
+  const [startTime, setStartTime] = useState(deadline.startTime ?? (deadline.endTime && deadline.endTime < "09:00" ? deadline.endTime : "09:00"));
   const [endTime, setEndTime] = useState(deadline.endTime ?? "12:00");
   const [useReminder, setUseReminder] = useState(deadline.reminderMinutes != null);
   const [reminderMinutes, setReminderMinutes] = useState(deadline.reminderMinutes ?? defaultReminderMinutes);
@@ -132,6 +133,7 @@ export function DeadlinePanel({ deadline, onSave, onClose }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
     if (!end || (useStart && !start)) {
       setError("Введите даты в формате ДД.ММ.ГГГГ.");
       return;
@@ -182,7 +184,7 @@ export function DeadlinePanel({ deadline, onSave, onClose }: {
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="ghost" onClick={onClose}>Отмена</Button>
-              <Button size="sm">Сохранить</Button>
+              <Button size="sm">{saveLabel}</Button>
             </div>
           </fieldset>
         </form>

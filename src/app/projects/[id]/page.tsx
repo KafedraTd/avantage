@@ -1,10 +1,12 @@
 "use client";
 
+import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
 import { BoardStickerPanel } from "@/components/board-sticker-panel";
+import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
@@ -17,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { deadlineOverlaps, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
+import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
@@ -1227,6 +1229,8 @@ function TaskDialog({
   onDeleted: (taskId: string) => void;
 }) {
   const [draft, setDraft] = useState<Task | null>(task);
+  const [deadlineDraft, setDeadlineDraft] = useState<DeadlineValue | null>(null);
+  const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [commentText, setCommentText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1252,6 +1256,7 @@ function TaskDialog({
   if (!task || !draft) return null;
   const taskId = task.id;
   const initialTask = task;
+  const deadline = deadlineDraft ?? taskDeadline(initialTask);
 
   async function saveTask(event: FormEvent) {
     event.preventDefault();
@@ -1262,12 +1267,7 @@ function TaskDialog({
     if (draft.title !== initialTask.title) payload.title = draft.title;
     if ((draft.description || null) !== initialTask.description) payload.description = draft.description || null;
     if (draft.priority !== initialTask.priority) payload.priority = draft.priority;
-    if (draft.due_date !== initialTask.due_date || draft.due_start_date !== initialTask.due_start_date) {
-      payload.deadline = draft.due_date ? {
-        ...taskDeadline(draft),
-        startTime: draft.due_start_date && draft.due_time ? draft.due_start_time ?? "09:00" : null,
-      } : { start: null, end: null };
-    }
+    if (deadlineDraft) payload.deadline = deadlineDraft;
     if ((draft.assignee_id || null) !== initialTask.assignee_id) payload.assigneeId = draft.assignee_id || null;
     if ((draft.responsible_id || null) !== initialTask.responsible_id) payload.responsibleId = draft.responsible_id || null;
     if (draft.column_id !== initialTask.column_id) payload.columnId = draft.column_id;
@@ -1278,6 +1278,7 @@ function TaskDialog({
         body: JSON.stringify(payload),
       });
       const data = await apiJson<{ task: Task }>(response, "Не удалось сохранить задачу");
+      setDeadlineDraft(null);
       onSaved(data.task);
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось сохранить задачу");
@@ -1351,13 +1352,20 @@ function TaskDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="task-due-start">Дата начала (необязательно)</Label>
-                <Input id="task-due-start" type="date" max={draft.due_date ?? undefined} value={draft.due_start_date ?? ""} onChange={(event) => setDraft({ ...draft, due_start_date: event.target.value || null })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="task-due-end">Дедлайн</Label>
-                <Input id="task-due-end" type="date" min={draft.due_start_date ?? undefined} required={Boolean(draft.due_start_date)} value={draft.due_date ?? ""} onChange={(event) => setDraft({ ...draft, due_date: event.target.value || null })} />
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="task-deadline">Дедлайн</Label>
+                <Popover.Root open={deadlineOpen} onOpenChange={setDeadlineOpen}>
+                  <Popover.Trigger asChild>
+                    <Button id="task-deadline" type="button" variant="outline" disabled={saving}>
+                      {deadline.end ? formatDeadline(deadline) : "Добавить дедлайн"}
+                    </Button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content aria-label="Стикер «Дедлайн»" align="start" sideOffset={6} collisionPadding={10} className="z-[60] w-max max-w-[calc(100vw-20px)] max-h-(--radix-popover-content-available-height) overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm shadow-lg">
+                      <DeadlinePanel deadline={deadline} onSave={async (value) => setDeadlineDraft(value)} onClose={() => setDeadlineOpen(false)} saveLabel="Применить" />
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               </div>
               <div className="space-y-2">
                 <Label>Исполнитель</Label>
