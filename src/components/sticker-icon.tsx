@@ -57,21 +57,39 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
 
 
 const tailwindTonePairs: [string, string, string][] = [
-  ["#e2e8f0", "#94a3b8", "#334155"],
-  ["#fecaca", "#f87171", "#b91c1c"],
-  ["#fbcfe8", "#f472b6", "#be185d"],
-  ["#fde68a", "#fbbf24", "#b45309"],
-  ["#bbf7d0", "#4ade80", "#15803d"],
-  ["#99f6e4", "#2dd4bf", "#0f766e"],
-  ["#bfdbfe", "#60a5fa", "#1d4ed8"],
-  ["#dbeafe", "#60a5fa", "#1d4ed8"],
-  ["#e0f2fe", "#38bdf8", "#0369a1"],
-  ["#e9d5ff", "#c084fc", "#7e22ce"],
+  ["#e2e8f0", "#f8fafc", "#475569"],
+  ["#94a3b8", "#f8fafc", "#475569"],
+  ["#f8fafc", "#f8fafc", "#475569"],
+  ["#fecaca", "#fef2f2", "#991b1b"],
+  ["#f87171", "#fef2f2", "#991b1b"],
+  ["#fef2f2", "#fef2f2", "#991b1b"],
+  ["#fbcfe8", "#fdf2f8", "#9d174d"],
+  ["#f472b6", "#fdf2f8", "#9d174d"],
+  ["#fdf2f8", "#fdf2f8", "#9d174d"],
+  ["#fde68a", "#fffbeb", "#92400e"],
+  ["#fbbf24", "#fffbeb", "#92400e"],
+  ["#fffbeb", "#fffbeb", "#92400e"],
+  ["#bbf7d0", "#f0fdf4", "#166534"],
+  ["#4ade80", "#f0fdf4", "#166534"],
+  ["#f0fdf4", "#f0fdf4", "#166534"],
+  ["#99f6e4", "#f0fdfa", "#115e59"],
+  ["#2dd4bf", "#f0fdfa", "#115e59"],
+  ["#f0fdfa", "#f0fdfa", "#115e59"],
+  ["#bfdbfe", "#eff6ff", "#1e40af"],
+  ["#dbeafe", "#eff6ff", "#1e40af"],
+  ["#60a5fa", "#eff6ff", "#1e40af"],
+  ["#eff6ff", "#eff6ff", "#1e40af"],
+  ["#e0f2fe", "#f0f9ff", "#075985"],
+  ["#38bdf8", "#f0f9ff", "#075985"],
+  ["#f0f9ff", "#f0f9ff", "#075985"],
+  ["#e9d5ff", "#faf5ff", "#6b21a8"],
+  ["#c084fc", "#faf5ff", "#6b21a8"],
+  ["#faf5ff", "#faf5ff", "#6b21a8"],
 ];
 
 export function stickerTone(color: string) {
   const pair = tailwindTonePairs.find(([source, background]) => source.toLowerCase() === color.toLowerCase() || background.toLowerCase() === color.toLowerCase());
-  const [, background = "#60a5fa", foreground = "#1d4ed8"] = pair ?? [];
+  const [, background = "#eff6ff", foreground = "#1e40af"] = pair ?? [];
   return {
     backgroundColor: background,
     color: foreground,
@@ -81,7 +99,7 @@ export function stickerTone(color: string) {
 
 export function StickerChip({ sticker }: { sticker: Pick<Sticker, "name" | "icon" | "color"> }) {
   return (
-    <span className={`sticker-chip inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg border border-transparent pr-2 text-xs font-medium leading-4 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={stickerTone(sticker.color)}>
+    <span className={`sticker-chip inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-lg border border-transparent pr-2 text-xs leading-4 ${sticker.icon ? "pl-0.5" : "pl-2"}`} style={stickerTone(sticker.color)}>
       {sticker.icon && <span className="shrink-0 p-0.5"><StickerIcon name={sticker.icon} className="size-4" /></span>}
       <span className="max-w-[148px] truncate">{sticker.name}</span>
     </span>

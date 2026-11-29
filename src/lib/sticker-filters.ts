@@ -8,8 +8,8 @@ export const systemFilterNames = {
 } as const;
 
 export const stickerColors = [
-  ["#94a3b8", "Серый"], ["#f87171", "Красный"], ["#f472b6", "Розовый"], ["#fbbf24", "Жёлтый"],
-  ["#4ade80", "Зелёный"], ["#2dd4bf", "Бирюзовый"], ["#60a5fa", "Синий"], ["#c084fc", "Фиолетовый"],
+  ["#f8fafc", "Серый"], ["#fef2f2", "Красный"], ["#fdf2f8", "Розовый"], ["#fffbeb", "Жёлтый"],
+  ["#f0fdf4", "Зелёный"], ["#f0fdfa", "Бирюзовый"], ["#eff6ff", "Синий"], ["#faf5ff", "Фиолетовый"],
 ] as const;
 
 type FilterOption = {
