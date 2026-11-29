@@ -1,34 +1,29 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowLeft, Check, ChevronRight, PinOff, Plus, Settings, Tag } from "lucide-react";
-import { useState } from "react";
-import { StickerIcon } from "@/components/sticker-icon";
+import { Check, CircleDashed, PinOff, Plus, Settings, Tag } from "lucide-react";
+import { useRef, useState } from "react";
+import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import type { Sticker } from "@/lib/types";
 
 type StickerActions = {
   assignedIds: string[];
   onChange: (sticker: Sticker, assigned: boolean) => Promise<void>;
-  onSettings?: (sticker: Sticker) => void;
+  onSettings?: (group: string, trigger: HTMLButtonElement | null) => void;
 };
 
-const popupClass = "z-40 max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-1.25rem)] overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm text-slate-900 shadow-lg";
-const rowClass = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-50";
+const popupClass = "z-40 max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-20px)] overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm text-slate-900 shadow-lg";
+const groupPopupClass = `${popupClass} w-[280px]`;
+const iconActionClass = "grid size-5 shrink-0 place-items-center rounded text-slate-500 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-50";
+const cardButtonFocus = "focus-visible:outline-2 focus-visible:outline-blue-500";
 
-function StateLabel({ sticker }: { sticker: Sticker }) {
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-800" style={{ backgroundColor: sticker.color }}>
-      <StickerIcon name={sticker.icon} />
-      <span className="truncate">{sticker.name}</span>
-    </span>
-  );
-}
-
-function GroupActions({ options, current, assignedIds, onChange, onSettings, onClose, onBack }: StickerActions & {
+function GroupActions({ group, options, current, assignedIds, onChange, onSettings, onClose, focusFirst = false }: Omit<StickerActions, "onSettings"> & {
+  group: string;
   options: Sticker[];
   current?: Sticker;
   onClose: () => void;
-  onBack?: () => void;
+  onSettings?: () => void;
+  focusFirst?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -47,94 +42,144 @@ function GroupActions({ options, current, assignedIds, onChange, onSettings, onC
   }
 
   return (
-    <div className="space-y-1 px-2" aria-busy={pending}>
-      <div className="flex items-center gap-2 px-2 pb-1 text-xs font-semibold text-slate-500">
-        {onBack && <button type="button" autoFocus title="К списку групп" aria-label="К списку групп" disabled={pending} onClick={onBack} className="rounded p-0.5 hover:bg-slate-100"><ArrowLeft className="size-4" /></button>}
-        <span className="min-w-0 flex-1 wrap-break-word">{options[0].group_name}</span>
-        {current && onSettings && <button type="button" title="Настройки стикера" aria-label="Настройки стикера" disabled={pending} onClick={() => { onClose(); onSettings(current); }} className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-blue-700"><Settings aria-hidden className="size-4" /></button>}
-        {current && <button type="button" title="Открепить стикер" aria-label="Открепить стикер" disabled={pending} onClick={() => void change(current, false)} className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-red-600"><PinOff aria-hidden className="size-4" /></button>}
+    <div aria-busy={pending}>
+      <div className="flex items-center gap-2 px-3 pt-1 pb-2">
+        <span className="min-w-0 flex-1 truncate font-semibold" title={group}>Стикер «{group}»</span>
+        {onSettings && <button type="button" title="Настройки стикера" aria-label="Настройки стикера" disabled={pending} onClick={onSettings} className={`${iconActionClass} hover:text-blue-700`}><Settings aria-hidden className="size-4" /></button>}
+        {current && <button type="button" title="Открепить стикер" aria-label="Открепить стикер" disabled={pending} onClick={() => void change(current, false)} className={`${iconActionClass} hover:text-red-600`}><PinOff aria-hidden className="size-4" /></button>}
       </div>
-      {options.map((sticker) => (
-        <button key={sticker.id} type="button" className={rowClass} aria-pressed={assignedIds.includes(sticker.id)} disabled={pending} onClick={() => void change(sticker, true)}>
-          <StateLabel sticker={sticker} />
-          {assignedIds.includes(sticker.id) && <Check aria-hidden className="ml-auto size-4 shrink-0 text-blue-600" />}
-        </button>
-      ))}
-      {error && <p role="alert" className="px-2 py-1 text-xs text-red-700">{error}</p>}
+      <div className="max-h-[250px] overflow-y-auto">
+        {options.map((sticker, index) => (
+          <button key={sticker.id} type="button" autoFocus={focusFirst && index === 0} className="flex min-h-8 w-full items-center gap-2 px-3 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 disabled:opacity-50" aria-pressed={assignedIds.includes(sticker.id)} disabled={pending} onClick={() => void change(sticker, true)}>
+            <StickerChip sticker={sticker} />
+            {assignedIds.includes(sticker.id) && <Check aria-hidden className="ml-auto size-4 shrink-0 text-blue-600" />}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert" className="px-3 py-1 text-xs text-red-700">{error}</p>}
     </div>
   );
 }
 
-function AttachedSticker({ sticker, options, ...actions }: StickerActions & { sticker: Sticker; options: Sticker[] }) {
-  const [open, setOpen] = useState(false);
+function AttachedSticker({ sticker, options, open, onOpenChange, onSettings, restoreFocus, ...actions }: StickerActions & {
+  sticker: Sticker;
+  options: Sticker[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  restoreFocus: () => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const openingSettings = useRef(false);
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger type="button" title={`${sticker.group_name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className="inline-flex max-w-full rounded-full leading-none hover:ring-1 hover:ring-slate-400 focus-visible:outline-2 focus-visible:outline-blue-500">
-        <StateLabel sticker={sticker} />
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger ref={trigger} type="button" title={`${sticker.group_name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={`inline-flex max-w-full rounded-lg hover:ring-1 hover:ring-slate-400 ${cardButtonFocus}`}>
+        <StickerChip sticker={sticker} />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content aria-label={`Стикеры «${sticker.group_name}»`} className={`${popupClass} w-[280px]`} sideOffset={6} align="start" collisionPadding={10}>
-          <GroupActions {...actions} options={options} current={sticker} onClose={() => setOpen(false)} />
+        <Popover.Content
+          aria-label={`Стикеры «${sticker.group_name}»`}
+          className={groupPopupClass}
+          sideOffset={6}
+          align="start"
+          collisionPadding={10}
+          onCloseAutoFocus={(event) => {
+            if (openingSettings.current) event.preventDefault();
+            else if (!trigger.current) restoreFocus();
+            openingSettings.current = false;
+          }}
+        >
+          <GroupActions {...actions} group={sticker.group_name} options={options} current={sticker} onClose={() => onOpenChange(false)} onSettings={onSettings && (() => {
+            openingSettings.current = true;
+            onOpenChange(false);
+            onSettings(sticker.group_name, trigger.current);
+          })} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   );
 }
 
-export function TaskStickerControls({ groups, attached, ...actions }: StickerActions & {
+type OpenMenu = { kind: "add"; group?: string } | { kind: "attached"; stickerId: string };
+
+export function TaskStickerControls({ groups, attached, onSettings, ...actions }: StickerActions & {
   groups: Map<string, Sticker[]>;
   attached: Sticker[];
 }) {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<{ group: string; back?: boolean } | null>(null);
-  const options = view && !view.back ? groups.get(view.group) : undefined;
-
-  function changeOpen(next: boolean) {
-    setOpen(next);
-    if (!next) setView(null);
-  }
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const skipAddFocus = useRef(false);
+  const addGroup = menu?.kind === "add" ? menu.group : undefined;
+  const options = addGroup ? groups.get(addGroup) : undefined;
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
-      {attached.map((sticker) => (
-        <AttachedSticker key={sticker.id} sticker={sticker} options={groups.get(sticker.group_name) ?? [sticker]} {...actions} />
-      ))}
-      <Popover.Root open={open} onOpenChange={changeOpen}>
+      {attached.map((sticker) => {
+        const group = sticker.group_name;
+        return <AttachedSticker key={sticker.id} sticker={sticker} options={groups.get(group) ?? [sticker]} {...actions} onSettings={onSettings}
+          open={menu?.kind === "attached" && menu.stickerId === sticker.id}
+          onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
+          restoreFocus={() => trigger.current?.focus()}
+        />;
+      })}
+      <Popover.Root open={menu?.kind === "add"} onOpenChange={(open) => setMenu((current) => open ? { kind: "add" } : current?.kind === "add" ? null : current)}>
         <Popover.Trigger
+          ref={trigger}
           type="button"
+          data-testid="task-add-sticker-button"
           aria-label="Добавить стикер"
           title="Добавить стикер"
-          className="inline-grid size-5 shrink-0 place-items-center rounded-full border border-dashed border-slate-400 bg-white/70 text-slate-600 transition-opacity hover:border-blue-500 hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-blue-500 data-[state=open]:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+          className={`relative grid size-6 shrink-0 place-items-center rounded-full text-slate-500 hover:text-blue-600 ${cardButtonFocus} [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 data-[state=open]:opacity-100`}
         >
-          <Plus aria-hidden className="size-3.5" />
+          <CircleDashed aria-hidden className="absolute size-5" />
+          <Plus aria-hidden className="size-3" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content data-testid="stickers-menu" aria-label={options ? `Стикеры «${view?.group}»` : "Группы стикеров"} className={`${popupClass} ${options ? "w-[280px]" : "w-max min-w-[190px]"}`} sideOffset={6} align="start" collisionPadding={10}>
-            {options && view ? (
+          <Popover.Content
+            data-testid={options ? undefined : "stickers-menu"}
+            aria-label={options ? `Стикеры «${addGroup}»` : "Прикрепить стикер"}
+            className={options ? groupPopupClass : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
+            sideOffset={6}
+            align="start"
+            collisionPadding={10}
+            onCloseAutoFocus={(event) => {
+              if (skipAddFocus.current) event.preventDefault();
+              skipAddFocus.current = false;
+            }}
+          >
+            {options && addGroup ? (
               <GroupActions
-                key={view.group}
+                key={addGroup}
                 {...actions}
+                group={addGroup}
                 options={options}
-                current={attached.find((sticker) => sticker.group_name === view.group)}
-                onClose={() => changeOpen(false)}
-                onBack={() => setView({ group: view.group, back: true })}
+                focusFirst
+                onClose={() => setMenu((current) => current?.kind === "add" && current.group === addGroup ? null : current)}
+                onSettings={onSettings && (() => {
+                  skipAddFocus.current = true;
+                  setMenu(null);
+                  onSettings(addGroup, trigger.current);
+                })}
               />
             ) : (
-              <div className="space-y-1 px-2">
-                <p className="px-2 pb-1 text-xs font-semibold text-slate-500">Группы стикеров</p>
-                {Array.from(groups.keys(), (name) => {
-                  const current = attached.find((sticker) => sticker.group_name === name);
+              <div>
+                <p className="px-3 pt-1 pb-2 font-semibold">Прикрепить стикер</p>
+                {Array.from(groups, ([name, states]) => {
+                  const assigned = attached.find((sticker) => sticker.group_name === name);
+                  const icon = states.find((sticker) => sticker.icon)?.icon;
                   return (
-                    <button key={name} type="button" autoFocus={view?.back && view.group === name} className={rowClass} onClick={() => setView({ group: name })}>
-                      <Tag aria-hidden className="size-4 shrink-0 text-slate-400" />
-                      <span className="min-w-0 wrap-break-word">{name}</span>
-                      {current && <Check aria-hidden className="ml-auto size-4 shrink-0 text-blue-600" />}
-                      <ChevronRight aria-hidden className={`${current ? "" : "ml-auto"} size-4 shrink-0 text-slate-400`} />
+                    <button key={name} type="button" title={name} className="group/sticker-row flex min-h-8 w-full items-center gap-2 px-3 text-left hover:bg-blue-600 hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500" onClick={() => {
+                      if (assigned) skipAddFocus.current = true;
+                      setMenu(assigned ? { kind: "attached", stickerId: assigned.id } : { kind: "add", group: name });
+                    }}>
+                      <span className="shrink-0 text-slate-500 group-hover/sticker-row:text-white">
+                        {icon ? <StickerIcon name={icon} className="size-4" /> : <Tag aria-hidden className="size-4" />}
+                      </span>
+                      <span className="max-w-40 truncate">{name}</span>
                     </button>
                   );
                 })}
-                {groups.size === 0 && <p className="px-2 py-1.5 text-xs text-slate-500">На доске пока нет стикеров.</p>}
+                {groups.size === 0 && <p className="px-3 py-1.5 text-xs text-slate-500">На доске пока нет стикеров.</p>}
               </div>
             )}
           </Popover.Content>

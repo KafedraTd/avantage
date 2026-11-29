@@ -3,11 +3,11 @@
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, RotateCcw, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, UserPlus } from "lucide-react";
 import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
-import { StickerIcon, stickerIconOptions } from "@/components/sticker-icon";
+import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
 import { TaskStickerControls } from "@/components/task-sticker-controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -20,10 +20,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors } from "@/lib/sticker-filters";
-import { stickerIconNames } from "@/lib/sticker-icons";
 import { formatDate, initials } from "@/lib/utils";
 import { priorityLabels, priorityStyles, type BoardColumn, type Priority, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker } from "@/lib/types";
 
+type StickerEdit = { sticker?: Sticker; groupName?: string };
+type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
 
 function pastelHex(hex: string, whiteShare = 0.72) {
   const value = hex.replace("#", "");
@@ -66,7 +67,7 @@ export default function ProjectBoardPage() {
   const coverTaskRef = useRef<string | null>(null);
   const [stickerSelection, setStickerSelection] = useState<string[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
-  const [stickerEditor, setStickerEditor] = useState<{ sticker?: Sticker; groupName?: string } | null>(null);
+  const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
 
@@ -671,7 +672,7 @@ export default function ProjectBoardPage() {
                                 attached={attachedStickers}
                                 assignedIds={assignedStickerIds}
                                 onChange={(sticker, assigned) => changeTaskSticker(task.id, sticker, assigned)}
-                                onSettings={canManageStickers ? (sticker) => setStickerEditor({ sticker }) : undefined}
+                                onSettings={canManageStickers ? (settingsGroup, trigger) => setStickerEditor({ settingsGroup, trigger }) : undefined}
                               />
                             </div>
                             <div className="flex items-center justify-between text-xs text-slate-500">
@@ -758,22 +759,19 @@ export default function ProjectBoardPage() {
         </DialogContent>
       </Dialog>
 
-      <StickerEditorDialog
-        key={stickerEditor ? `${stickerEditor.sticker?.id ?? "new"}:${stickerEditor.groupName ?? ""}` : "closed"}
-        editor={stickerEditor}
-        open={Boolean(stickerEditor)}
-        onOpenChange={(open) => !open && setStickerEditor(null)}
-        onSaved={(sticker) => {
-          upsertSticker(sticker);
-          setStickerEditor(null);
-        }}
-        onDeleted={(stickerId) => {
-          setStickers((current) => current.filter((item) => item.id !== stickerId));
-          setStickerSelection((current) => current.filter((id) => id !== stickerId));
-          setTasks((current) => current.map((task) => ({ ...task, sticker_ids: (task.sticker_ids ?? []).filter((id) => id !== stickerId) })));
-          setStickerEditor(null);
-        }}
-      />
+      {stickerEditor && (
+        <StickerEditorDialog
+          editor={stickerEditor}
+          groups={stickerGroups}
+          onClose={() => setStickerEditor(null)}
+          onSaved={upsertSticker}
+          onDeleted={(stickerId) => {
+            setStickers((current) => current.filter((item) => item.id !== stickerId));
+            setStickerSelection((current) => current.filter((id) => id !== stickerId));
+            setTasks((current) => current.map((task) => ({ ...task, sticker_ids: (task.sticker_ids ?? []).filter((id) => id !== stickerId) })));
+          }}
+        />
+      )}
 
       <MoveTaskDialog
         task={movingTask}
@@ -815,22 +813,88 @@ export default function ProjectBoardPage() {
 
 function StickerEditorDialog({
   editor,
-  open,
-  onOpenChange,
+  groups,
+  onClose,
   onSaved,
   onDeleted,
 }: {
-  editor: { sticker?: Sticker; groupName?: string } | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  editor: StickerEditor;
+  groups: Map<string, Sticker[]>;
+  onClose: () => void;
   onSaved: (sticker: Sticker) => void;
   onDeleted: (stickerId: string) => void;
 }) {
-  const existing = editor?.sticker;
-  const [groupName, setGroupName] = useState(existing?.group_name || editor?.groupName || "");
+  const settings = "settingsGroup" in editor ? editor : null;
+  const [stateEdit, setStateEdit] = useState<StickerEdit | null>(null);
+  const edit = "settingsGroup" in editor ? stateEdit : editor;
+  const title = edit ? edit.sticker ? "Изменить состояние стикера" : edit.groupName ? "Добавить состояние" : "Создать группу стикеров" : `Настройки стикера «${settings?.settingsGroup}»`;
+  const description = edit
+    ? edit.sticker ? "Измените название, цвет, иконку или группу этого состояния." : "Назовите состояние, которое можно назначать задачам."
+    : "Изменения применятся ко всем задачам этой доски с этим стикером.";
+
+  function finishEdit() {
+    if (settings) setStateEdit(null);
+    else onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className={`flex max-h-[calc(100dvh-48px)] flex-col gap-0 overflow-hidden rounded-lg p-0 shadow-xl ${settings ? "max-w-[732px]" : "max-w-md"}`}
+        onCloseAutoFocus={settings?.trigger ? (event) => {
+          if (!settings.trigger?.isConnected) return;
+          event.preventDefault();
+          settings.trigger.focus();
+        } : undefined}
+      >
+        <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12">
+          {settings && edit && <button type="button" className="mb-2 flex w-fit items-center gap-1 text-sm text-blue-700 hover:underline" onClick={() => setStateEdit(null)}><ArrowLeft className="size-4" /> К состояниям</button>}
+          <DialogTitle className="wrap-break-word">{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {edit ? (
+          <StickerEditorForm
+            key={edit.sticker?.id ?? "new"}
+            editor={edit}
+            focusName={Boolean(settings)}
+            onSaved={(sticker) => { onSaved(sticker); finishEdit(); }}
+            onDeleted={(id) => { onDeleted(id); finishEdit(); }}
+          />
+        ) : settings && (
+          <div className="min-h-0 space-y-2 overflow-y-auto p-5">
+            <h3 className="text-sm font-semibold">Состояния</h3>
+            <div className="divide-y divide-slate-100">
+              {groups.get(settings.settingsGroup)?.map((sticker) => (
+                <button key={sticker.id} type="button" aria-label={`Изменить «${sticker.name}»`} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 text-left hover:bg-slate-50" onClick={() => setStateEdit({ sticker })}>
+                  <StickerChip sticker={sticker} />
+                  <Pencil aria-hidden className="size-4 shrink-0 text-slate-500" />
+                </button>
+              ))}
+            </div>
+            <button type="button" className="flex items-center gap-1 text-sm text-blue-700 hover:underline" onClick={() => setStateEdit({ groupName: settings.settingsGroup })}><Plus className="size-4" /> Добавить состояние</button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function StickerEditorForm({
+  editor,
+  focusName,
+  onSaved,
+  onDeleted,
+}: {
+  editor: StickerEdit;
+  focusName: boolean;
+  onSaved: (sticker: Sticker) => void;
+  onDeleted: (stickerId: string) => void;
+}) {
+  const existing = editor.sticker;
+  const [groupName, setGroupName] = useState(existing?.group_name || editor.groupName || "");
   const [name, setName] = useState(existing?.name ?? "");
   const [color, setColor] = useState<string>(existing?.color ?? stickerColors[0][0]);
-  const [icon, setIcon] = useState(existing?.icon ?? "none");
+  const [icon, setIcon] = useState<string | null>(existing?.icon ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useParams<{ id: string }>();
@@ -844,7 +908,7 @@ function StickerEditorDialog({
       const response = await fetch(existing ? `/api/stickers/${existing.id}` : `/api/projects/${params.id}/stickers`, {
         method: existing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), color, icon: icon === "none" ? null : icon, groupName: groupName.trim() }),
+        body: JSON.stringify({ name: name.trim(), color, icon, groupName: groupName.trim() }),
       });
       const data = await apiJson<{ sticker: Sticker }>(response, "Не удалось сохранить стикер");
       onSaved(data.sticker);
@@ -870,47 +934,31 @@ function StickerEditorDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-3rem)] max-w-md flex-col gap-0 overflow-hidden rounded-lg p-0 shadow-xl">
-        <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12">
-          <DialogTitle>{existing ? "Изменить состояние стикера" : "Создать группу стикеров"}</DialogTitle>
-          <DialogDescription>{existing ? "Измените название, цвет, иконку или группу этого состояния." : "Назовите группу и добавьте первое состояние, которое можно назначать задачам."}</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={save} className="min-h-0 space-y-4 overflow-y-auto p-5">
-          <div className="space-y-2">
-            <Label htmlFor="sticker-group-name">Группа</Label>
-            <Input id="sticker-group-name" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Например: Тип задачи" maxLength={80} required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="sticker-state-name">Название состояния</Label>
-            <Input id="sticker-state-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: Mobile & Web" maxLength={80} required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="sticker-icon">Иконка</Label>
-            <Select value={icon} onValueChange={setIcon}>
-              <SelectTrigger id="sticker-icon" className="h-8 w-fit min-w-36 gap-3 rounded-lg"><SelectValue /></SelectTrigger>
-              <SelectContent position="popper" sideOffset={4} className="max-h-60 overflow-y-auto">
-                <SelectItem value="none">Без иконки</SelectItem>
-                {stickerIconNames.map((name) => (
-                  <SelectItem key={name} value={name}><span className="inline-flex items-center gap-2"><StickerIcon name={name} className="size-4 shrink-0" />{stickerIconOptions[name][0]}</span></SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Цвет</Label>
-            <div className="flex flex-wrap gap-2">
-              {stickerColors.map(([hex, label]) => <button key={hex} type="button" aria-label={label} aria-pressed={color === hex} className={`h-7 w-7 rounded-full border-2 ${color === hex ? "border-blue-600" : "border-white"}`} style={{ backgroundColor: hex }} onClick={() => setColor(hex)} />)}
-            </div>
-          </div>
-          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-          <div className="flex items-center justify-between gap-2">
-            {existing ? <Button type="button" variant="destructive" disabled={saving} onClick={() => void remove()}><Trash2 className="h-4 w-4" /> Удалить</Button> : <span />}
-            <Button disabled={saving}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Сохранить</Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={save} className="min-h-0 space-y-4 overflow-y-auto p-5">
+      <div className="space-y-2">
+        <Label htmlFor="sticker-group-name">Группа</Label>
+        <Input id="sticker-group-name" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Например: Тип задачи" maxLength={80} required />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="sticker-state-name">Название состояния</Label>
+        <Input id="sticker-state-name" autoFocus={focusName} value={name} onChange={(event) => setName(event.target.value)} placeholder="Например: Mobile & Web" maxLength={80} required />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="sticker-icon">Иконка</Label>
+        <StickerIconPicker icon={icon} onChange={setIcon} />
+      </div>
+      <div className="space-y-2">
+        <Label>Цвет</Label>
+        <div className="flex flex-wrap gap-2">
+          {stickerColors.map(([hex, label]) => <button key={hex} type="button" aria-label={label} aria-pressed={color === hex} className={`h-7 w-7 rounded-full border-2 ${color === hex ? "border-blue-600" : "border-white"}`} style={{ backgroundColor: hex }} onClick={() => setColor(hex)} />)}
+        </div>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      <div className="flex items-center justify-between gap-2">
+        {existing ? <Button type="button" variant="destructive" disabled={saving} onClick={() => void remove()}><Trash2 className="h-4 w-4" /> Удалить</Button> : <span />}
+        <Button disabled={saving}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Сохранить</Button>
+      </div>
+    </form>
   );
 }
 
