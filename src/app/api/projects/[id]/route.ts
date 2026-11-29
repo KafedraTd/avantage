@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
+import { canUseProjectFolder } from "@/server/project-folders";
 import { publishProjectEvent } from "@/server/events";
 import { serializeColumn, serializeMember, serializeProject, serializeSticker, serializeTask, serializeUser } from "@/server/serializers";
 
@@ -62,7 +63,7 @@ export async function PATCH(request: Request, { params }: Context) {
     const parsed = updateProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректная папка");
     if (parsed.data.folderId) {
-      const folder = await prisma.projectFolder.findUnique({ where: { id: parsed.data.folderId } });
+      const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
       if (!folder) return badRequest("Папка не найдена", 404);
     }
     const project = await prisma.project.update({ where: { id }, data: { folderId: parsed.data.folderId } });

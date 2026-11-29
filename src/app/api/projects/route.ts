@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
+import { canUseProjectFolder } from "@/server/project-folders";
 import { serializeProject } from "@/server/serializers";
 
 export const runtime = "nodejs";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     const parsed = createProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите название проекта");
     if (parsed.data.folderId) {
-      const folder = await prisma.projectFolder.findUnique({ where: { id: parsed.data.folderId } });
+      const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
       if (!folder) return badRequest("Папка не найдена", 404);
     }
 
