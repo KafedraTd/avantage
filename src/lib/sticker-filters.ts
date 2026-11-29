@@ -59,9 +59,12 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[]): S
     {
       id: "priority",
       name: systemFilterNames.priority,
-      options: (Object.entries(priorityLabels) as [Priority, string][]).map(([id, label], index) => ({
-        id: `priority:${id}`, label, color: ["#e2e8f0", "#bfdbfe", "#fde68a", "#fecaca"][index], matches: (task) => task.priority === id,
-      })),
+      options: [
+        { id: "priority:none", label: "Без приоритета", matches: (task) => task.priority === null },
+        ...(Object.entries(priorityLabels) as [Priority, string][]).map(([id, label], index) => ({
+          id: `priority:${id}`, label, color: ["#e2e8f0", "#bfdbfe", "#fde68a", "#fecaca"][index], matches: (task: Task) => task.priority === id,
+        })),
+      ],
     },
     ...Array.from(groupStickers(stickers), ([name, items]) => ({
       id: `custom:${name}`,
