@@ -656,7 +656,7 @@ export default function ProjectBoardPage() {
                 >
                   <Popover.Root>
                     <Popover.Trigger asChild>
-                      <button type="button" aria-label={`Цвет колонки ${column.title}`} title="Цвет колонки" className="absolute inset-x-0 top-0 z-20 h-2 cursor-pointer rounded-t-2xl" onClick={(event) => event.stopPropagation()} />
+                      <button type="button" aria-label={`Цвет колонки ${column.title}`} title="Цвет колонки" className="absolute left-[-1px] right-[-1px] top-[-8px] z-20 h-2 cursor-pointer rounded-t-2xl" onClick={(event) => event.stopPropagation()} />
                     </Popover.Trigger>
                     <Popover.Portal>
                       <Popover.Content align="start" sideOffset={8} className="z-50 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xl">
