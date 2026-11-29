@@ -181,6 +181,7 @@ model Task {
   reminderMinutes Int?   @map("reminder_minutes")
   remindAt      DateTime? @map("remind_at") @db.Timestamptz(3)
   reminderDismissed Boolean @default(false) @map("reminder_dismissed")
+  reminderRevision Int      @default(0) @map("reminder_revision")
   assigneeId  String?   @map("assignee_id") @db.Uuid
   responsibleId String?  @map("responsible_id") @db.Uuid
   color       String    @default("#ffffff")

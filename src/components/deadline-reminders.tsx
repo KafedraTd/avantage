@@ -9,6 +9,7 @@ type Reminder = {
   projectId: string;
   title: string;
   remindAt: string;
+  reminderRevision: number;
   dueDate: string;
   dueStartDate: string | null;
   dueTime: string | null;
@@ -54,10 +55,10 @@ export function DeadlineReminders() {
       const response = await fetch("/api/deadline-reminders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskId: reminder.id, remindAt: reminder.remindAt }),
+        body: JSON.stringify({ taskId: reminder.id, remindAt: reminder.remindAt, reminderRevision: reminder.reminderRevision }),
       });
       if (!response.ok) throw new Error();
-      setReminders((current) => current.filter((item) => item.id !== reminder.id || item.remindAt !== reminder.remindAt));
+      setReminders((current) => current.filter((item) => item.id !== reminder.id || item.reminderRevision !== reminder.reminderRevision));
       void refresh();
     } catch {
       setError("Не удалось закрыть напоминание");

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Task } from "@prisma/client";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
@@ -10,6 +11,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
+type ReminderSchedule = Pick<Task, "assigneeId" | "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
 const date = isoDate.nullable().optional();
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
@@ -98,6 +100,7 @@ export async function PATCH(request: Request, { params }: Context) {
       reminderMinutes?: number | null;
       remindAt?: Date | null;
       reminderDismissed?: boolean;
+      reminderRevision?: { increment: number };
       assigneeId?: string | null;
       responsibleId?: string | null;
       color?: string;
@@ -127,13 +130,22 @@ export async function PATCH(request: Request, { params }: Context) {
     const movingProject = targetProjectId !== task.projectId;
     const updated = await prisma.$transaction(async (tx) => {
       const tracksReminder = movingProject || data.remindAt !== undefined || data.assigneeId !== undefined;
-      const [current] = tracksReminder ? await tx.$queryRaw<{ assigneeId: string | null; remindAt: Date | null }[]>`
-        SELECT assignee_id AS "assigneeId", remind_at AS "remindAt" FROM tasks
+      const [current] = tracksReminder ? await tx.$queryRaw<ReminderSchedule[]>`
+        SELECT assignee_id AS "assigneeId", remind_at AS "remindAt", due_date AS "dueDate",
+          due_time AS "dueTime", due_time_zone AS "dueTimeZone", reminder_minutes AS "reminderMinutes" FROM tasks
         WHERE id = ${id}::uuid AND project_id = ${task.projectId}::uuid FOR UPDATE
       ` : [];
       if (tracksReminder && !current) return null;
-      if ((data.remindAt !== undefined && current?.remindAt?.getTime() !== data.remindAt?.getTime()) ||
-        (data.assigneeId !== undefined && current?.assigneeId !== data.assigneeId)) data.reminderDismissed = false;
+      const scheduleChanged = current && data.remindAt !== undefined && (
+        current.remindAt?.getTime() !== data.remindAt?.getTime() ||
+        current.dueDate?.getTime() !== data.dueDate?.getTime() ||
+        current.dueTime !== data.dueTime ||
+        current.dueTimeZone !== data.dueTimeZone ||
+        current.reminderMinutes !== data.reminderMinutes
+      );
+      const resetReminder = { reminderDismissed: false, reminderRevision: { increment: 1 } };
+      if ((data.remindAt || current?.remindAt) && (scheduleChanged ||
+        (data.assigneeId !== undefined && current?.assigneeId !== data.assigneeId))) Object.assign(data, resetReminder);
       if (movingProject) {
         const targetMembers = await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } });
         const targetMemberIds = new Set(targetMembers.map((member) => member.userId));
@@ -142,7 +154,7 @@ export async function PATCH(request: Request, { params }: Context) {
           ...data,
           projectId: targetProjectId,
           assigneeId,
-          ...(current.assigneeId !== assigneeId ? { reminderDismissed: false } : {}),
+          ...(current.remindAt && current.assigneeId !== assigneeId ? resetReminder : {}),
           responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds.has(task.responsibleId) ? task.responsibleId : null),
         };
         const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
