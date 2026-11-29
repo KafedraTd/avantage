@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: Context) {
     const last = await prisma.boardColumn.findFirst({ where: { projectId: id }, orderBy: { position: "desc" }, select: { position: true } });
     const position = (last?.position ?? -1) + 1;
     const column = await prisma.boardColumn.create({
-      data: { projectId: id, title: parsed.data.title, position, color: "#e2e8f0" },
+      data: { projectId: id, title: parsed.data.title, position, color: "#7b869e" },
     });
     publishProjectEvent(id);
     return NextResponse.json({ column: serializeColumn(column) }, { status: 201 });

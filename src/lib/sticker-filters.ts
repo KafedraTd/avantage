@@ -8,8 +8,10 @@ export const systemFilterNames = {
 } as const;
 
 export const stickerColors = [
-  ["#f8fafc", "Серый"], ["#fef2f2", "Красный"], ["#fdf2f8", "Розовый"], ["#fffbeb", "Жёлтый"],
-  ["#f0fdf4", "Зелёный"], ["#f0fdfa", "Бирюзовый"], ["#eff6ff", "Синий"], ["#faf5ff", "Фиолетовый"],
+  ["#7b869e", "Серо-синий"], ["#ff8c8c", "Коралловый"], ["#e9a24f", "Оранжевый"], ["#fce258", "Жёлтый"],
+  ["#7cae5e", "Зелёный"], ["#49c5bc", "Бирюзовый"], ["#8cacff", "Голубой"], ["#cc8cff", "Фиолетовый"],
+  ["#667085", "Графитовый"], ["#eb3737", "Красный"], ["#f2732b", "Тёмно-оранжевый"], ["#f5cc00", "Золотой"],
+  ["#5cdc11", "Лаймовый"], ["#08a7a9", "Тёмно-бирюзовый"], ["#5089f2", "Синий"], ["#e25ef2", "Пурпурный"],
 ] as const;
 
 type FilterOption = {
@@ -62,7 +64,7 @@ export function buildStickerFilters(stickers: Sticker[], profiles: Profile[]): S
       options: [
         { id: "priority:none", label: "Без приоритета", matches: (task) => task.priority === null },
         ...(Object.entries(priorityLabels) as [Priority, string][]).map(([id, label], index) => ({
-          id: `priority:${id}`, label, color: ["#e2e8f0", "#bfdbfe", "#fde68a", "#fecaca"][index], matches: (task: Task) => task.priority === id,
+          id: `priority:${id}`, label, color: ["#7b869e", "#5089f2", "#f5cc00", "#eb3737"][index], matches: (task: Task) => task.priority === id,
         })),
       ],
     },

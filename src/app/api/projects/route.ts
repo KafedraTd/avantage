@@ -55,10 +55,10 @@ export async function POST(request: Request) {
       await tx.projectMember.create({ data: { projectId: created.id, userId: user.id, role: "owner" } });
       await tx.boardColumn.createMany({
         data: [
-          { projectId: created.id, title: "Сделать", position: 0, color: "#e2e8f0" },
-          { projectId: created.id, title: "В работе", position: 1, color: "#bfdbfe" },
-          { projectId: created.id, title: "На проверке", position: 2, color: "#fde68a" },
-          { projectId: created.id, title: "Готово", position: 3, color: "#bbf7d0" },
+          { projectId: created.id, title: "Сделать", position: 0, color: "#7b869e" },
+          { projectId: created.id, title: "В работе", position: 1, color: "#8cacff" },
+          { projectId: created.id, title: "На проверке", position: 2, color: "#fce258" },
+          { projectId: created.id, title: "Готово", position: 3, color: "#7cae5e" },
         ],
       });
       return created;

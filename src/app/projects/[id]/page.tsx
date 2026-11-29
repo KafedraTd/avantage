@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
 import { BoardStickerPanel } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { softBackground, yougileColorRows } from "@/lib/color";
 import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
@@ -37,42 +38,47 @@ function sameIds(left: string[], right: string[]) {
   return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
 }
 
-const columnColorRows = [
-  ["#7b869e", "#ff8c8c", "#e9a24f", "#fce258", "#7cae5e", "#49c5bc", "#8cacff", "#cc8cff"],
-  ["#667085", "#eb3737", "#f2732b", "#f5cc00", "#5cdc11", "#08a7a9", "#5089f2", "#e25ef2"],
-];
-
-function hexToHsl(hex: string) {
-  const value = hex.replace("#", "");
-  if (!/^[0-9a-fA-F]{6}$/.test(value)) return { h: 220, s: 0.15, l: 0.55 };
-  const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16) / 255);
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return { h: 0, s: 0, l };
-  const delta = max - min;
-  const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
-  const h = max === r ? (g - b) / delta + (g < b ? 6 : 0) : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
-  return { h: h * 60, s, l };
-}
-
-function hslToHex(h: number, s: number, l: number) {
-  const chroma = (1 - Math.abs(2 * l - 1)) * s;
-  const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - chroma / 2;
-  const [r, g, b] = h < 60 ? [chroma, x, 0] : h < 120 ? [x, chroma, 0] : h < 180 ? [0, chroma, x] : h < 240 ? [0, x, chroma] : h < 300 ? [x, 0, chroma] : [chroma, 0, x];
-  return `#${[r, g, b].map((channel) => Math.round((channel + m) * 255).toString(16).padStart(2, "0")).join("")}`;
-}
-
-function columnBackground(hex: string) {
-  const { h, s } = hexToHsl(hex);
-  return hslToHex(h, Math.min(0.24, s * 0.46), 0.9);
-}
-
 async function apiJson<T = Record<string, unknown>>(response: Response, fallback: string): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? fallback);
   return data as T;
+}
+
+function InlineRenameInput({ initialValue, label, onSave, onClose, className }: {
+  initialValue: string;
+  label: string;
+  onSave: (value: string) => void;
+  onClose: () => void;
+  className?: string;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const finished = useRef(false);
+
+  function finish(save: boolean) {
+    if (finished.current) return;
+    finished.current = true;
+    const nextValue = value.trim();
+    if (save && nextValue && nextValue !== initialValue) onSave(nextValue);
+    onClose();
+  }
+
+  return (
+    <Input
+      autoFocus
+      aria-label={label}
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => finish(true)}
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") finish(true);
+        if (event.key === "Escape") finish(false);
+      }}
+      className={`min-w-0 flex-1 px-1 py-0 ${className ?? ""}`}
+    />
+  );
 }
 
 export default function ProjectBoardPage() {
@@ -89,6 +95,8 @@ export default function ProjectBoardPage() {
   const [dataLoading, setDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newColumnTitle, setNewColumnTitle] = useState("");
+  const [renamingColumnId, setRenamingColumnId] = useState<string | null>(null);
+  const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -591,15 +599,15 @@ export default function ProjectBoardPage() {
 
   return (
     <AppShell user={user} activeProjectId={project?.id}>
-    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#155e7d] via-[#23799d] to-[#17485f]">
-      <div className="border-b border-white/10 bg-[#17262f]/90 text-white backdrop-blur">
+    <div className="flex min-h-screen flex-col bg-[#f5f8fa]">
+      <div className="border-b border-slate-200 bg-white/90 text-slate-900 backdrop-blur">
         <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Button asChild variant="ghost" size="icon"><Link href="/dashboard"><ArrowLeft className="h-4 w-4" /></Link></Button>
             <div className="h-10 w-2 rounded-full" style={{ backgroundColor: project?.color ?? "#cbd5e1" }} />
             <div className="min-w-0">
               <h1 className="truncate text-xl font-bold tracking-tight">{project?.name ?? "Проект"}</h1>
-              <p className="truncate text-sm text-slate-300">{project?.description || "Kanban-доска проекта"}</p>
+              <p className="truncate text-sm text-slate-500">{project?.description || "Kanban-доска проекта"}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -651,7 +659,7 @@ export default function ProjectBoardPage() {
                   key={column.id}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={(event) => onColumnDrop(event, column)}
-                  style={{ backgroundColor: columnBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
+                  style={{ backgroundColor: softBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
                   className="relative flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
                 >
                   <Popover.Root>
@@ -662,7 +670,7 @@ export default function ProjectBoardPage() {
                       <Popover.Content align="start" sideOffset={8} className="z-50 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xl">
                         <p className="mb-2.5 text-[10px] uppercase leading-3 text-slate-500">Цвет колонки</p>
                         <div className="space-y-2.5">
-                          {columnColorRows.map((row) => (
+                          {yougileColorRows.map((row) => (
                             <div key={row.join("-")} className="flex items-center justify-between gap-2.5">
                               {row.map((color) => (
                                 <Popover.Close asChild key={color}>
@@ -680,18 +688,23 @@ export default function ProjectBoardPage() {
                   </Popover.Root>
                   <div className="mb-3 flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
-                      <h2 className="font-semibold">{column.title}</h2>
+                      {renamingColumnId === column.id ? (
+                        <InlineRenameInput
+                          label={`Название колонки ${column.title}`}
+                          initialValue={column.title}
+                          onSave={(title) => void updateColumn(column, { title })}
+                          onClose={() => setRenamingColumnId(null)}
+                          className="h-6 text-sm font-semibold"
+                        />
+                      ) : <h2 className="font-semibold">{column.title}</h2>}
                       <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500">{columnTasks.length}</span>
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-4 w-4 text-slate-500" /></Button>
+                        <Button variant="ghost" size="icon" aria-label={`Меню колонки ${column.title}`} className="h-7 w-7"><MoreVertical className="h-4 w-4 text-slate-500" /></Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-52">
-                        <DropdownMenuItem onSelect={() => {
-                          const title = window.prompt("Новое название колонки", column.title)?.trim();
-                          if (title) void updateColumn(column, { title });
-                        }}>Переименовать</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setRenamingColumnId(column.id)}><Pencil className="mr-2 h-4 w-4" /> Переименовать</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, false)}><Archive className="mr-2 h-4 w-4" /> Архивировать все задачи</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, true)}>Архивировать выполненные</DropdownMenuItem>
                         <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === 0} onSelect={() => void moveColumn(column, -1)}>Переместить влево</DropdownMenuItem>
@@ -740,21 +753,26 @@ export default function ProjectBoardPage() {
                               >
                                 <Check className="h-3.5 w-3.5" />
                               </button>
-                              <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>
+                              {renamingTaskId === task.id ? (
+                                <InlineRenameInput
+                                  label={`Название задачи ${task.title}`}
+                                  initialValue={task.title}
+                                  onSave={(title) => void updateTask(task.id, { title })}
+                                  onClose={() => setRenamingTaskId(null)}
+                                  className="h-5 text-sm font-medium leading-5"
+                                />
+                              ) : <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>}
                               <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" aria-label="Меню задачи" className="h-6 w-6"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
+                                    <Button variant="ghost" size="icon" aria-label="Меню задачи" className="h-6 w-6"><MoreVertical className="h-3.5 w-3.5" /></Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-64">
                                     <DropdownMenuItem onSelect={() => setSelectedTask(task)}><Settings className="mr-2 h-4 w-4" /> Настройки задачи</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void updateTask(task.id, { completed: !task.completed_at })}>
                                       <Check className="mr-2 h-4 w-4" /> {task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onSelect={() => {
-                                      const title = window.prompt("Новое название задачи", task.title)?.trim();
-                                      if (title) void updateTask(task.id, { title });
-                                    }}>Переименовать</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => setRenamingTaskId(task.id)}><Pencil className="mr-2 h-4 w-4" /> Переименовать</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void duplicateTask(task.id)}><Copy className="mr-2 h-4 w-4" /> Дублировать</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => chooseCover(task.id)}><ImagePlus className="mr-2 h-4 w-4" /> Загрузить обложку…</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void copyTaskLink(task.id)}><Link2 className="mr-2 h-4 w-4" /> Копировать ссылку</DropdownMenuItem>

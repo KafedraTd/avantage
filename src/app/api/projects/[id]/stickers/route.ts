@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#dbeafe"),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#7b869e"),
   icon: z.enum(stickerIconNames).nullable().optional(),
   groupName: z.string().trim().min(1).max(80).default("Общие"),
   inheritIcon: z.boolean().default(false),
