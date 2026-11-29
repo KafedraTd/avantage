@@ -37,12 +37,36 @@ function sameIds(left: string[], right: string[]) {
   return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
 }
 
-function pastelHex(hex: string, whiteShare = 0.72) {
+const columnColorRows = [
+  ["#7b869e", "#ff8c8c", "#e9a24f", "#fce258", "#7cae5e", "#49c5bc", "#8cacff", "#cc8cff"],
+  ["#667085", "#eb3737", "#f2732b", "#f5cc00", "#5cdc11", "#08a7a9", "#5089f2", "#e25ef2"],
+];
+
+function hexToHsl(hex: string) {
   const value = hex.replace("#", "");
-  if (!/^[0-9a-fA-F]{6}$/.test(value)) return hex;
-  const parts = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
-  const mixed = parts.map((channel) => Math.round(channel * (1 - whiteShare) + 255 * whiteShare));
-  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return { h: 220, s: 0.15, l: 0.55 };
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const delta = max - min;
+  const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+  const h = max === r ? (g - b) / delta + (g < b ? 6 : 0) : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return { h: h * 60, s, l };
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const chroma = (1 - Math.abs(2 * l - 1)) * s;
+  const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - chroma / 2;
+  const [r, g, b] = h < 60 ? [chroma, x, 0] : h < 120 ? [x, chroma, 0] : h < 180 ? [0, chroma, x] : h < 240 ? [0, x, chroma] : h < 300 ? [x, 0, chroma] : [chroma, 0, x];
+  return `#${[r, g, b].map((channel) => Math.round((channel + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function columnBackground(hex: string) {
+  const { h, s } = hexToHsl(hex);
+  return hslToHex(h, Math.min(0.24, s * 0.46), 0.9);
 }
 
 async function apiJson<T = Record<string, unknown>>(response: Response, fallback: string): Promise<T> {
@@ -627,12 +651,35 @@ export default function ProjectBoardPage() {
                   key={column.id}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={(event) => onColumnDrop(event, column)}
-                  style={{ backgroundColor: pastelHex(column.color) }}
-                  className="flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
+                  style={{ backgroundColor: columnBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
+                  className="relative flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
                 >
+                  <Popover.Root>
+                    <Popover.Trigger asChild>
+                      <button type="button" aria-label={`Цвет колонки ${column.title}`} title="Цвет колонки" className="absolute inset-x-0 top-0 z-20 h-2 cursor-pointer rounded-t-2xl" onClick={(event) => event.stopPropagation()} />
+                    </Popover.Trigger>
+                    <Popover.Portal>
+                      <Popover.Content align="start" sideOffset={8} className="z-50 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xl">
+                        <p className="mb-2.5 text-[10px] uppercase leading-3 text-slate-500">Цвет колонки</p>
+                        <div className="space-y-2.5">
+                          {columnColorRows.map((row) => (
+                            <div key={row.join("-")} className="flex items-center justify-between gap-2.5">
+                              {row.map((color) => (
+                                <Popover.Close asChild key={color}>
+                                  <button type="button" aria-label={`Цвет ${color}`} className="relative flex h-6 w-6 items-center justify-center rounded-full p-1" onClick={() => void updateColumn(column, { color })}>
+                                    <span className="h-4 w-4 rounded-full" style={{ backgroundColor: color }} />
+                                    {column.color.toLowerCase() === color && <Check className="absolute h-2.5 w-2.5 text-white" strokeWidth={3} />}
+                                  </button>
+                                </Popover.Close>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </Popover.Content>
+                    </Popover.Portal>
+                  </Popover.Root>
                   <div className="mb-3 flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: column.color }} />
                       <h2 className="font-semibold">{column.title}</h2>
                       <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500">{columnTasks.length}</span>
                     </div>
@@ -650,14 +697,6 @@ export default function ProjectBoardPage() {
                         <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === 0} onSelect={() => void moveColumn(column, -1)}>Переместить влево</DropdownMenuItem>
                         <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === columns.length - 1} onSelect={() => void moveColumn(column, 1)}>Переместить вправо</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => void duplicateColumn(column)}><Copy className="mr-2 h-4 w-4" /> Дублировать</DropdownMenuItem>
-                        <div className="px-2 py-2">
-                          <p className="mb-2 text-xs font-medium text-slate-500">Цвет колонки</p>
-                          <div className="grid grid-cols-6 gap-1.5">
-                            {["#e2e8f0", "#bfdbfe", "#bbf7d0", "#fef08a", "#fed7aa", "#fecaca"].map((color) => (
-                              <DropdownMenuItem asChild key={color}><button type="button" aria-label={`Цвет ${color}`} className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: color }} onClick={() => void updateColumn(column, { color })} /></DropdownMenuItem>
-                            ))}
-                          </div>
-                        </div>
                         <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteColumn(column.id)}>Удалить</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
