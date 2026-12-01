@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-type OpenverseImage = { id?: string; title?: string; url?: string; thumbnail?: string; creator?: string; license?: string };
+type OpenverseImage = { id?: string; title?: string; url?: string; thumbnail?: string; creator?: string; license?: string; filetype?: string; filesize?: number | null };
 
 export async function GET(request: Request, { params }: Context) {
   try {
@@ -22,9 +22,9 @@ export async function GET(request: Request, { params }: Context) {
     const data = await response.json() as { results?: OpenverseImage[] };
     return NextResponse.json({
       results: (data.results ?? [])
-        .filter((image) => image.url?.startsWith("https://"))
+        .filter((image) => image.thumbnail?.startsWith("https://api.openverse.org/") && (image.filesize == null || image.filesize <= 5_000_000))
         .slice(0, 12)
-        .map((image) => ({ id: image.id ?? image.url, title: image.title ?? "Фон", url: image.url, thumbnail: image.thumbnail ?? image.url, creator: image.creator ?? "", license: image.license ?? "" })),
+        .map((image) => ({ id: image.id ?? image.url, title: image.title ?? "Фон", url: image.thumbnail, thumbnail: image.thumbnail, creator: image.creator ?? "", license: image.license ?? "" })),
     });
   } catch (error) {
     return errorResponse(error, "Не удалось найти фоны");

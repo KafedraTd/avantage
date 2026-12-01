@@ -3,8 +3,6 @@ import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,33 +15,28 @@ const schema = z.object({
 });
 
 function validBackgroundUrl(value: string | null) {
-  return value == null || value.startsWith("data:image/jpeg;base64,") || value.startsWith("https://");
+  return value == null || value.startsWith("data:image/jpeg;base64,") || value.startsWith("https://api.openverse.org/");
 }
 
-
-function privateIp(address: string) {
-  if (isIP(address) === 4) {
-    const parts = address.split(".").map(Number);
-    return parts[0] === 10 || parts[0] === 127 || parts[0] === 0 || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168);
-  }
-  return address === "::1" || address.startsWith("fc") || address.startsWith("fd") || address.startsWith("fe80");
-}
 
 async function downloadBackground(url: string) {
   if (url.startsWith("data:image/jpeg;base64,")) return url;
-  const parsed = new URL(url);
-  const host = parsed.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".local") || (isIP(host) && privateIp(host))) throw new Error("Недопустимый адрес изображения");
-  if (!isIP(host)) {
-    const addresses = await lookup(host, { all: true, verbatim: true }).catch(() => []);
-    if (!addresses.length || addresses.some((item) => privateIp(item.address))) throw new Error("Недопустимый адрес изображения");
-  }
-  const response = await fetch(url, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error("Не удалось загрузить выбранный фон");
+  const response = await fetch(url, { redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!response.ok || !response.body) throw new Error("Не удалось загрузить выбранный фон");
   const contentType = (response.headers.get("content-type") ?? "").split(";")[0].toLowerCase();
   if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) throw new Error("Выбранный файл не является изображением");
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > 2_000_000) throw new Error("Изображение слишком большое");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 5_000_000) throw new Error("Изображение слишком большое");
+    chunks.push(value);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (!bytes.length) throw new Error("Не удалось загрузить выбранный фон");
   return `data:${contentType};base64,${bytes.toString("base64")}`;
 }
 
@@ -60,6 +53,8 @@ export async function PATCH(request: Request, { params }: Context) {
     if (forAll && !canManageProject(membership.role)) return badRequest("Только управляющий может менять фон для всех пользователей", 403);
     const url = requestedUrl ? await downloadBackground(requestedUrl) : null;
     if (forAll) {
+      const currentMembership = await requireMembership(id, user.id);
+      if (!currentMembership || !canManageProject(currentMembership.role)) return badRequest("Только управляющий может менять фон для всех пользователей", 403);
       await prisma.$transaction([
         prisma.project.update({ where: { id }, data: { backgroundUrl: url } }),
         prisma.projectBackground.deleteMany({ where: { projectId: id } }),
