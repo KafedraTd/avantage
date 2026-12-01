@@ -60,11 +60,13 @@ export async function POST(request: Request, { params }: Context) {
       const { missing, links } = applyStickerAutomation(chosen, rules);
       const { assigneeId, assigneeIds, priority, deadline, description, responsibleId } = parsed.data;
       const templateAssigneeIds = template && Array.isArray(template.assigneeIds) ? template.assigneeIds.filter((id): id is string => typeof id === "string") : [];
-      const requestedAssignees = [...new Set(assigneeIds ?? (assigneeId ? [assigneeId] : templateAssigneeIds))];
-      const context = await loadSystemAutomation(tx, projectId, user.id, requestedAssignees);
-      if (requestedAssignees.some((assignee) => !context.memberIds.has(assignee))) return badRequest("Исполнитель должен быть участником проекта");
-      const effectiveResponsibleId = responsibleId !== undefined ? responsibleId : template?.responsibleId ?? null;
-      if (effectiveResponsibleId && !context.memberIds.has(effectiveResponsibleId)) return badRequest("Ответственный должен быть участником проекта");
+      const explicitAssigneeIds = assigneeIds ?? (assigneeId ? [assigneeId] : []);
+      const context = await loadSystemAutomation(tx, projectId, user.id, [...templateAssigneeIds, ...explicitAssigneeIds]);
+      if (explicitAssigneeIds.some((assignee) => !context.memberIds.has(assignee))) return badRequest("Исполнитель должен быть участником проекта");
+      const requestedAssignees = [...new Set([...templateAssigneeIds.filter((assignee) => context.memberIds.has(assignee)), ...explicitAssigneeIds])];
+      const templateResponsibleId = template?.responsibleId && context.memberIds.has(template.responsibleId) ? template.responsibleId : null;
+      const effectiveResponsibleId = responsibleId !== undefined ? responsibleId : templateResponsibleId;
+      if (responsibleId && !context.memberIds.has(responsibleId)) return badRequest("Ответственный должен быть участником проекта");
       const effectivePriority = priority ?? template?.priority ?? null;
       const deadlineData = deadline ? deadlineWriteData(deadline) : undefined;
       const system = applySystemAutomation({ assigneeIds: requestedAssignees, priority: effectivePriority, dueDate: deadlineData?.dueDate ?? null }, context);
