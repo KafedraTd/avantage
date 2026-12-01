@@ -67,7 +67,8 @@ const updateSchema = z.object({
   userId: z.uuid(),
   role: z.enum(["manager", "member"]).optional(),
   department: z.string().trim().min(1).max(100).optional(),
-}).refine((value) => value.role !== undefined || value.department !== undefined);
+  position: z.string().trim().max(100).optional(),
+}).refine((value) => value.role !== undefined || value.department !== undefined || value.position !== undefined);
 
 export async function PATCH(request: Request, { params }: Context) {
   try {
@@ -91,11 +92,19 @@ export async function PATCH(request: Request, { params }: Context) {
       });
       if (!target) return badRequest("Участник не найден", 404);
       if (target.role === "owner") return badRequest("Роль и отдел владельца проекта изменить нельзя", 400);
+      if (parsed.data.department || parsed.data.position !== undefined) {
+        const project = await tx.project.findUnique({ where: { id }, select: { departmentOptions: true, positionOptions: true } });
+        if (project) await tx.project.update({ where: { id }, data: {
+          departmentOptions: parsed.data.department && !project.departmentOptions.includes(parsed.data.department) ? [...project.departmentOptions, parsed.data.department].sort() : project.departmentOptions,
+          positionOptions: parsed.data.position && !project.positionOptions.includes(parsed.data.position) ? [...project.positionOptions, parsed.data.position].sort() : project.positionOptions,
+        } });
+      }
       return tx.projectMember.update({
         where: { projectId_userId: { projectId: id, userId: parsed.data.userId } },
         data: {
           ...(parsed.data.role !== undefined ? { role: parsed.data.role } : {}),
           ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+          ...(parsed.data.position !== undefined ? { position: parsed.data.position } : {}),
         },
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

@@ -84,6 +84,8 @@ export function serializeProject(project: Project) {
     owner_id: project.ownerId,
     folder_id: project.folderId,
     general_settings: serializeGeneralSettings(project),
+    department_options: project.departmentOptions,
+    position_options: project.positionOptions,
     public_settings: serializePublicSettings(project),
     created_at: project.createdAt.toISOString(),
   };
@@ -95,6 +97,7 @@ export function serializeMember(member: ProjectMember) {
     user_id: member.userId,
     role: member.role,
     department: member.department,
+    position: member.position,
     created_at: member.createdAt.toISOString(),
   };
 }

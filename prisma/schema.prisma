@@ -87,6 +87,8 @@ model Project {
   publicLanguage String @default("ru") @map("public_language")
   publicBackgroundMode String @default("project") @map("public_background_mode")
   publicBackgroundUrl String? @map("public_background_url") @db.Text
+  departmentOptions String[] @default([]) @map("department_options")
+  positionOptions String[] @default([]) @map("position_options")
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
@@ -126,6 +128,7 @@ model ProjectMember {
   userId    String      @map("user_id") @db.Uuid
   role       ProjectRole @default(member)
   department String      @default("Основной отдел")
+  position   String      @default("")
   createdAt  DateTime    @default(now()) @map("created_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)

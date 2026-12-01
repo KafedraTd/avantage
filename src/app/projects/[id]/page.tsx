@@ -612,7 +612,7 @@ export default function ProjectBoardPage() {
     await reorderTask(taskId, targetColumn);
   }
 
-  async function saveMember(memberId: string, patch: { role?: ProjectRole; department?: string }) {
+  async function saveMember(memberId: string, patch: { role?: ProjectRole; department?: string; position?: string }) {
     const response = await fetch(`/api/projects/${projectId}/members`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -722,6 +722,7 @@ export default function ProjectBoardPage() {
           onClear={() => { setStickerSelection([]); setDeadlineRange(null); }}
           onCreate={createSticker}
           onEdit={(sticker) => setStickerEditor({ groupName: sticker?.group_name, sticker })}
+          onManageMembers={() => setMembersOpen(true)}
           onVisibility={setStickerFilterVisibility}
           onDeadlineRange={setDeadlineRange}
           onAutomation={saveStickerAutomation}
@@ -996,6 +997,8 @@ export default function ProjectBoardPage() {
         members={members}
         profilesById={profilesById}
         canManage={canManageStickers}
+        departmentOptions={project?.department_options ?? []}
+        positionOptions={project?.position_options ?? []}
         onSave={saveMember}
         onInvite={() => {
           setMembersOpen(false);
@@ -1078,13 +1081,15 @@ export default function ProjectBoardPage() {
   );
 }
 
-function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canManage, onSave, onInvite }: {
+function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canManage, departmentOptions, positionOptions, onSave, onInvite }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   members: ProjectMember[];
   profilesById: Map<string, Profile>;
   canManage: boolean;
-  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string }) => Promise<void>;
+  departmentOptions: string[];
+  positionOptions: string[];
+  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string; position?: string }) => Promise<void>;
   onInvite: () => void;
 }) {
   return (
@@ -1095,10 +1100,10 @@ function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canMa
           <DialogDescription>Управляющий может назначать роли и отделы участникам.</DialogDescription>
         </DialogHeader>
         <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-slate-200">
-          <div className="grid grid-cols-[minmax(0,1fr)_150px_140px_86px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 max-md:grid-cols-[minmax(0,1fr)_110px]">
-            <span>Имя</span><span className="max-md:hidden">Отдел</span><span className="max-md:hidden">Роль</span><span className="max-md:hidden" />
+          <div className="grid grid-cols-[minmax(0,1fr)_130px_130px_130px_86px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 max-md:grid-cols-[minmax(0,1fr)_110px]">
+            <span>Имя</span><span className="max-md:hidden">Отдел</span><span className="max-md:hidden">Должность</span><span className="max-md:hidden">Роль</span><span className="max-md:hidden" />
           </div>
-          {members.map((member) => <ProjectMemberRow key={`${member.user_id}:${member.role}:${member.department}`} member={member} profile={profilesById.get(member.user_id)} canManage={canManage} onSave={onSave} />)}
+          {members.map((member) => <ProjectMemberRow key={`${member.user_id}:${member.role}:${member.department}`} member={member} profile={profilesById.get(member.user_id)} canManage={canManage} departmentOptions={departmentOptions} positionOptions={positionOptions} onSave={onSave} />)}
         </div>
         {canManage && <div className="flex justify-end">
           <Button type="button" variant="outline" onClick={onInvite}><UserPlus className="h-4 w-4" /> Добавить сотрудников в проект</Button>
@@ -1108,18 +1113,21 @@ function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canMa
   );
 }
 
-function ProjectMemberRow({ member, profile, canManage, onSave }: {
+function ProjectMemberRow({ member, profile, canManage, departmentOptions, positionOptions, onSave }: {
   member: ProjectMember;
   profile?: Profile;
   canManage: boolean;
-  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string }) => Promise<void>;
+  departmentOptions: string[];
+  positionOptions: string[];
+  onSave: (memberId: string, patch: { role?: ProjectRole; department?: string; position?: string }) => Promise<void>;
 }) {
   const [department, setDepartment] = useState(member.department);
+  const [position, setPosition] = useState(member.position ?? "");
   const [role, setRole] = useState<ProjectRole>(member.role);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const owner = member.role === "owner";
-  const changed = department.trim() !== member.department || role !== member.role;
+  const changed = department.trim() !== member.department || position !== (member.position ?? "") || role !== member.role;
 
   async function save() {
     if (!changed || pending || !department.trim()) return;
@@ -1129,6 +1137,7 @@ function ProjectMemberRow({ member, profile, canManage, onSave }: {
       await onSave(member.user_id, {
         ...(role !== member.role ? { role } : {}),
         ...(department.trim() !== member.department ? { department: department.trim() } : {}),
+        ...(position !== (member.position ?? "") ? { position: position.trim() } : {}),
       });
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось сохранить участника");
@@ -1138,7 +1147,7 @@ function ProjectMemberRow({ member, profile, canManage, onSave }: {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_150px_140px_86px] items-center gap-2 border-b border-slate-100 px-3 py-2 last:border-b-0 max-md:grid-cols-[minmax(0,1fr)_110px]">
+    <div className="grid grid-cols-[minmax(0,1fr)_130px_130px_130px_86px] items-center gap-2 border-b border-slate-100 px-3 py-2 last:border-b-0 max-md:grid-cols-[minmax(0,1fr)_110px]">
       <div className="flex min-w-0 items-center gap-2">
         <AssigneeAvatar userId={member.user_id} profile={profile} />
         <div className="min-w-0">
@@ -1146,7 +1155,8 @@ function ProjectMemberRow({ member, profile, canManage, onSave }: {
           {profile?.full_name && <p className="truncate text-xs text-slate-500">{profile.email}</p>}
         </div>
       </div>
-      <Input aria-label={`Отдел участника ${profile?.full_name || profile?.email || "Участник"}`} value={department} disabled={!canManage || owner || pending} onChange={(event) => setDepartment(event.target.value)} className="h-8 max-md:col-start-1" />
+      <><Input list={`departments-${member.user_id}`} aria-label={`Отдел участника ${profile?.full_name || profile?.email || "Участник"}`} value={department} disabled={!canManage || owner || pending} onChange={(event) => setDepartment(event.target.value)} className="h-8 max-md:col-start-1" /><datalist id={`departments-${member.user_id}`}>{departmentOptions.map((item) => <option key={item} value={item} />)}</datalist></>
+      <><Input list={`positions-${member.user_id}`} placeholder="Должность" aria-label={`Должность участника ${profile?.full_name || profile?.email || "Участник"}`} value={position} disabled={!canManage || owner || pending} onChange={(event) => setPosition(event.target.value)} className="h-8 max-md:col-start-1" /><datalist id={`positions-${member.user_id}`}>{positionOptions.map((item) => <option key={item} value={item} />)}</datalist></>
       <Select value={role} disabled={!canManage || owner || pending} onValueChange={(value) => setRole(value as ProjectRole)}>
         <SelectTrigger aria-label={`Роль участника ${profile?.full_name || profile?.email || "Участник"}`} className="h-8"><SelectValue /></SelectTrigger>
         <SelectContent>

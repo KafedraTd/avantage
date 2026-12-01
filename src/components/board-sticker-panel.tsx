@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, X } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, UserPlus, X } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DateCalendar, todayDate } from "@/components/deadline-picker";
 import { StickerChip, stickerTone } from "@/components/sticker-icon";
@@ -27,6 +27,7 @@ type PanelProps = {
   automations: Map<string, StickerAutomation>;
   systemAutomations: Map<SystemStickerGroup, SystemStickerAutomation>;
   canManage: boolean;
+  onManageMembers?: () => void;
   onSelect: (id: string, options: string[]) => void;
   onClear: () => void;
   onCreate: (value: { groupName: string; name: string; color: string; inheritIcon?: boolean }) => Promise<void>;
@@ -128,6 +129,7 @@ function FilterDropdown({ filter, selected, canManage, onSelect, onConfigure, on
   filter: StickerFilter;
   selected: string[];
   canManage: boolean;
+  onManageMembers?: () => void;
   onSelect: PanelProps["onSelect"];
   onConfigure: (id: string) => void;
   onCreate: PanelProps["onCreate"];
@@ -513,7 +515,7 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted }: PanelProps) {
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onManageMembers, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [section, setSection] = useState<"general" | "appearance" | "stickers" | "link" | "templates" | "transfer">(canManage ? "stickers" : "appearance");
   const [details, setDetails] = useState<string | null>(null);
@@ -612,7 +614,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
                 <button type="button" className="flex items-center gap-1 text-sm text-blue-600 hover:underline" onClick={() => setDetails(null)}><ArrowLeft className="size-4" /> Назад к списку стикеров доски</button>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold">Стикер «{currentFilter.name}»</h3>
-                  <div className="flex items-center gap-2 text-xs text-slate-500">На панели {visibilityControl(currentFilter)}</div>
+                  <div className="flex items-center gap-2 text-xs text-slate-500">{currentFilter.id === "assignee" && onManageMembers && <Button type="button" size="sm" variant="outline" onClick={onManageMembers}><UserPlus className="size-4" /> Участники</Button>}<span>На панели</span>{visibilityControl(currentFilter)}</div>
                 </div>
                 <StickerAutomationSettings
                   key={`${currentFilter.id}:${currentRule?.requireOnCreate}:${currentDefault}`}

@@ -72,6 +72,8 @@ export type Project = {
   owner_id: string;
   folder_id: string | null;
   general_settings: BoardGeneralSettings;
+  department_options?: string[];
+  position_options?: string[];
   public_settings?: BoardPublicSettings;
   created_at: string;
 };
@@ -88,6 +90,7 @@ export type ProjectMember = {
   user_id: string;
   role: ProjectRole;
   department: string;
+  position?: string;
   created_at: string;
   profiles?: Profile | null;
 };
