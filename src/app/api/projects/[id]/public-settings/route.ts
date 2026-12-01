@@ -21,7 +21,11 @@ const schema = z.object({
 });
 
 function publicUrl(request: Request, token: string | null) {
-  return token ? `${new URL(request.url).origin}/board/${token}` : null;
+  if (!token) return null;
+  const fallback = new URL(request.url);
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? fallback.host).split(",")[0].trim();
+  const protocol = (request.headers.get("x-forwarded-proto") ?? fallback.protocol.replace(":", "")).split(",")[0].trim();
+  return `${protocol}://${host}/board/${token}`;
 }
 
 async function loadManager(id: string) {
@@ -54,21 +58,24 @@ export async function PATCH(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректные настройки доступа по ссылке");
     const input = parsed.data;
-    if (input.visibleColumnIds?.length) {
-      const count = await prisma.boardColumn.count({ where: { projectId: id, id: { in: input.visibleColumnIds } } });
-      if (count !== new Set(input.visibleColumnIds).size) return badRequest("Колонки не найдены в этом проекте", 404);
+    if (input.backgroundUrl && !input.backgroundUrl.startsWith("data:image/jpeg;base64,")) return badRequest("Фон должен быть загруженным JPEG-изображением");
+    let visibleColumnIds: string[] | undefined;
+    if (input.visibleColumnIds !== undefined) {
+      const requested = [...new Set(input.visibleColumnIds)];
+      const existing = await prisma.boardColumn.findMany({ where: { projectId: id, id: { in: requested } }, select: { id: true } });
+      visibleColumnIds = existing.map((column) => column.id);
     }
     const showAll = input.showAllColumns;
-    if (showAll === false && input.visibleColumnIds && input.visibleColumnIds.length === 0) return badRequest("Выберите хотя бы одну колонку");
-    const current = await prisma.project.findUnique({ where: { id }, select: { publicLinkToken: true } });
+    if (showAll === false && visibleColumnIds && visibleColumnIds.length === 0) return badRequest("Выберите хотя бы одну колонку");
+    const current = await prisma.project.findUnique({ where: { id }, select: { publicLinkToken: true, publicLinkEnabled: true } });
     if (!current) return badRequest("Проект не найден", 404);
     const project = await prisma.project.update({
       where: { id },
       data: {
         ...(input.enabled !== undefined ? { publicLinkEnabled: input.enabled } : {}),
-        ...(input.enabled && !current.publicLinkToken ? { publicLinkToken: randomBytes(9).toString("base64url") } : {}),
+        ...(input.enabled && (!current.publicLinkToken || !current.publicLinkEnabled) ? { publicLinkToken: randomBytes(9).toString("base64url") } : {}),
         ...(input.showAllColumns !== undefined ? { publicShowAllColumns: input.showAllColumns } : {}),
-        ...(input.visibleColumnIds !== undefined ? { publicVisibleColumnIds: [...new Set(input.visibleColumnIds)] } : {}),
+        ...(visibleColumnIds !== undefined ? { publicVisibleColumnIds: visibleColumnIds } : {}),
         ...(input.theme !== undefined ? { publicTheme: input.theme } : {}),
         ...(input.language !== undefined ? { publicLanguage: input.language } : {}),
         ...(input.backgroundMode !== undefined ? { publicBackgroundMode: input.backgroundMode } : {}),
