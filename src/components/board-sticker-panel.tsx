@@ -310,9 +310,10 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
   }
 
   function toggleCompleteColumn(columnId: string, checked: boolean) {
+    const existingIds = settings.complete_on_move_column_ids.filter((id) => columns.some((column) => column.id === id));
     const next = checked
-      ? [...new Set([...settings.complete_on_move_column_ids, columnId])]
-      : settings.complete_on_move_column_ids.filter((id) => id !== columnId);
+      ? [...new Set([...existingIds, columnId])]
+      : existingIds.filter((id) => id !== columnId);
     void save({ completeOnMoveEnabled: true, completeOnMoveColumnIds: next });
   }
 
