@@ -53,6 +53,16 @@ export type TaskTemplate = {
   updated_at: string;
 };
 
+export type BoardPublicSettings = {
+  enabled: boolean;
+  show_all_columns: boolean;
+  visible_column_ids: string[];
+  theme: "light" | "dark";
+  language: "ru" | "en";
+  background_mode: "project" | "none" | "custom";
+  background_url: string | null;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -62,6 +72,7 @@ export type Project = {
   owner_id: string;
   folder_id: string | null;
   general_settings: BoardGeneralSettings;
+  public_settings?: BoardPublicSettings;
   created_at: string;
 };
 

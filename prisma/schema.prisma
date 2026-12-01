@@ -79,6 +79,14 @@ model Project {
   showColumnTaskCount Boolean @default(true) @map("show_column_task_count")
   showCommentCount Boolean @default(false) @map("show_comment_count")
   showTaskId Boolean @default(false) @map("show_task_id")
+  publicLinkEnabled Boolean @default(false) @map("public_link_enabled")
+  publicLinkToken String? @unique @map("public_link_token")
+  publicShowAllColumns Boolean @default(true) @map("public_show_all_columns")
+  publicVisibleColumnIds String[] @default([]) @map("public_visible_column_ids")
+  publicTheme String @default("light") @map("public_theme")
+  publicLanguage String @default("ru") @map("public_language")
+  publicBackgroundMode String @default("project") @map("public_background_mode")
+  publicBackgroundUrl String? @map("public_background_url") @db.Text
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)

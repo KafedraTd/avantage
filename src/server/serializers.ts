@@ -61,6 +61,19 @@ export function serializeGeneralSettings(project: Project) {
   };
 }
 
+
+export function serializePublicSettings(project: Project) {
+  return {
+    enabled: project.publicLinkEnabled,
+    show_all_columns: project.publicShowAllColumns,
+    visible_column_ids: project.publicVisibleColumnIds,
+    theme: project.publicTheme,
+    language: project.publicLanguage,
+    background_mode: project.publicBackgroundMode,
+    background_url: project.publicBackgroundUrl,
+  };
+}
+
 export function serializeProject(project: Project) {
   return {
     id: project.id,
@@ -71,6 +84,7 @@ export function serializeProject(project: Project) {
     owner_id: project.ownerId,
     folder_id: project.folderId,
     general_settings: serializeGeneralSettings(project),
+    public_settings: serializePublicSettings(project),
     created_at: project.createdAt.toISOString(),
   };
 }
