@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
@@ -25,7 +25,7 @@ import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type De
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
@@ -125,6 +125,7 @@ export default function ProjectBoardPage() {
   const [systemStickerAutomations, setSystemStickerAutomations] = useState<SystemStickerAutomation[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
+  const [transferRules, setTransferRules] = useState<TaskTransferRule[]>([]);
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
@@ -182,6 +183,7 @@ export default function ProjectBoardPage() {
         stickerAutomations: StickerAutomation[];
         systemStickerAutomations: SystemStickerAutomation[];
         templates: TaskTemplate[];
+        transferRules: TaskTransferRule[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -212,6 +214,7 @@ export default function ProjectBoardPage() {
       setStickerAutomations(data.stickerAutomations ?? []);
       setSystemStickerAutomations(data.systemStickerAutomations ?? []);
       setTemplates(data.templates ?? []);
+      setTransferRules(data.transferRules ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -581,6 +584,21 @@ export default function ProjectBoardPage() {
     setTasks((current) => current.some((item) => item.id === task.id) ? current : [...current, task]);
   }
 
+  async function executeTransfer(taskId: string, rule: TaskTransferRule) {
+    try {
+      const response = await fetch(`/api/transfer-rules/${rule.id}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskId }),
+      });
+      const data = await apiJson<{ task: Task }>(response, "Не удалось передать задачу");
+      if (data.task.project_id === projectId) setTasks((current) => current.map((item) => item.id === taskId ? data.task : item));
+      else setTasks((current) => current.filter((item) => item.id !== taskId));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось передать задачу");
+    }
+  }
+
   function onTaskDragStart(event: DragEvent<HTMLDivElement>, taskId: string) {
     event.dataTransfer.setData("text/plain", taskId);
     event.dataTransfer.effectAllowed = "move";
@@ -710,6 +728,7 @@ export default function ProjectBoardPage() {
           projectId={projectId}
           columns={columns}
           templates={templates}
+          transferRules={transferRules}
           tasks={tasks}
           members={members}
           profiles={profiles}
@@ -721,6 +740,8 @@ export default function ProjectBoardPage() {
           onBackgroundSearch={searchBoardBackgrounds}
           onTemplateSaved={(template) => setTemplates((current) => [...current.filter((item) => item.id !== template.id), template].sort((a, b) => a.created_at.localeCompare(b.created_at)))}
           onTemplateDeleted={(templateId) => setTemplates((current) => current.filter((item) => item.id !== templateId))}
+          onTransferRuleSaved={(rule) => setTransferRules((current) => [...current.filter((item) => item.id !== rule.id), rule].sort((a, b) => a.created_at.localeCompare(b.created_at)))}
+          onTransferRuleDeleted={(ruleId) => setTransferRules((current) => current.filter((item) => item.id !== ruleId))}
         />}
 
         {dataLoading ? (
@@ -794,6 +815,7 @@ export default function ProjectBoardPage() {
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
+                      const availableTransferRules = transferRules.filter((rule) => rule.source_column_ids.length === 0 || rule.source_column_ids.includes(task.column_id));
                       const assignedStickerIds = [
                         ...(task.sticker_ids ?? []),
                         ...taskAssigneeIds(task).map((userId) => `assignee:${userId}`),
@@ -838,6 +860,14 @@ export default function ProjectBoardPage() {
                                 />
                               ) : <h3 className="min-w-0 flex-1 text-sm font-medium leading-5">{task.title}</h3>}
                               <div className="flex shrink-0 items-start gap-1" onClick={(event) => event.stopPropagation()}>
+                                {availableTransferRules.length > 0 && <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label="Передать задачу" title="Передать задачу" className="h-6 w-6 text-blue-700"><ArrowRight className="h-3.5 w-3.5" /></Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-64">
+                                    {availableTransferRules.map((rule) => <DropdownMenuItem key={rule.id} onSelect={() => void executeTransfer(task.id, rule)}><ArrowRight className="mr-2 h-4 w-4" /> {rule.name}</DropdownMenuItem>)}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>}
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
                                     <Button variant="ghost" size="icon" aria-label="Меню задачи" className="h-6 w-6"><MoreVertical className="h-3.5 w-3.5" /></Button>

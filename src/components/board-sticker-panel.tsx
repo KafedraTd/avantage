@@ -6,6 +6,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DateCalendar, todayDate } from "@/components/deadline-picker";
 import { StickerChip, stickerTone } from "@/components/sticker-icon";
 import { TaskTemplateSettings } from "@/components/task-template-settings";
+import { TransferRuleSettings } from "@/components/transfer-rule-settings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { currentTimeZone, formatDeadline, type DateRange } from "@/lib/deadlines";
 import { stickerColors, type StickerFilter } from "@/lib/sticker-filters";
-import type { BoardColumn, BoardGeneralSettings, Profile, ProjectMember, Sticker, StickerAutomation, SystemStickerAutomation, SystemStickerGroup, Task, TaskTemplate } from "@/lib/types";
+import type { BoardColumn, BoardGeneralSettings, Profile, ProjectMember, Sticker, StickerAutomation, SystemStickerAutomation, SystemStickerGroup, Task, TaskTemplate, TaskTransferRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type PanelProps = {
@@ -35,6 +36,7 @@ type PanelProps = {
   projectId: string;
   columns: BoardColumn[];
   templates: TaskTemplate[];
+  transferRules: TaskTransferRule[];
   tasks: Task[];
   members: ProjectMember[];
   profiles: Profile[];
@@ -46,6 +48,8 @@ type PanelProps = {
   onBackgroundSearch: (query: string) => Promise<BackgroundResult[]>;
   onTemplateSaved: (template: TaskTemplate) => void;
   onTemplateDeleted: (templateId: string) => void;
+  onTransferRuleSaved: (rule: TaskTransferRule) => void;
+  onTransferRuleDeleted: (ruleId: string) => void;
 };
 
 export type BackgroundResult = { id: string; title: string; url: string; thumbnail: string; creator: string; license: string };
@@ -508,9 +512,9 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, projectId, templates, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted }: PanelProps) {
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [section, setSection] = useState<"general" | "appearance" | "stickers" | "templates">(canManage ? "stickers" : "appearance");
+  const [section, setSection] = useState<"general" | "appearance" | "stickers" | "templates" | "transfer">(canManage ? "stickers" : "appearance");
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
@@ -582,10 +586,10 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
               ["appearance", "Внешний вид", true],
               ["stickers", "Стикеры", canManage],
               ["link", "Доступ по ссылке", false],
-              ["transfer", "Передача задач", false],
+              ["transfer", "Передача задач", canManage],
               ["templates", "Шаблоны задач", canManage],
             ].map(([id, label, enabled]) => (
-              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "appearance" || id === "stickers" || id === "templates") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
+              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "appearance" || id === "stickers" || id === "templates" || id === "transfer") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
                 <Tag className="size-4 text-slate-500" /> <span className="flex-1">{label as string}</span>{!enabled && <span className="text-[10px] text-slate-400">скоро</span>}
               </button>
             ))}
@@ -596,6 +600,8 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
               <GeneralBoardSettings columns={columns} settings={generalSettings} onSave={onGeneralSettings} />
             ) : section === "appearance" ? (
               <AppearanceBoardSettings backgroundUrl={backgroundUrl} canShare={canManage} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
+            ) : section === "transfer" ? (
+              <TransferRuleSettings projectId={projectId} rules={transferRules} columns={columns} onSaved={onTransferRuleSaved} onDeleted={onTransferRuleDeleted} />
             ) : section === "templates" ? (
               <TaskTemplateSettings projectId={projectId} templates={templates} tasks={tasks} members={members} profiles={profiles} stickers={stickers} onSaved={onTemplateSaved} onDeleted={onTemplateDeleted} />
             ) : currentFilter ? (

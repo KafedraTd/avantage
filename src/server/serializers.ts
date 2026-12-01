@@ -1,4 +1,4 @@
-import type { BoardColumn, Comment, Project, ProjectMember, Task, TaskTemplate, User } from "@prisma/client";
+import type { BoardColumn, Comment, Project, ProjectMember, Task, TaskTemplate, TaskTransferRule, User } from "@prisma/client";
 
 export function serializeUser(user: User) {
   return {
@@ -11,6 +11,27 @@ export function serializeUser(user: User) {
 }
 
 
+
+export function serializeTransferRule(rule: TaskTransferRule) {
+  return {
+    id: rule.id,
+    project_id: rule.projectId,
+    name: rule.name,
+    target_project_id: rule.targetProjectId,
+    target_column_id: rule.targetColumnId,
+    source_column_ids: Array.isArray(rule.sourceColumnIds) ? rule.sourceColumnIds : [],
+    remove_assignees: rule.removeAssignees,
+    remove_assignees_mode: rule.removeAssigneesMode,
+    remove_assignee_ids: Array.isArray(rule.removeAssigneeIds) ? rule.removeAssigneeIds : [],
+    add_assignee_ids: Array.isArray(rule.addAssigneeIds) ? rule.addAssigneeIds : [],
+    remove_stickers: rule.removeStickers,
+    remove_stickers_mode: rule.removeStickersMode,
+    remove_sticker_ids: Array.isArray(rule.removeStickerIds) ? rule.removeStickerIds : [],
+    add_sticker_ids: Array.isArray(rule.addStickerIds) ? rule.addStickerIds : [],
+    created_at: rule.createdAt.toISOString(),
+    updated_at: rule.updatedAt.toISOString(),
+  };
+}
 
 export function serializeTaskTemplate(template: TaskTemplate) {
   return {

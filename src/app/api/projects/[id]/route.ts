@@ -4,7 +4,7 @@ import { badRequest, canManageProject, errorResponse, isResponse, requireMembers
 import { prisma } from "@/server/prisma";
 import { canUseProjectFolder } from "@/server/project-folders";
 import { publishProjectEvent } from "@/server/events";
-import { serializeColumn, serializeMember, serializeProject, serializeSticker, serializeTask, serializeTaskTemplate, serializeUser } from "@/server/serializers";
+import { serializeColumn, serializeMember, serializeProject, serializeSticker, serializeTask, serializeTaskTemplate, serializeTransferRule, serializeUser } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +29,7 @@ export async function GET(_request: Request, { params }: Context) {
         stickerAutomations: { select: { groupName: true, requireOnCreate: true, defaultStickerId: true } },
         systemStickerAutomations: { select: { group: true, requireOnCreate: true, defaultValue: true, timeZone: true } },
         taskTemplates: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+        transferRules: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
         members: { include: { user: true }, orderBy: { createdAt: "asc" } },
       },
     });
@@ -44,6 +45,7 @@ export async function GET(_request: Request, { params }: Context) {
       stickerAutomations: project.stickerAutomations,
       systemStickerAutomations: project.systemStickerAutomations,
       templates: project.taskTemplates.map(serializeTaskTemplate),
+      transferRules: project.transferRules.map(serializeTransferRule),
       members: project.members.map(serializeMember),
       profiles: project.members.map((member) => serializeUser(member.user)),
     });

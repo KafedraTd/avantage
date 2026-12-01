@@ -20,6 +20,25 @@ export type BoardGeneralSettings = {
   show_task_id: boolean;
 };
 
+export type TaskTransferRule = {
+  id: string;
+  project_id: string;
+  name: string;
+  target_project_id: string;
+  target_column_id: string;
+  source_column_ids: string[];
+  remove_assignees: boolean;
+  remove_assignees_mode: "all" | "all_except_actor" | "specific";
+  remove_assignee_ids: string[];
+  add_assignee_ids: string[];
+  remove_stickers: boolean;
+  remove_stickers_mode: "all" | "specific";
+  remove_sticker_ids: string[];
+  add_sticker_ids: string[];
+  created_at: string;
+  updated_at: string;
+};
+
 export type TaskTemplate = {
   id: string;
   project_id: string;
