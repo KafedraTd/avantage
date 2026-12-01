@@ -802,11 +802,11 @@ export default function ProjectBoardPage() {
                       <DropdownMenuContent align="end" className="w-52">
                         <DropdownMenuItem onSelect={() => setRenamingColumnId(column.id)}><Pencil className="mr-2 h-4 w-4" /> Переименовать</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, false)}><Archive className="mr-2 h-4 w-4" /> Архивировать все задачи</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, true)}>Архивировать выполненные</DropdownMenuItem>
-                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === 0} onSelect={() => void moveColumn(column, -1)}>Переместить влево</DropdownMenuItem>
-                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === columns.length - 1} onSelect={() => void moveColumn(column, 1)}>Переместить вправо</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => void archiveColumnTasks(column, true)}><Check className="mr-2 h-4 w-4" /> Архивировать выполненные</DropdownMenuItem>
+                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === 0} onSelect={() => void moveColumn(column, -1)}><ArrowLeft className="mr-2 h-4 w-4" /> Переместить влево</DropdownMenuItem>
+                        <DropdownMenuItem disabled={columns.findIndex((item) => item.id === column.id) === columns.length - 1} onSelect={() => void moveColumn(column, 1)}><ArrowRight className="mr-2 h-4 w-4" /> Переместить вправо</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => void duplicateColumn(column)}><Copy className="mr-2 h-4 w-4" /> Дублировать</DropdownMenuItem>
-                        <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteColumn(column.id)}>Удалить</DropdownMenuItem>
+                        <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => void deleteColumn(column.id)}><Trash2 className="mr-2 h-4 w-4" /> Удалить</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>

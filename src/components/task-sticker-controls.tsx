@@ -174,13 +174,14 @@ function AssigneeActions({ group, options, current, assignedIds, onChange, onClo
   );
 }
 
-function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, members, profilesById, onManageMembers, ...actions }: StickerActions & MemberDirectory & {
+function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, members, profilesById, onManageMembers, celebrating, ...actions }: StickerActions & MemberDirectory & {
   group: CardStickerGroup;
   sticker: Sticker;
   options: Sticker[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restoreFocus: () => void;
+  celebrating?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const openingSettings = useRef(false);
@@ -199,7 +200,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger ref={trigger} type="button" title={`${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={assignee ? `relative inline-flex rounded-full hover:ring-2 hover:ring-blue-400 ${cardButtonFocus}` : `inline-flex max-w-full rounded-lg ${cardButtonFocus}`}>
-        {assignee ? <AssigneeAvatar userId={userId} profile={profilesById.get(userId)} /> : <StickerChip sticker={sticker} />}
+        {assignee ? <AssigneeAvatar userId={userId} profile={profilesById.get(userId)} /> : <span className={celebrating ? "sticker-celebrate" : "inline-flex max-w-full"}><StickerChip sticker={sticker} /></span>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -231,6 +232,7 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [celebratingId, setCelebratingId] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const deadlineTrigger = useRef<HTMLButtonElement>(null);
   const skipAddFocus = useRef(false);
@@ -243,12 +245,19 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
   const attachedGroups = groups.filter((group) => group.id !== "assignee");
   const directory = { members, profilesById, onManageMembers };
 
+  async function changeSticker(group: CardStickerGroup, sticker: Sticker, assigned: boolean) {
+    await onChange(group, sticker, assigned);
+    if (!assigned) return;
+    setCelebratingId(sticker.id);
+    window.setTimeout(() => setCelebratingId((current) => current === sticker.id ? null : current), 1400);
+  }
+
   function groupActions(group: CardStickerGroup) {
     if (group.id === "assignee") {
       return <AssigneeActions
         key={group.id}
         assignedIds={assignedIds}
-        onChange={(sticker, assigned) => onChange(group, sticker, assigned)}
+        onChange={(sticker, assigned) => changeSticker(group, sticker, assigned)}
         group={group.name}
         options={group.options}
         focusFirst
@@ -259,7 +268,7 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
     return <GroupActions
       key={group.id}
       assignedIds={assignedIds}
-      onChange={(sticker, assigned) => onChange(group, sticker, assigned)}
+      onChange={(sticker, assigned) => changeSticker(group, sticker, assigned)}
       group={group.name}
       options={group.options}
       focusFirst
@@ -273,14 +282,22 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
     />;
   }
 
+  const now = new Date();
+  const startAt = deadline.start ? new Date(`${deadline.start}T${deadline.startTime || "00:00"}:00`) : null;
+  const endAt = deadline.end ? new Date(`${deadline.end}T${deadline.endTime || "23:59"}:59`) : null;
+  const progress = startAt && endAt && endAt > startAt ? Math.max(0, Math.min(100, ((now.getTime() - startAt.getTime()) / (endAt.getTime() - startAt.getTime())) * 100)) : 0;
+  const reminderStarted = Boolean(endAt && deadline.reminderMinutes != null && now.getTime() >= endAt.getTime() - deadline.reminderMinutes * 60_000);
+  const reminderUrgency = endAt && deadline.reminderMinutes != null ? Math.max(0, Math.min(1, (endAt.getTime() - now.getTime()) / (deadline.reminderMinutes * 60_000))) : 1;
+
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
-          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} className={`inline-flex h-6 max-w-full items-center gap-1 rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 hover:bg-blue-100 ${cardButtonFocus}`}>
-            <CalendarDays aria-hidden className="size-4 shrink-0" />
-            <span className="truncate">{formatDeadline(deadline, true)}</span>
-            {deadline.reminderMinutes != null && <Bell aria-hidden className="size-3 shrink-0" />}
+          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${cardButtonFocus}`}>
+            {progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-blue-800/15" style={{ width: `${progress}%` }} />}
+            <CalendarDays aria-hidden className="relative z-10 size-4 shrink-0" />
+            <span className="relative z-10 truncate">{formatDeadline(deadline, true)}</span>
+            {deadline.reminderMinutes != null && <Bell aria-hidden className="relative z-10 size-3 shrink-0" />}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Дедлайн»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}
@@ -291,10 +308,11 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
         </Popover.Root>
       )}
       {attachedGroups.flatMap((group) => group.options.filter((sticker) => assignedIds.includes(sticker.id)).map((sticker) => (
-        <AttachedSticker key={sticker.id} group={group} sticker={sticker} options={group.options} assignedIds={assignedIds} onChange={(next, assigned) => onChange(group, next, assigned)} onSettings={onSettings} {...directory}
+        <AttachedSticker key={sticker.id} group={group} sticker={sticker} options={group.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(group, next, assigned)} onSettings={onSettings} {...directory}
           open={menu?.kind === "attached" && menu.stickerId === sticker.id}
           onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
           restoreFocus={() => trigger.current?.focus()}
+          celebrating={celebratingId === sticker.id}
         />
       )))}
       {(canAddDeadline || visibleGroups.length > 0) && <Popover.Root open={menu?.kind === "add"} onOpenChange={(open) => setMenu((current) => open ? { kind: "add" } : current?.kind === "add" ? null : current)}>
@@ -359,10 +377,11 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
         <div className="isolate ml-auto flex flex-row-reverse items-center self-end pl-2 -space-x-1.5">
           {assignedAssignees.map((sticker, index) => (
             <span key={sticker.id} className="relative inline-flex" style={{ zIndex: assignedAssignees.length - index }}>
-              <AttachedSticker group={assigneeGroup} sticker={sticker} options={assigneeGroup.options} assignedIds={assignedIds} onChange={(next, assigned) => onChange(assigneeGroup, next, assigned)} onSettings={onSettings} {...directory}
+              <AttachedSticker group={assigneeGroup} sticker={sticker} options={assigneeGroup.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(assigneeGroup, next, assigned)} onSettings={onSettings} {...directory}
                 open={menu?.kind === "attached" && menu.stickerId === sticker.id}
                 onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
                 restoreFocus={() => trigger.current?.focus()}
+                celebrating={celebratingId === sticker.id}
               />
             </span>
           ))}

@@ -37,3 +37,51 @@ body {
 .sticker-chip:hover {
   border-color: var(--sticker-outline);
 }
+
+.sticker-chip {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.14), 0 1px 1px rgb(15 23 42 / 0.06);
+}
+
+.sticker-celebrate {
+  display: inline-flex;
+  max-width: 100%;
+  animation: sticker-jelly 560ms cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.sticker-celebrate .sticker-chip::after,
+.deadline-shine::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% -45%;
+  width: 32%;
+  transform: skewX(-22deg) translateX(-140%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.82), transparent);
+  pointer-events: none;
+}
+
+.sticker-celebrate .sticker-chip::after {
+  animation: sticker-shine-once 720ms ease-out 360ms forwards;
+}
+
+.deadline-shine::after {
+  animation: sticker-shine-repeat var(--shine-interval, 3s) ease-in-out infinite;
+}
+
+@keyframes sticker-jelly {
+  0% { transform: scale(.82, .88); }
+  35% { transform: scale(1.12, .92); }
+  58% { transform: scale(.94, 1.06); }
+  78% { transform: scale(1.04, .98); }
+  100% { transform: scale(1); }
+}
+
+@keyframes sticker-shine-once {
+  to { transform: skewX(-22deg) translateX(560%); }
+}
+
+@keyframes sticker-shine-repeat {
+  0%, 58% { transform: skewX(-22deg) translateX(-140%); }
+  88%, 100% { transform: skewX(-22deg) translateX(560%); }
+}
