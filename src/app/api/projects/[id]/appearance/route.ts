@@ -64,8 +64,6 @@ export async function PATCH(request: Request, { params }: Context) {
         prisma.project.update({ where: { id }, data: { backgroundUrl: url } }),
         prisma.projectBackground.deleteMany({ where: { projectId: id } }),
       ]);
-    } else if (url == null) {
-      await prisma.projectBackground.deleteMany({ where: { projectId: id, userId: user.id } });
     } else {
       await prisma.projectBackground.upsert({
         where: { projectId_userId: { projectId: id, userId: user.id } },
