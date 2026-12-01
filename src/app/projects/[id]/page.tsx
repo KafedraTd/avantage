@@ -815,7 +815,7 @@ export default function ProjectBoardPage() {
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
-                      const availableTransferRules = transferRules.filter((rule) => rule.source_column_ids.length === 0 || rule.source_column_ids.includes(task.column_id));
+                      const availableTransferRules = transferRules.filter((rule) => rule.can_execute !== false && (rule.source_column_ids.length === 0 || rule.source_column_ids.includes(task.column_id)));
                       const assignedStickerIds = [
                         ...(task.sticker_ids ?? []),
                         ...taskAssigneeIds(task).map((userId) => `assignee:${userId}`),

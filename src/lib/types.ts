@@ -35,6 +35,7 @@ export type TaskTransferRule = {
   remove_stickers_mode: "all" | "specific";
   remove_sticker_ids: string[];
   add_sticker_ids: string[];
+  can_execute?: boolean;
   created_at: string;
   updated_at: string;
 };

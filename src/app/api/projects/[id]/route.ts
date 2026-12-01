@@ -35,6 +35,8 @@ export async function GET(_request: Request, { params }: Context) {
     });
     if (!project) return badRequest("Проект не найден", 404);
     const personalBackground = await prisma.projectBackground.findUnique({ where: { projectId_userId: { projectId: id, userId: user.id } }, select: { url: true } });
+    const targetProjectIds = [...new Set(project.transferRules.map((rule) => rule.targetProjectId))];
+    const targetMemberships = new Set((await prisma.projectMember.findMany({ where: { userId: user.id, projectId: { in: targetProjectIds } }, select: { projectId: true } })).map((member) => member.projectId));
 
     return NextResponse.json({
       project: { ...serializeProject(project), background_url: personalBackground ? personalBackground.url : project.backgroundUrl },
@@ -45,7 +47,7 @@ export async function GET(_request: Request, { params }: Context) {
       stickerAutomations: project.stickerAutomations,
       systemStickerAutomations: project.systemStickerAutomations,
       templates: project.taskTemplates.map(serializeTaskTemplate),
-      transferRules: project.transferRules.map(serializeTransferRule),
+      transferRules: project.transferRules.map((rule) => ({ ...serializeTransferRule(rule), can_execute: rule.targetProjectId === rule.projectId || targetMemberships.has(rule.targetProjectId) })),
       members: project.members.map(serializeMember),
       profiles: project.members.map((member) => serializeUser(member.user)),
     });
