@@ -14,11 +14,14 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 const schema = z.object({
   title: z.string().trim().min(1).max(300),
+  description: z.string().trim().max(10000).optional(),
   columnId: z.string().uuid(),
   stickerIds: z.array(z.uuid()).max(200).default([]),
   assigneeId: z.uuid().optional(),
   assigneeIds: z.array(z.uuid()).max(50).optional(),
   priority: prioritySchema.optional(),
+  responsibleId: z.uuid().nullable().optional(),
+  templateId: z.uuid().optional(),
   deadline: deadlineSchema.optional(),
 });
 
@@ -32,25 +35,39 @@ export async function POST(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest(parsed.error.issues.some((issue) => issue.path[0] === "deadline") ? "Проверьте даты, время и интервал напоминания" : "Некорректные данные новой задачи");
 
-    const { title, columnId, stickerIds } = parsed.data;
+    const { title, columnId, stickerIds: explicitStickerIds } = parsed.data;
     const task = await prisma.$transaction(async (tx) => {
       await lockProjectStickers(tx, projectId);
       const column = await tx.boardColumn.findFirst({ where: { id: columnId, projectId }, select: { id: true } });
       if (!column) return badRequest("Колонка не найдена", 404);
-      const chosen = await tx.sticker.findMany({
-        where: { id: { in: stickerIds }, projectId },
+      const template = parsed.data.templateId ? await tx.taskTemplate.findFirst({ where: { id: parsed.data.templateId, projectId } }) : null;
+      if (parsed.data.templateId && !template) return badRequest("Шаблон задачи не найден", 404);
+      const explicitChosen = await tx.sticker.findMany({
+        where: { id: { in: explicitStickerIds }, projectId },
         select: { id: true, groupName: true },
       });
-      if (chosen.length !== stickerIds.length) return badRequest("Состояния не найдены на этой доске или указаны повторно");
-      if (new Set(chosen.map((sticker) => sticker.groupName)).size !== chosen.length) return badRequest("Можно указать только одно состояние каждой группы");
+      if (explicitChosen.length !== explicitStickerIds.length) return badRequest("Состояния не найдены на этой доске или указаны повторно");
+      if (new Set(explicitChosen.map((sticker) => sticker.groupName)).size !== explicitChosen.length) return badRequest("Можно указать только одно состояние каждой группы");
+      const templateStickerIds = template && Array.isArray(template.stickerIds) ? template.stickerIds.filter((id): id is string => typeof id === "string") : [];
+      const templateChosen = templateStickerIds.length ? await tx.sticker.findMany({
+        where: { id: { in: templateStickerIds }, projectId },
+        select: { id: true, groupName: true },
+      }) : [];
+      const chosenByGroup = new Map(templateChosen.map((sticker) => [sticker.groupName, sticker]));
+      for (const sticker of explicitChosen) chosenByGroup.set(sticker.groupName, sticker);
+      const chosen = [...chosenByGroup.values()];
       const rules = await tx.boardStickerAutomation.findMany({ where: { projectId } });
       const { missing, links } = applyStickerAutomation(chosen, rules);
-      const { assigneeId, assigneeIds, priority, deadline } = parsed.data;
-      const requestedAssignees = [...new Set(assigneeIds ?? (assigneeId ? [assigneeId] : []))];
+      const { assigneeId, assigneeIds, priority, deadline, description, responsibleId } = parsed.data;
+      const templateAssigneeIds = template && Array.isArray(template.assigneeIds) ? template.assigneeIds.filter((id): id is string => typeof id === "string") : [];
+      const requestedAssignees = [...new Set(assigneeIds ?? (assigneeId ? [assigneeId] : templateAssigneeIds))];
       const context = await loadSystemAutomation(tx, projectId, user.id, requestedAssignees);
       if (requestedAssignees.some((assignee) => !context.memberIds.has(assignee))) return badRequest("Исполнитель должен быть участником проекта");
+      const effectiveResponsibleId = responsibleId !== undefined ? responsibleId : template?.responsibleId ?? null;
+      if (effectiveResponsibleId && !context.memberIds.has(effectiveResponsibleId)) return badRequest("Ответственный должен быть участником проекта");
+      const effectivePriority = priority ?? template?.priority ?? null;
       const deadlineData = deadline ? deadlineWriteData(deadline) : undefined;
-      const system = applySystemAutomation({ assigneeIds: requestedAssignees, priority: priority ?? null, dueDate: deadlineData?.dueDate ?? null }, context);
+      const system = applySystemAutomation({ assigneeIds: requestedAssignees, priority: effectivePriority, dueDate: deadlineData?.dueDate ?? null }, context);
       const missingGroups = [...missing, ...system.missing];
       if (missingGroups.length) return badRequest(`Выберите состояние: ${missingGroups.join(", ")}`);
       const position = await tx.task.count({ where: { columnId } });
@@ -60,6 +77,8 @@ export async function POST(request: Request, { params }: Context) {
           projectId,
           columnId,
           title,
+          description: description ?? template?.description ?? null,
+          responsibleId: effectiveResponsibleId,
           position,
           createdById: user.id,
           ...deadlineData,

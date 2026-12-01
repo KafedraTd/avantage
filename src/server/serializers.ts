@@ -1,4 +1,4 @@
-import type { BoardColumn, Comment, Project, ProjectMember, Task, User } from "@prisma/client";
+import type { BoardColumn, Comment, Project, ProjectMember, Task, TaskTemplate, User } from "@prisma/client";
 
 export function serializeUser(user: User) {
   return {
@@ -10,6 +10,22 @@ export function serializeUser(user: User) {
   };
 }
 
+
+
+export function serializeTaskTemplate(template: TaskTemplate) {
+  return {
+    id: template.id,
+    project_id: template.projectId,
+    name: template.name,
+    description: template.description,
+    priority: template.priority,
+    responsible_id: template.responsibleId,
+    assignee_ids: Array.isArray(template.assigneeIds) ? template.assigneeIds : [],
+    sticker_ids: Array.isArray(template.stickerIds) ? template.stickerIds : [],
+    created_at: template.createdAt.toISOString(),
+    updated_at: template.updatedAt.toISOString(),
+  };
+}
 
 export function serializeGeneralSettings(project: Project) {
   return {

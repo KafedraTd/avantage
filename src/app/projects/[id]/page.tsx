@@ -25,11 +25,11 @@ import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type De
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
-type TaskCreationValues = { stickerIds: string[]; assigneeId?: string; priority?: Priority; deadline?: DeadlineValue };
+type TaskCreationValues = { stickerIds: string[]; assigneeId?: string; priority?: Priority; deadline?: DeadlineValue; templateId?: string };
 
 function taskAssigneeIds(task: Task) {
   return task.assignee_ids ?? (task.assignee_id ? [task.assignee_id] : []);
@@ -124,6 +124,7 @@ export default function ProjectBoardPage() {
   const [stickerAutomations, setStickerAutomations] = useState<StickerAutomation[]>([]);
   const [systemStickerAutomations, setSystemStickerAutomations] = useState<SystemStickerAutomation[]>([]);
   const [hiddenStickerFilters, setHiddenStickerFilters] = useState<string[]>([]);
+  const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
@@ -180,6 +181,7 @@ export default function ProjectBoardPage() {
         hiddenStickerFilters: string[];
         stickerAutomations: StickerAutomation[];
         systemStickerAutomations: SystemStickerAutomation[];
+        templates: TaskTemplate[];
       }>(response, "Не удалось загрузить проект");
       setProject(data.project);
       setColumns(data.columns ?? []);
@@ -209,6 +211,7 @@ export default function ProjectBoardPage() {
       setHiddenStickerFilters(data.hiddenStickerFilters ?? []);
       setStickerAutomations(data.stickerAutomations ?? []);
       setSystemStickerAutomations(data.systemStickerAutomations ?? []);
+      setTemplates(data.templates ?? []);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проект");
@@ -704,12 +707,20 @@ export default function ProjectBoardPage() {
           onVisibility={setStickerFilterVisibility}
           onDeadlineRange={setDeadlineRange}
           onAutomation={saveStickerAutomation}
+          projectId={projectId}
           columns={columns}
+          templates={templates}
+          tasks={tasks}
+          members={members}
+          profiles={profiles}
+          stickers={stickers}
           backgroundUrl={project.background_url ?? null}
           generalSettings={generalSettings}
           onGeneralSettings={saveGeneralSettings}
           onBackgroundSave={saveBoardBackground}
           onBackgroundSearch={searchBoardBackgrounds}
+          onTemplateSaved={(template) => setTemplates((current) => [...current.filter((item) => item.id !== template.id), template].sort((a, b) => a.created_at.localeCompare(b.created_at)))}
+          onTemplateDeleted={(templateId) => setTemplates((current) => current.filter((item) => item.id !== templateId))}
         />}
 
         {dataLoading ? (
@@ -779,7 +790,7 @@ export default function ProjectBoardPage() {
                     </DropdownMenu>
                   </div>
 
-                  <ColumnTaskForm requiredGroups={requiredStickerGroups} requiredSystems={requiredSystemGroups} stickerGroups={cardStickerGroups} onCreate={(title, values) => createTask(column.id, title, values)} />
+                  <ColumnTaskForm requiredGroups={requiredStickerGroups} requiredSystems={requiredSystemGroups} stickerGroups={cardStickerGroups} templates={templates} onCreate={(title, values) => createTask(column.id, title, values)} />
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task) => {
@@ -1118,14 +1129,16 @@ function ProjectMemberRow({ member, profile, canManage, onSave }: {
   );
 }
 
-function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, onCreate }: {
+function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, templates, onCreate }: {
   requiredGroups: [string, Sticker[]][];
   requiredSystems: SystemStickerGroup[];
   stickerGroups: CardStickerGroup[];
+  templates: TaskTemplate[];
   onCreate: (title: string, values: TaskCreationValues) => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
   const [selection, setSelection] = useState(() => new Map<string, string>());
+  const [templateId, setTemplateId] = useState("");
   const [systemSelection, setSystemSelection] = useState<Partial<Record<SystemStickerGroup, string>>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -1140,12 +1153,13 @@ function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, onCrea
     setPending(true);
     setError("");
     try {
-      const values: TaskCreationValues = { stickerIds: pickedIds };
+      const values: TaskCreationValues = { stickerIds: pickedIds, ...(templateId ? { templateId } : {}) };
       if (requiredSystems.includes("assignee")) values.assigneeId = systemSelection.assignee?.slice("assignee:".length);
       if (requiredSystems.includes("priority")) values.priority = systemSelection.priority?.slice("priority:".length) as Priority;
       if (requiredSystems.includes("deadline")) values.deadline = { start: null, end: systemSelection.deadline ?? null };
       await onCreate(title.trim(), values);
       setTitle("");
+      setTemplateId("");
       setSelection(new Map());
       setSystemSelection({});
     } catch (problem) {
@@ -1161,6 +1175,33 @@ function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, onCrea
         <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="+ Добавить задачу" maxLength={300} disabled={pending} className="h-9 border-0 bg-white/85 shadow-sm" />
         <Button size="icon" aria-label="Добавить задачу" className="h-9 w-9 shrink-0" variant="secondary" disabled={pending || !title.trim() || !hasAllChoices}><Plus aria-hidden className="h-4 w-4" /></Button>
       </div>
+      {title.trim() && templates.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-slate-700">Шаблон задачи</p>
+          <Select value={templateId || "none"} disabled={pending} onValueChange={(value) => {
+            const id = value === "none" ? "" : value;
+            setTemplateId(id);
+            const template = templates.find((item) => item.id === id);
+            if (!template) return;
+            setSelection((current) => {
+              const next = new Map(current);
+              for (const [group, options] of requiredGroups) {
+                const option = options.find((item) => template.sticker_ids.includes(item.id));
+                if (option) next.set(group, option.id);
+              }
+              return next;
+            });
+            setSystemSelection((current) => ({
+              ...current,
+              ...(requiredSystems.includes("assignee") && template.assignee_ids[0] ? { assignee: `assignee:${template.assignee_ids[0]}` } : {}),
+              ...(requiredSystems.includes("priority") && template.priority ? { priority: `priority:${template.priority}` } : {}),
+            }));
+          }}>
+            <SelectTrigger aria-label="Шаблон задачи" className="h-8"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="none">Без шаблона</SelectItem>{templates.map((template) => <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
       {title.trim() && requiredGroups.map(([group, options]) => (
         <div key={group} className="space-y-1">
           <p className="text-xs font-medium text-slate-700">{group} <span className="text-red-700">*</span></p>

@@ -86,6 +86,7 @@ model Project {
   members     ProjectMember[]
   columns     BoardColumn[]
   backgrounds ProjectBackground[]
+  taskTemplates TaskTemplate[]
   tasks       Task[]
   invitations ProjectInvitation[]
   stickers    Sticker[]
@@ -194,6 +195,26 @@ model ProjectBackground {
 
   @@id([projectId, userId])
   @@map("project_backgrounds")
+}
+
+
+model TaskTemplate {
+  id            String    @id @default(uuid()) @db.Uuid
+  projectId     String    @map("project_id") @db.Uuid
+  name          String
+  description   String?
+  priority      Priority?
+  responsibleId String?   @map("responsible_id") @db.Uuid
+  assigneeIds   Json      @default("[]") @map("assignee_ids")
+  stickerIds    Json      @default("[]") @map("sticker_ids")
+  position      Int       @default(0)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, position])
+  @@map("task_templates")
 }
 
 model BoardColumn {

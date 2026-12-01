@@ -20,6 +20,19 @@ export type BoardGeneralSettings = {
   show_task_id: boolean;
 };
 
+export type TaskTemplate = {
+  id: string;
+  project_id: string;
+  name: string;
+  description: string | null;
+  priority: Priority | null;
+  responsible_id: string | null;
+  assignee_ids: string[];
+  sticker_ids: string[];
+  created_at: string;
+  updated_at: string;
+};
+
 export type Project = {
   id: string;
   name: string;
