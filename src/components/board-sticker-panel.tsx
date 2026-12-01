@@ -298,8 +298,8 @@ function SettingCheckbox({ title, description, checked, disabled = false, soon =
 }
 
 
-function AppearanceBoardSettings({ backgroundUrl, onSave, onSearch }: { backgroundUrl: string | null; onSave: PanelProps["onBackgroundSave"]; onSearch: PanelProps["onBackgroundSearch"] }) {
-  const [forAll, setForAll] = useState(true);
+function AppearanceBoardSettings({ backgroundUrl, canShare, onSave, onSearch }: { backgroundUrl: string | null; canShare: boolean; onSave: PanelProps["onBackgroundSave"]; onSearch: PanelProps["onBackgroundSearch"] }) {
+  const [forAll, setForAll] = useState(canShare);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<BackgroundResult[]>([]);
   const [pending, setPending] = useState(false);
@@ -361,7 +361,7 @@ function AppearanceBoardSettings({ backgroundUrl, onSave, onSearch }: { backgrou
       <div>
         <h3 className="text-sm font-semibold">Фон доски</h3>
         <label className="mt-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-blue-600" checked={forAll} onChange={(event) => setForAll(event.target.checked)} />
+          <input type="checkbox" className="size-4 accent-blue-600" checked={forAll} disabled={!canShare} onChange={(event) => setForAll(event.target.checked)} />
           <span>Выбрать фон этой доски для всех пользователей</span>
         </label>
       </div>
@@ -501,7 +501,7 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
 
 export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [section, setSection] = useState<"general" | "appearance" | "stickers">("stickers");
+  const [section, setSection] = useState<"general" | "appearance" | "stickers">(canManage ? "stickers" : "appearance");
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
@@ -549,7 +549,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
     <Dialog open={settingsOpen} onOpenChange={(open) => { setSettingsOpen(open); if (open) { setDetails(null); setSettingsError(""); } }}>
       <div className="mb-2 flex flex-wrap items-start gap-2" aria-label="Фильтры доски">
         <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100/95 p-1 shadow-sm">
-          {canManage && <DialogTrigger asChild><button type="button" aria-label="Настройки доски" title="Настройки доски" className="grid size-6 place-items-center rounded-md text-slate-600 hover:bg-white"><Settings className="size-4" /></button></DialogTrigger>}
+          <DialogTrigger asChild><button type="button" aria-label="Настройки доски" title="Настройки доски" className="grid size-6 place-items-center rounded-md text-slate-600 hover:bg-white"><Settings className="size-4" /></button></DialogTrigger>
           {shown.slice(0, expanded ? undefined : 4).map((filter) => filter.id === "deadline" ? (
             <DeadlineFilter key={filter.id} value={deadlineRange} onChange={onDeadlineRange} />
           ) : (
@@ -561,7 +561,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
         {hasSelection && <button type="button" className="flex h-8 items-center gap-1 rounded-lg bg-white/95 px-2 text-xs text-slate-700 hover:text-blue-700" onClick={onClear}><X className="size-3.5" /> Сбросить фильтры</button>}
       </div>
 
-      {canManage && <DialogContent className="flex h-[min(42rem,90dvh)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex h-[min(42rem,90dvh)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 border-b border-slate-200 px-6 py-5 pr-12">
           <DialogTitle className="wrap-break-word leading-tight">Настройки доски «{boardName}»</DialogTitle>
           <DialogDescription className="sr-only">Настройте фильтры, состояния стикеров и автоматизацию этой доски.</DialogDescription>
@@ -569,9 +569,9 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <aside className="shrink-0 border-b border-slate-200 p-3 sm:w-48 sm:border-r sm:border-b-0">
             {[
-              ["general", "Основные", true],
+              ["general", "Основные", canManage],
               ["appearance", "Внешний вид", true],
-              ["stickers", "Стикеры", true],
+              ["stickers", "Стикеры", canManage],
               ["link", "Доступ по ссылке", false],
               ["transfer", "Передача задач", false],
               ["templates", "Шаблоны задач", false],
@@ -586,7 +586,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
             {section === "general" ? (
               <GeneralBoardSettings columns={columns} settings={generalSettings} onSave={onGeneralSettings} />
             ) : section === "appearance" ? (
-              <AppearanceBoardSettings backgroundUrl={backgroundUrl} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
+              <AppearanceBoardSettings backgroundUrl={backgroundUrl} canShare={canManage} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
             ) : currentFilter ? (
               <div className="space-y-4">
                 <button type="button" className="flex items-center gap-1 text-sm text-blue-600 hover:underline" onClick={() => setDetails(null)}><ArrowLeft className="size-4" /> Назад к списку стикеров доски</button>
@@ -648,7 +648,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
             )}
           </section>
         </div>
-      </DialogContent>}
+      </DialogContent>
     </Dialog>
   );
 }

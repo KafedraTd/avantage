@@ -35,7 +35,7 @@ async function downloadBackground(url: string) {
   const host = parsed.hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".local") || (isIP(host) && privateIp(host))) throw new Error("Недопустимый адрес изображения");
   if (!isIP(host)) {
-    const addresses = await lookup(host, { verbatim: true }).catch(() => []);
+    const addresses = await lookup(host, { all: true, verbatim: true }).catch(() => []);
     if (!addresses.length || addresses.some((item) => privateIp(item.address))) throw new Error("Недопустимый адрес изображения");
   }
   const response = await fetch(url, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10000) });
