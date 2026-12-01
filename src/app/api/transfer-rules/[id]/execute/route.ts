@@ -72,7 +72,7 @@ export async function POST(request: Request, { params }: Context) {
         select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true },
       });
       const validTargetColumns = new Set((await tx.boardColumn.findMany({ where: { projectId: rule.targetProjectId }, select: { id: true } })).map((column) => column.id));
-      const automated = targetProject ? completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { columnId: rule.targetColumnId }) : {};
+      const automated = targetProject ? completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { columnId: rule.targetColumnId !== task.columnId ? rule.targetColumnId : undefined }) : {};
       const finalColumnId = typeof automated.columnId === "string" ? automated.columnId : rule.targetColumnId;
       const position = await tx.task.count({ where: { columnId: finalColumnId } });
       await tx.taskAssignee.deleteMany({ where: { taskId: task.id } });
