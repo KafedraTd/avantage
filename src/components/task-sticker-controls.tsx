@@ -307,7 +307,8 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
           <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${cardButtonFocus}`}>
-            {progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-blue-800/15" style={{ width: `${progress}%` }} />}
+            {reminderStarted && <span aria-hidden className="absolute inset-0 bg-blue-800/10" />}
+            {progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-blue-800/25" style={{ width: `${progress}%` }} />}
             <CalendarDays aria-hidden className="relative z-10 size-4 shrink-0" />
             <span className="relative z-10 truncate">{formatDeadline(deadline, true)}</span>
             {deadline.reminderMinutes != null && <Bell aria-hidden className="relative z-10 size-3 shrink-0" />}
@@ -375,7 +376,7 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
                       setMenu(assigned && group.id !== "assignee" ? { kind: "attached", stickerId: assigned.id } : { kind: "add", group: group.id });
                     }}>
                       <span className="shrink-0 text-slate-500 group-hover/sticker-row:text-white">
-                        {GroupIcon === Tag && icon ? <StickerIcon name={icon} className="size-4" /> : <GroupIcon aria-hidden className="size-4" />}
+                        {GroupIcon === Tag && group.id !== "priority" && icon ? <StickerIcon name={icon} className="size-4" /> : <GroupIcon aria-hidden className="size-4" />}
                       </span>
                       <span className="max-w-40 truncate">{group.name}</span>
                     </button>
