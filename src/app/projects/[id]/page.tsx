@@ -1500,6 +1500,7 @@ function TaskDialog({
       });
       const data = await apiJson<{ task: Task }>(response, "Не удалось сохранить задачу");
       setDeadlineDraft(null);
+      setDraft(data.task);
       onSaved(data.task);
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось сохранить задачу");
