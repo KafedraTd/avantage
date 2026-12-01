@@ -72,7 +72,8 @@ export function PublicLinkSettings({ projectId, columns }: { projectId: string; 
 
   if (!settings) return <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" /> Загружаем настройки...</div>;
   const selectClass = "h-8 rounded-md border border-slate-200 bg-white px-2 text-sm";
-  const visible = new Set(settings.visible_column_ids);
+  const columnIds = new Set(columns.map((column) => column.id));
+  const visible = new Set(settings.visible_column_ids.filter((id) => columnIds.has(id)));
   const effectiveVisible = settings.show_all_columns ? new Set(columns.map((column) => column.id)) : visible;
 
   return <div className="max-w-2xl space-y-5">
