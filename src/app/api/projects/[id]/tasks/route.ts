@@ -61,7 +61,8 @@ export async function POST(request: Request, { params }: Context) {
       const { assigneeId, assigneeIds, priority, deadline, description, responsibleId } = parsed.data;
       const templateAssigneeIds = template && Array.isArray(template.assigneeIds) ? template.assigneeIds.filter((id): id is string => typeof id === "string") : [];
       const explicitAssigneeIds = assigneeIds ?? (assigneeId ? [assigneeId] : []);
-      const context = await loadSystemAutomation(tx, projectId, user.id, [...templateAssigneeIds, ...explicitAssigneeIds]);
+      const responsibleCandidates = [template?.responsibleId, responsibleId].filter((id): id is string => Boolean(id));
+      const context = await loadSystemAutomation(tx, projectId, user.id, [...templateAssigneeIds, ...explicitAssigneeIds, ...responsibleCandidates]);
       if (explicitAssigneeIds.some((assignee) => !context.memberIds.has(assignee))) return badRequest("Исполнитель должен быть участником проекта");
       const requestedAssignees = [...new Set([...templateAssigneeIds.filter((assignee) => context.memberIds.has(assignee)), ...explicitAssigneeIds])];
       const templateResponsibleId = template?.responsibleId && context.memberIds.has(template.responsibleId) ? template.responsibleId : null;
