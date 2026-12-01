@@ -42,7 +42,7 @@ import {
   WrenchIcon,
   BoltIcon,
 } from "@heroicons/react/24/solid";
-import { Bike, Car, MapPin, Plane, Ship, TrainFront, UserRound, Package } from "lucide-react";
+import { BarChart3, Bike, Car, MapPin, Plane, Ship, TrainFront, UserRound, Package } from "lucide-react";
 import { useState, type ComponentType, type SVGProps } from "react";
 import { alphaColor } from "@/lib/color";
 import { stickerIconNames, type StickerIconName } from "@/lib/sticker-icons";
@@ -99,6 +99,7 @@ const stickerIconOptions: Record<StickerIconName, [string, FilledIcon]> = {
   plane: ["Авиатранспорт", Plane],
   bike: ["Велотранспорт", Bike],
   package: ["Груз", Package],
+  chart: ["График", BarChart3],
 };
 
 export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: string | null; className?: string }) {

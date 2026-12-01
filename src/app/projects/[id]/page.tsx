@@ -152,7 +152,7 @@ export default function ProjectBoardPage() {
       project_id: projectId,
       name: option.label,
       color: option.color ?? "#e0f2fe",
-      icon: filter.id === "assignee" ? "users" : "flag",
+      icon: filter.id === "assignee" ? "users" : filter.id === "priority" ? "chart" : "flag",
       group_name: filter.name,
       position,
     }),
