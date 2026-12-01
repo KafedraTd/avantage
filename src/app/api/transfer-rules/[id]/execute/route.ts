@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, requireUser } from "@/server/api";
+import { completionAutomation } from "@/server/board-settings";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
@@ -23,7 +24,15 @@ export async function POST(request: Request, { params }: Context) {
       if (!rule) return badRequest("Правило передачи не найдено", 404);
       const membership = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId: rule.projectId, userId: user.id } } });
       if (!membership) return badRequest("Нет доступа к проекту", 403);
-      const task = await tx.task.findFirst({ where: { id: parsed.data.taskId, projectId: rule.projectId }, include: { assignees: true, stickers: true } });
+      if (rule.targetProjectId !== rule.projectId) {
+        const targetMembership = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId: rule.targetProjectId, userId: user.id } } });
+        if (!targetMembership) return badRequest("Нет доступа к проекту назначения", 403);
+      }
+      const [locked] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM tasks WHERE id = ${parsed.data.taskId}::uuid AND project_id = ${rule.projectId}::uuid FOR UPDATE
+      `;
+      if (!locked) return badRequest("Задача не найдена на исходной доске", 404);
+      const task = await tx.task.findUnique({ where: { id: locked.id }, include: { assignees: true, stickers: true } });
       if (!task) return badRequest("Задача не найдена на исходной доске", 404);
       const sourceColumns = jsonIds(rule.sourceColumnIds);
       if (sourceColumns.length && !sourceColumns.includes(task.columnId)) return badRequest("Из этой колонки передача по данному правилу недоступна");
@@ -45,6 +54,7 @@ export async function POST(request: Request, { params }: Context) {
       }
 
       const sameProject = rule.targetProjectId === rule.projectId;
+      const responsibleId = task.responsibleId && (sameProject || targetMembers.has(task.responsibleId)) ? task.responsibleId : null;
       const currentStickerIds = sameProject ? task.stickers.map((link) => link.stickerId) : [];
       let stickerIds = currentStickerIds;
       if (rule.removeStickers) {
@@ -57,15 +67,24 @@ export async function POST(request: Request, { params }: Context) {
       for (const sticker of additions) byGroup.set(sticker.groupName, sticker.id);
       stickerIds = [...byGroup.values()];
 
-      const position = await tx.task.count({ where: { columnId: rule.targetColumnId } });
+      const targetProject = await tx.project.findUnique({
+        where: { id: rule.targetProjectId },
+        select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true },
+      });
+      const validTargetColumns = new Set((await tx.boardColumn.findMany({ where: { projectId: rule.targetProjectId }, select: { id: true } })).map((column) => column.id));
+      const automated = targetProject ? completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { columnId: rule.targetColumnId }) : {};
+      const finalColumnId = typeof automated.columnId === "string" ? automated.columnId : rule.targetColumnId;
+      const position = await tx.task.count({ where: { columnId: finalColumnId } });
       await tx.taskAssignee.deleteMany({ where: { taskId: task.id } });
       await tx.taskSticker.deleteMany({ where: { taskId: task.id } });
       return tx.task.update({
         where: { id: task.id },
         data: {
           projectId: rule.targetProjectId,
-          columnId: rule.targetColumnId,
+          columnId: finalColumnId,
           position,
+          responsibleId,
+          ...automated,
           assigneeId: assigneeIds[0] ?? null,
           assignees: { createMany: { data: assigneeIds.map((userId) => ({ userId })) } },
           stickers: { createMany: { data: stickerIds.map((stickerId) => ({ stickerId })) } },
