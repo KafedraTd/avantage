@@ -1103,7 +1103,7 @@ function ProjectMembersDialog({ open, onOpenChange, members, profilesById, canMa
           <div className="grid grid-cols-[minmax(0,1fr)_130px_130px_130px_86px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 max-md:grid-cols-[minmax(0,1fr)_110px]">
             <span>Имя</span><span className="max-md:hidden">Отдел</span><span className="max-md:hidden">Должность</span><span className="max-md:hidden">Роль</span><span className="max-md:hidden" />
           </div>
-          {members.map((member) => <ProjectMemberRow key={`${member.user_id}:${member.role}:${member.department}`} member={member} profile={profilesById.get(member.user_id)} canManage={canManage} departmentOptions={departmentOptions} positionOptions={positionOptions} onSave={onSave} />)}
+          {members.map((member) => <ProjectMemberRow key={`${member.user_id}:${member.role}:${member.department}:${member.position}`} member={member} profile={profilesById.get(member.user_id)} canManage={canManage} departmentOptions={departmentOptions} positionOptions={positionOptions} onSave={onSave} />)}
         </div>
         {canManage && <div className="flex justify-end">
           <Button type="button" variant="outline" onClick={onInvite}><UserPlus className="h-4 w-4" /> Добавить сотрудников в проект</Button>
