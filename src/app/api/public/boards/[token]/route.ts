@@ -27,6 +27,10 @@ export async function GET(_request: Request, { params }: Context) {
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
     const backgroundUrl = project.publicBackgroundMode === "custom" ? project.publicBackgroundUrl : project.publicBackgroundMode === "project" ? project.backgroundUrl : null;
+    const usedStickerIds = new Set(tasks.flatMap((task) => task.stickers.map((item) => item.stickerId)));
+    const visibleStickers = project.stickers.filter((sticker) => usedStickerIds.has(sticker.id));
+    const assigneeIds = new Set(tasks.flatMap((task) => task.assignees.map((item) => item.userId)));
+    const visibleProfiles = project.members.filter((member) => assigneeIds.has(member.userId));
     return NextResponse.json({
       project: { id: project.id, name: project.name, color: project.color },
       settings: {
@@ -36,8 +40,8 @@ export async function GET(_request: Request, { params }: Context) {
       },
       columns: columns.map(serializeColumn),
       tasks: tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) })),
-      stickers: project.stickers.map(serializeSticker),
-      profiles: project.members.map((member) => ({ id: member.user.id, full_name: member.user.fullName, avatar_url: member.user.avatarUrl })),
+      stickers: visibleStickers.map(serializeSticker),
+      profiles: visibleProfiles.map((member) => ({ id: member.user.id, full_name: member.user.fullName, avatar_url: member.user.avatarUrl })),
     });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить открытую доску");
