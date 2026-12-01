@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: Context) {
         tx.project.findUnique({ where: { id }, select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true } }),
         tx.boardColumn.findMany({ where: { projectId: id }, select: { id: true } }),
       ]);
-      const automated = project ? completionAutomation(project, new Set(projectColumns.map((item) => item.id)), Boolean(task.completedAt), { columnId: column.id }) : {};
+      const automated = project ? completionAutomation(project, new Set(projectColumns.map((item) => item.id)), Boolean(task.completedAt), { columnId: task.columnId === column.id ? undefined : column.id }) : {};
       const effectiveColumnId = automated.columnId ?? column.id;
       const currentTargetTasks = await tx.task.findMany({
         where: { projectId: id, columnId: effectiveColumnId, id: { not: task.id } },

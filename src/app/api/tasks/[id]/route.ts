@@ -145,7 +145,7 @@ export async function PATCH(request: Request, { params }: Context) {
     });
     const validTargetColumns = new Set((await prisma.boardColumn.findMany({ where: { projectId: targetProjectId }, select: { id: true } })).map((column) => column.id));
     if (targetProject) {
-      const automated = completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { completed: input.completed, columnId: input.columnId });
+      const automated = completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { completed: input.completed, columnId: input.columnId && input.columnId !== task.columnId ? input.columnId : undefined });
       Object.assign(data, automated);
     }
 
