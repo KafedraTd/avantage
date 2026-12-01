@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: Context) {
       where: { id },
       include: {
         columns: { orderBy: { position: "asc" } },
-        tasks: { include: { stickers: true, assignees: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+        tasks: { include: { stickers: true, assignees: true, _count: { select: { comments: true } } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
         stickers: { orderBy: { position: "asc" } },
         hiddenStickerFilters: { select: { filterKey: true } },
         stickerAutomations: { select: { groupName: true, requireOnCreate: true, defaultStickerId: true } },
@@ -36,7 +36,7 @@ export async function GET(_request: Request, { params }: Context) {
     return NextResponse.json({
       project: serializeProject(project),
       columns: project.columns.map(serializeColumn),
-      tasks: project.tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) })),
+      tasks: project.tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId), comments_count: task._count.comments })),
       stickers: project.stickers.map(serializeSticker),
       hiddenStickerFilters: project.hiddenStickerFilters.map((filter) => filter.filterKey),
       stickerAutomations: project.stickerAutomations,

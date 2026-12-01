@@ -6,6 +6,7 @@ import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
+import { completionAutomation } from "@/server/board-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,6 +138,16 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
+
+    const targetProject = await prisma.project.findUnique({
+      where: { id: targetProjectId },
+      select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true },
+    });
+    const validTargetColumns = new Set((await prisma.boardColumn.findMany({ where: { projectId: targetProjectId }, select: { id: true } })).map((column) => column.id));
+    if (targetProject) {
+      const automated = completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { completed: input.completed, columnId: input.columnId });
+      Object.assign(data, automated);
+    }
 
     const movingProject = targetProjectId !== task.projectId;
     const updated = await prisma.$transaction(async (tx) => {

@@ -69,6 +69,14 @@ model Project {
   color       String   @default("#2563eb")
   ownerId     String   @map("owner_id") @db.Uuid
   folderId    String?  @map("folder_id") @db.Uuid
+  moveCompletedEnabled Boolean @default(false) @map("move_completed_enabled")
+  moveCompletedColumnId String? @map("move_completed_column_id") @db.Uuid
+  completeOnMoveEnabled Boolean @default(false) @map("complete_on_move_enabled")
+  completeOnMoveColumnIds String[] @default([]) @map("complete_on_move_column_ids")
+  archiveCompleted Boolean @default(false) @map("archive_completed")
+  showColumnTaskCount Boolean @default(true) @map("show_column_task_count")
+  showCommentCount Boolean @default(false) @map("show_comment_count")
+  showTaskId Boolean @default(false) @map("show_task_id")
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)

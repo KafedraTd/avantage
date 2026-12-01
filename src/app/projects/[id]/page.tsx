@@ -20,11 +20,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { softBackground, yougileColorRows } from "@/lib/color";
+import { normalizeGeneralSettings } from "@/lib/board-settings";
 import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
@@ -253,6 +254,28 @@ export default function ProjectBoardPage() {
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Не удалось создать колонку");
     }
+  }
+
+  const generalSettings = useMemo(() => normalizeGeneralSettings(project?.general_settings), [project?.general_settings]);
+
+  async function saveGeneralSettings(patch: Partial<{
+    moveCompletedEnabled: boolean;
+    moveCompletedColumnId: string | null;
+    completeOnMoveEnabled: boolean;
+    completeOnMoveColumnIds: string[];
+    archiveCompleted: boolean;
+    showColumnTaskCount: boolean;
+    showCommentCount: boolean;
+    showTaskId: boolean;
+  }>) {
+    if (!projectId) return;
+    const response = await fetch(`/api/projects/${projectId}/general-settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const data = await apiJson<{ generalSettings: BoardGeneralSettings }>(response, "Не удалось сохранить настройки доски");
+    setProject((current) => current ? { ...current, general_settings: data.generalSettings } : current);
   }
 
   async function updateColumn(column: BoardColumn, patch: { title?: string; color?: string }) {
@@ -657,6 +680,9 @@ export default function ProjectBoardPage() {
           onVisibility={setStickerFilterVisibility}
           onDeadlineRange={setDeadlineRange}
           onAutomation={saveStickerAutomation}
+          columns={columns}
+          generalSettings={generalSettings}
+          onGeneralSettings={saveGeneralSettings}
         />}
 
         {dataLoading ? (
@@ -708,7 +734,7 @@ export default function ProjectBoardPage() {
                           className="h-6 text-sm font-semibold"
                         />
                       ) : <h2 className="font-semibold">{column.title}</h2>}
-                      <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500">{columnTasks.length}</span>
+                      {generalSettings.show_column_task_count && <span className="rounded-full bg-white px-2 py-0.5 text-xs text-slate-500">{columnTasks.length}</span>}
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -813,6 +839,12 @@ export default function ProjectBoardPage() {
                                 </DropdownMenu>
                               </div>
                             </div>
+                            {(generalSettings.show_task_id || generalSettings.show_comment_count) && (
+                              <div className="mb-2 flex items-center gap-2 text-[11px] text-slate-400">
+                                {generalSettings.show_task_id && <span>#{task.id.slice(0, 8)}</span>}
+                                {generalSettings.show_comment_count && <span className="inline-flex items-center gap-1"><MessageSquare className="size-3" />{task.comments_count ?? 0}</span>}
+                              </div>
+                            )}
                             {task.description && <p className="mb-3 line-clamp-2 text-xs leading-5 text-slate-500">{task.description}</p>}
                             <div className="mb-2 flex flex-wrap items-center gap-1.5">
                               <TaskStickerControls

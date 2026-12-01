@@ -9,6 +9,17 @@ export type Profile = {
   created_at: string;
 };
 
+export type BoardGeneralSettings = {
+  move_completed_enabled: boolean;
+  move_completed_column_id: string | null;
+  complete_on_move_enabled: boolean;
+  complete_on_move_column_ids: string[];
+  archive_completed: boolean;
+  show_column_task_count: boolean;
+  show_comment_count: boolean;
+  show_task_id: boolean;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -16,6 +27,7 @@ export type Project = {
   color: string;
   owner_id: string;
   folder_id: string | null;
+  general_settings: BoardGeneralSettings;
   created_at: string;
 };
 
@@ -68,6 +80,7 @@ export type Task = {
   created_by: string;
   created_at: string;
   updated_at: string;
+  comments_count?: number;
   assignee?: Profile | null;
   sticker_ids?: string[];
 };

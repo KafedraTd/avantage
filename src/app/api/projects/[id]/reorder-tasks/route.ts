@@ -3,6 +3,7 @@ import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
+import { completionAutomation } from "@/server/board-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +35,14 @@ export async function POST(request: Request, { params }: Context) {
     const reordered = await prisma.$transaction(async (tx) => {
       const stillInProject = await tx.task.findFirst({ where: { id: task.id, projectId: id }, select: { id: true } });
       if (!stillInProject) return false;
+      const [project, projectColumns] = await Promise.all([
+        tx.project.findUnique({ where: { id }, select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true } }),
+        tx.boardColumn.findMany({ where: { projectId: id }, select: { id: true } }),
+      ]);
+      const automated = project ? completionAutomation(project, new Set(projectColumns.map((item) => item.id)), Boolean(task.completedAt), { columnId: column.id }) : {};
+      const effectiveColumnId = automated.columnId ?? column.id;
       const currentTargetTasks = await tx.task.findMany({
-        where: { projectId: id, columnId: column.id, id: { not: task.id } },
+        where: { projectId: id, columnId: effectiveColumnId, id: { not: task.id } },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         select: { id: true },
       });
@@ -47,7 +54,7 @@ export async function POST(request: Request, { params }: Context) {
       }
       orderedIds.splice(insertAt, 0, task.id);
       await Promise.all(orderedIds.map((taskId, index) =>
-        tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: column.id, position: index } })
+        tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: effectiveColumnId, position: index, ...(taskId === task.id ? automated : {}) } })
       ));
       return true;
     });

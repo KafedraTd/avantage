@@ -10,6 +10,20 @@ export function serializeUser(user: User) {
   };
 }
 
+
+export function serializeGeneralSettings(project: Project) {
+  return {
+    move_completed_enabled: project.moveCompletedEnabled,
+    move_completed_column_id: project.moveCompletedColumnId,
+    complete_on_move_enabled: project.completeOnMoveEnabled,
+    complete_on_move_column_ids: project.completeOnMoveColumnIds,
+    archive_completed: project.archiveCompleted,
+    show_column_task_count: project.showColumnTaskCount,
+    show_comment_count: project.showCommentCount,
+    show_task_id: project.showTaskId,
+  };
+}
+
 export function serializeProject(project: Project) {
   return {
     id: project.id,
@@ -18,6 +32,7 @@ export function serializeProject(project: Project) {
     color: project.color,
     owner_id: project.ownerId,
     folder_id: project.folderId,
+    general_settings: serializeGeneralSettings(project),
     created_at: project.createdAt.toISOString(),
   };
 }

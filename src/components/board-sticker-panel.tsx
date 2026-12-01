@@ -2,7 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { DateCalendar, todayDate } from "@/components/deadline-picker";
 import { StickerChip, stickerTone } from "@/components/sticker-icon";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { currentTimeZone, formatDeadline, type DateRange } from "@/lib/deadlines";
 import { stickerColors, type StickerFilter } from "@/lib/sticker-filters";
-import type { Sticker, StickerAutomation, SystemStickerAutomation, SystemStickerGroup } from "@/lib/types";
+import type { BoardColumn, BoardGeneralSettings, Sticker, StickerAutomation, SystemStickerAutomation, SystemStickerGroup } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type PanelProps = {
@@ -31,7 +31,21 @@ type PanelProps = {
   onVisibility: (id: string, visible: boolean) => Promise<void>;
   onDeadlineRange: (range: DateRange | null) => void;
   onAutomation: (rule: StickerAutomation | SystemStickerAutomation) => Promise<void>;
+  columns: BoardColumn[];
+  generalSettings: BoardGeneralSettings;
+  onGeneralSettings: (patch: GeneralSettingsInput) => Promise<void>;
 };
+
+type GeneralSettingsInput = Partial<{
+  moveCompletedEnabled: boolean;
+  moveCompletedColumnId: string | null;
+  completeOnMoveEnabled: boolean;
+  completeOnMoveColumnIds: string[];
+  archiveCompleted: boolean;
+  showColumnTaskCount: boolean;
+  showCommentCount: boolean;
+  showTaskId: boolean;
+}>;
 
 function FilterIcon({ id, className = "size-3.5" }: { id: string; className?: string }) {
   const Icon = id === "assignee" ? UserCircle : id === "deadline" ? CalendarDays : id === "priority" ? BarChart3 : Tag;
@@ -254,8 +268,133 @@ function StickerAutomationSettings({ boardName, filter, rule, onSave }: {
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation }: PanelProps) {
+
+function SettingCheckbox({ title, description, checked, disabled = false, soon = false, onChange, children }: {
+  title: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  soon?: boolean;
+  onChange?: (checked: boolean) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <label className={cn("flex cursor-pointer items-start gap-2 text-sm", disabled && "cursor-not-allowed opacity-55")}>
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-blue-600" checked={checked} disabled={disabled} onChange={(event) => onChange?.(event.target.checked)} />
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-2 font-medium text-slate-800">{title}{soon && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">скоро</span>}</span>
+          {description && <span className="mt-1 block text-xs leading-4 text-slate-500">{description}</span>}
+        </span>
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardColumn[]; settings: BoardGeneralSettings; onSave: PanelProps["onGeneralSettings"] }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(patch: GeneralSettingsInput) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await onSave(patch);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить настройки");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function toggleCompleteColumn(columnId: string, checked: boolean) {
+    const next = checked
+      ? [...new Set([...settings.complete_on_move_column_ids, columnId])]
+      : settings.complete_on_move_column_ids.filter((id) => id !== columnId);
+    void save({ completeOnMoveEnabled: true, completeOnMoveColumnIds: next });
+  }
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold">Настройки автоматизации:</h3>
+        <SettingCheckbox
+          title="Переносить задачу в колонку при выполнении"
+          description="Выполненные задачи будут автоматически перенесены в выбранную колонку"
+          checked={settings.move_completed_enabled}
+          onChange={(checked) => void save({ moveCompletedEnabled: checked })}
+        >
+          {settings.move_completed_enabled && (
+            <div className="pl-6">
+              <Select value={settings.move_completed_column_id ?? ""} disabled={pending} onValueChange={(value) => void save({ moveCompletedEnabled: true, moveCompletedColumnId: value })}>
+                <SelectTrigger aria-label="Колонка для выполненных задач" className="h-8 w-full max-w-72"><SelectValue placeholder="Выбрать колонку" /></SelectTrigger>
+                <SelectContent>{columns.map((column) => <SelectItem key={column.id} value={column.id}>{column.title}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          )}
+        </SettingCheckbox>
+        <SettingCheckbox
+          title="Выполнять задачи при перемещении"
+          description="Выберите одну или несколько колонок, при переносе в которые задачи будут автоматически выполняться"
+          checked={settings.complete_on_move_enabled}
+          onChange={(checked) => void save({ completeOnMoveEnabled: checked })}
+        >
+          {settings.complete_on_move_enabled && (
+            <div className="ml-6 grid max-w-xl gap-1 rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
+              {columns.map((column) => (
+                <label key={column.id} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">
+                  <input type="checkbox" className="size-4 accent-blue-600" checked={settings.complete_on_move_column_ids.includes(column.id)} disabled={pending} onChange={(event) => toggleCompleteColumn(column.id, event.target.checked)} />
+                  <span className="truncate">{column.title}</span>
+                </label>
+              ))}
+              {columns.length === 0 && <p className="px-2 py-1 text-xs text-slate-500">Сначала создайте колонку.</p>}
+            </div>
+          )}
+        </SettingCheckbox>
+        <SettingCheckbox
+          title="Устанавливать картинку из чата в качестве обложки"
+          description="Последняя загруженная в чат картинка станет обложкой задачи. Настройка не затронет загруженные вручную обложки."
+          checked={false}
+          disabled
+          soon
+        />
+        <SettingCheckbox
+          title="Архивировать выполненные задачи"
+          description="Задачи автоматически будут перенесены в архив после выполнения. Задачи, выполненные до включения настройки, не будут перемещены в архив."
+          checked={settings.archive_completed}
+          onChange={(checked) => void save({ archiveCompleted: checked })}
+        />
+        <SettingCheckbox
+          title="Скрывать выполненные подзадачи"
+          description="Выполненные подзадачи будут автоматически скрываться на доске и в карточке задачи."
+          checked={false}
+          disabled
+          soon
+        />
+      </section>
+      <section className="space-y-4 border-t border-slate-200 pt-5">
+        <h3 className="text-sm font-semibold">Настройки отображения:</h3>
+        <SettingCheckbox
+          title="Время, которое задачи провели в колонках"
+          description="Отображать время, которое задачи провели в колонках."
+          checked={false}
+          disabled
+          soon
+        />
+        <SettingCheckbox title="Количество задач в колонках" checked={settings.show_column_task_count} onChange={(checked) => void save({ showColumnTaskCount: checked })} />
+        <SettingCheckbox title="Количество сообщений на карточках задач" checked={settings.show_comment_count} onChange={(checked) => void save({ showCommentCount: checked })} />
+        <SettingCheckbox title="ID на карточке задачи" checked={settings.show_task_id} onChange={(checked) => void save({ showTaskId: checked })} />
+      </section>
+      {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, generalSettings, onGeneralSettings }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [section, setSection] = useState<"general" | "stickers">("stickers");
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
@@ -322,11 +461,24 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <aside className="shrink-0 border-b border-slate-200 p-3 sm:w-48 sm:border-r sm:border-b-0">
-            <button type="button" onClick={() => setDetails(null)} className="flex w-full items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-left text-sm font-medium"><Tag className="size-4 text-slate-500" /> Стикеры</button>
+            {[
+              ["general", "Основные", true],
+              ["appearance", "Внешний вид", false],
+              ["stickers", "Стикеры", true],
+              ["link", "Доступ по ссылке", false],
+              ["transfer", "Передача задач", false],
+              ["templates", "Шаблоны задач", false],
+            ].map(([id, label, enabled]) => (
+              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "stickers") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
+                <Tag className="size-4 text-slate-500" /> <span className="flex-1">{label as string}</span>{!enabled && <span className="text-[10px] text-slate-400">скоро</span>}
+              </button>
+            ))}
           </aside>
           <section className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
             {settingsError && <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{settingsError}</p>}
-            {currentFilter ? (
+            {section === "general" ? (
+              <GeneralBoardSettings columns={columns} settings={generalSettings} onSave={onGeneralSettings} />
+            ) : currentFilter ? (
               <div className="space-y-4">
                 <button type="button" className="flex items-center gap-1 text-sm text-blue-600 hover:underline" onClick={() => setDetails(null)}><ArrowLeft className="size-4" /> Назад к списку стикеров доски</button>
                 <div className="flex items-center justify-between gap-2">
