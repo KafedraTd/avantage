@@ -6,7 +6,8 @@ import { useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Input } from "@/components/ui/input";
-import { formatDeadline, type DeadlineValue } from "@/lib/deadlines";
+import { fromZonedTime } from "date-fns-tz";
+import { currentTimeZone, formatDeadline, type DeadlineValue } from "@/lib/deadlines";
 import type { Profile, ProjectMember, Sticker } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
@@ -283,11 +284,23 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
   }
 
   const now = new Date();
-  const startAt = deadline.start ? new Date(`${deadline.start}T${deadline.startTime || "00:00"}:00`) : null;
-  const endAt = deadline.end ? new Date(`${deadline.end}T${deadline.endTime || "23:59"}:59`) : null;
+  const zone = deadline.timeZone || currentTimeZone();
+  const zoned = (date: string, time: string) => fromZonedTime(`${date}T${time}:00`, zone);
+  const startAt = deadline.start ? zoned(deadline.start, deadline.startTime || "00:00") : null;
+  const endAt = deadline.end ? zoned(deadline.end, deadline.endTime || "23:59") : null;
   const progress = startAt && endAt && endAt > startAt ? Math.max(0, Math.min(100, ((now.getTime() - startAt.getTime()) / (endAt.getTime() - startAt.getTime())) * 100)) : 0;
-  const reminderStarted = Boolean(endAt && deadline.reminderMinutes != null && now.getTime() >= endAt.getTime() - deadline.reminderMinutes * 60_000);
-  const reminderUrgency = endAt && deadline.reminderMinutes != null ? Math.max(0, Math.min(1, (endAt.getTime() - now.getTime()) / (deadline.reminderMinutes * 60_000))) : 1;
+  let remindAt: Date | null = null;
+  if (deadline.end && deadline.reminderMinutes != null) {
+    if (deadline.reminderMinutes >= 1440) {
+      const reminderDate = new Date(`${deadline.end}T00:00:00.000Z`);
+      reminderDate.setUTCDate(reminderDate.getUTCDate() - deadline.reminderMinutes / 1440);
+      remindAt = zoned(reminderDate.toISOString().slice(0, 10), deadline.endTime || "09:00");
+    } else if (deadline.endTime) {
+      remindAt = new Date(zoned(deadline.end, deadline.endTime).getTime() - deadline.reminderMinutes * 60_000);
+    }
+  }
+  const reminderStarted = Boolean(remindAt && now >= remindAt);
+  const reminderUrgency = remindAt && endAt && endAt > remindAt ? Math.max(0, Math.min(1, (endAt.getTime() - now.getTime()) / (endAt.getTime() - remindAt.getTime()))) : 1;
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
