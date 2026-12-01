@@ -30,6 +30,7 @@ export function serializeProject(project: Project) {
     name: project.name,
     description: project.description,
     color: project.color,
+    background_url: project.backgroundUrl,
     owner_id: project.ownerId,
     folder_id: project.folderId,
     general_settings: serializeGeneralSettings(project),

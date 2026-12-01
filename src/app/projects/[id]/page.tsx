@@ -5,7 +5,7 @@ import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Archive, ArrowLeft, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
-import { BoardStickerPanel } from "@/components/board-sticker-panel";
+import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
@@ -276,6 +276,24 @@ export default function ProjectBoardPage() {
     });
     const data = await apiJson<{ generalSettings: BoardGeneralSettings }>(response, "Не удалось сохранить настройки доски");
     setProject((current) => current ? { ...current, general_settings: data.generalSettings } : current);
+  }
+
+
+  async function saveBoardBackground(url: string | null, forAll: boolean) {
+    if (!projectId) return;
+    const response = await fetch(`/api/projects/${projectId}/appearance`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, forAll }),
+    });
+    const data = await apiJson<{ backgroundUrl: string | null }>(response, "Не удалось сохранить фон доски");
+    setProject((current) => current ? { ...current, background_url: data.backgroundUrl } : current);
+  }
+
+  async function searchBoardBackgrounds(query: string) {
+    const response = await fetch(`/api/projects/${projectId}/background-search?q=${encodeURIComponent(query)}`, { cache: "no-store" });
+    const data = await apiJson<{ results: BackgroundResult[] }>(response, "Не удалось найти фоны");
+    return data.results;
   }
 
   async function updateColumn(column: BoardColumn, patch: { title?: string; color?: string }) {
@@ -631,9 +649,15 @@ export default function ProjectBoardPage() {
   const isOwner = project?.owner_id === user?.id;
   const canManageStickers = isOwner || members.some((member) => member.user_id === user?.id && member.role === "manager");
 
+  const boardBackgroundStyle = project?.background_url ? {
+    backgroundImage: `linear-gradient(rgba(245, 248, 250, 0.22), rgba(245, 248, 250, 0.22)), url(${JSON.stringify(project.background_url)})`,
+    backgroundSize: "cover",
+    backgroundPosition: "center",
+  } : undefined;
+
   return (
     <AppShell user={user} activeProjectId={project?.id}>
-    <div className="flex min-h-screen flex-col bg-[#f5f8fa]">
+    <div className="flex min-h-screen flex-col bg-[#f5f8fa]" style={boardBackgroundStyle}>
       <div className="border-b border-slate-200 bg-white/90 text-slate-900 backdrop-blur">
         <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -681,8 +705,11 @@ export default function ProjectBoardPage() {
           onDeadlineRange={setDeadlineRange}
           onAutomation={saveStickerAutomation}
           columns={columns}
+          backgroundUrl={project.background_url ?? null}
           generalSettings={generalSettings}
           onGeneralSettings={saveGeneralSettings}
+          onBackgroundSave={saveBoardBackground}
+          onBackgroundSearch={searchBoardBackgrounds}
         />}
 
         {dataLoading ? (

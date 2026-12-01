@@ -44,6 +44,7 @@ model User {
   sentInvitations   ProjectInvitation[] @relation("InvitationSender")
   responsibleTasks  Task[]              @relation("TaskResponsible")
   taskAssignments   TaskAssignee[]
+  projectBackgrounds ProjectBackground[]
   reminderDismissals TaskReminderDismissal[]
 
   @@map("users")
@@ -67,6 +68,7 @@ model Project {
   name        String
   description String?
   color       String   @default("#2563eb")
+  backgroundUrl String? @map("background_url") @db.Text
   ownerId     String   @map("owner_id") @db.Uuid
   folderId    String?  @map("folder_id") @db.Uuid
   moveCompletedEnabled Boolean @default(false) @map("move_completed_enabled")
@@ -83,6 +85,7 @@ model Project {
   folder      ProjectFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
   members     ProjectMember[]
   columns     BoardColumn[]
+  backgrounds ProjectBackground[]
   tasks       Task[]
   invitations ProjectInvitation[]
   stickers    Sticker[]
@@ -177,6 +180,20 @@ model ProjectInvitation {
   @@index([projectId])
   @@index([email])
   @@map("project_invitations")
+}
+
+
+model ProjectBackground {
+  projectId String   @map("project_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  url       String   @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@map("project_backgrounds")
 }
 
 model BoardColumn {

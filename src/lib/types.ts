@@ -25,6 +25,7 @@ export type Project = {
   name: string;
   description: string | null;
   color: string;
+  background_url?: string | null;
   owner_id: string;
   folder_id: string | null;
   general_settings: BoardGeneralSettings;

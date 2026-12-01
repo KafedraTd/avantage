@@ -2,7 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeft, BarChart3, CalendarDays, ChevronDown, Funnel, Pencil, Plus, Settings, Tag, UserCircle, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DateCalendar, todayDate } from "@/components/deadline-picker";
 import { StickerChip, stickerTone } from "@/components/sticker-icon";
 import { Button } from "@/components/ui/button";
@@ -32,9 +32,14 @@ type PanelProps = {
   onDeadlineRange: (range: DateRange | null) => void;
   onAutomation: (rule: StickerAutomation | SystemStickerAutomation) => Promise<void>;
   columns: BoardColumn[];
+  backgroundUrl: string | null;
   generalSettings: BoardGeneralSettings;
   onGeneralSettings: (patch: GeneralSettingsInput) => Promise<void>;
+  onBackgroundSave: (url: string | null, forAll: boolean) => Promise<void>;
+  onBackgroundSearch: (query: string) => Promise<BackgroundResult[]>;
 };
+
+export type BackgroundResult = { id: string; title: string; url: string; thumbnail: string; creator: string; license: string };
 
 type GeneralSettingsInput = Partial<{
   moveCompletedEnabled: boolean;
@@ -292,6 +297,107 @@ function SettingCheckbox({ title, description, checked, disabled = false, soon =
   );
 }
 
+
+function AppearanceBoardSettings({ backgroundUrl, onSave, onSearch }: { backgroundUrl: string | null; onSave: PanelProps["onBackgroundSave"]; onSearch: PanelProps["onBackgroundSearch"] }) {
+  const [forAll, setForAll] = useState(true);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<BackgroundResult[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function save(url: string | null) {
+    setPending(true);
+    setError("");
+    try {
+      await onSave(url, forAll);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить фон");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function search(text: string) {
+    const value = text.trim();
+    if (!value) return;
+    setQuery(value);
+    setPending(true);
+    setError("");
+    try {
+      setResults(await onSearch(value));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось найти фоны");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function upload(file: File) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Не удалось прочитать изображение"));
+      reader.onload = () => {
+        const image = new Image();
+        image.onerror = () => reject(new Error("Недопустимое изображение"));
+        image.onload = () => {
+          const scale = Math.min(1, 1920 / image.width);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(image.width * scale);
+          canvas.height = Math.round(image.height * scale);
+          canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        image.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+    if (dataUrl.length > 1450000) throw new Error("Изображение слишком большое. Выберите файл меньшего размера.");
+    await save(dataUrl);
+  }
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold">Фон доски</h3>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-blue-600" checked={forAll} onChange={(event) => setForAll(event.target.checked)} />
+          <span>Выбрать фон этой доски для всех пользователей</span>
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void upload(file).catch((problem) => setError(problem instanceof Error ? problem.message : "Не удалось загрузить фон"));
+        }} />
+        <button type="button" disabled={pending} onClick={() => fileInputRef.current?.click()} className="text-sm font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50">Загрузить свой фон</button>
+        {backgroundUrl && <button type="button" disabled={pending} onClick={() => void save(null)} className="text-sm text-slate-500 hover:text-slate-700">Убрать фон</button>}
+      </div>
+      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(query); }}>
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="gradient, clouds, landscape…" className="h-8 max-w-md" />
+        <Button type="submit" size="sm" disabled={pending || !query.trim()}>Найти</Button>
+      </form>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-slate-500">Примеры поиска</span>
+        {["gradient", "clouds", "landscape", "ocean", "cat", "autumn", "abstract"].map((sample) => <button key={sample} type="button" onClick={() => void search(sample)} className="text-blue-600 underline decoration-dotted underline-offset-2 hover:text-blue-700">{sample}</button>)}
+      </div>
+      {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+      {results.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {results.map((image) => (
+            <button key={image.id} type="button" disabled={pending} onClick={() => void save(image.url)} className="group overflow-hidden rounded-xl border border-slate-200 bg-slate-100 text-left shadow-sm hover:border-blue-400 disabled:opacity-60">
+              {/* eslint-disable-next-line @next/next/no-img-element -- external backgrounds are user-selected stock images */}
+              <img src={image.thumbnail} alt={image.title} className="h-28 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
+              <span className="block truncate px-2 py-1 text-[11px] text-slate-500">{image.creator || image.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardColumn[]; settings: BoardGeneralSettings; onSave: PanelProps["onGeneralSettings"] }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -393,9 +499,9 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, generalSettings, onGeneralSettings }: PanelProps) {
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onDeadlineRange, onAutomation, columns, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [section, setSection] = useState<"general" | "stickers">("stickers");
+  const [section, setSection] = useState<"general" | "appearance" | "stickers">("stickers");
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
@@ -464,13 +570,13 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
           <aside className="shrink-0 border-b border-slate-200 p-3 sm:w-48 sm:border-r sm:border-b-0">
             {[
               ["general", "Основные", true],
-              ["appearance", "Внешний вид", false],
+              ["appearance", "Внешний вид", true],
               ["stickers", "Стикеры", true],
               ["link", "Доступ по ссылке", false],
               ["transfer", "Передача задач", false],
               ["templates", "Шаблоны задач", false],
             ].map(([id, label, enabled]) => (
-              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "stickers") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
+              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "appearance" || id === "stickers") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
                 <Tag className="size-4 text-slate-500" /> <span className="flex-1">{label as string}</span>{!enabled && <span className="text-[10px] text-slate-400">скоро</span>}
               </button>
             ))}
@@ -479,6 +585,8 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
             {settingsError && <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{settingsError}</p>}
             {section === "general" ? (
               <GeneralBoardSettings columns={columns} settings={generalSettings} onSave={onGeneralSettings} />
+            ) : section === "appearance" ? (
+              <AppearanceBoardSettings backgroundUrl={backgroundUrl} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
             ) : currentFilter ? (
               <div className="space-y-4">
                 <button type="button" className="flex items-center gap-1 text-sm text-blue-600 hover:underline" onClick={() => setDetails(null)}><ArrowLeft className="size-4" /> Назад к списку стикеров доски</button>

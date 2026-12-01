@@ -32,9 +32,10 @@ export async function GET(_request: Request, { params }: Context) {
       },
     });
     if (!project) return badRequest("Проект не найден", 404);
+    const personalBackground = await prisma.projectBackground.findUnique({ where: { projectId_userId: { projectId: id, userId: user.id } }, select: { url: true } });
 
     return NextResponse.json({
-      project: serializeProject(project),
+      project: { ...serializeProject(project), background_url: personalBackground?.url ?? project.backgroundUrl },
       columns: project.columns.map(serializeColumn),
       tasks: project.tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId), comments_count: task._count.comments })),
       stickers: project.stickers.map(serializeSticker),
