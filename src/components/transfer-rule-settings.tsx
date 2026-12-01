@@ -71,7 +71,20 @@ function TransferRuleEditor({ rule, projectId, columns, onBack, onSaved, onDelet
     <button type="button" className="flex items-center gap-1 text-sm text-blue-600 hover:underline" onClick={onBack}><ArrowLeft className="size-4" /> Назад к списку правил</button>
     <h3 className="text-base font-semibold">{rule ? `Редактирование правила «${rule.name}»` : "Создание нового правила"}</h3>
     <div className="space-y-1"><Label>Название правила</Label><Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={120} required /></div>
-    <div className="grid gap-2 sm:grid-cols-2"><div className="space-y-1"><Label>Проект назначения</Label><select className={selectClass} value={draft.targetProjectId} onChange={(event) => setDraft({ ...draft, targetProjectId: event.target.value, targetColumnId: "", removeAssigneeIds: [], addAssigneeIds: [], removeStickerIds: [], addStickerIds: [] })}>{projects.map((item) => <option key={item.project.id} value={item.project.id}>{item.project.name}</option>)}</select></div><div className="space-y-1"><Label>Колонка назначения</Label><select className={selectClass} value={draft.targetColumnId} onChange={(event) => setDraft({ ...draft, targetColumnId: event.target.value })} required><option value="" disabled>Выберите колонку</option>{target?.columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}</select></div></div>
+    <div className="grid gap-2 sm:grid-cols-2"><div className="space-y-1"><Label>Проект назначения</Label><select className={selectClass} value={draft.targetProjectId} onChange={(event) => {
+              const nextTarget = projects.find((item) => item.project.id === event.target.value);
+              const memberIds = new Set((nextTarget?.members ?? []).map((member) => member.user_id));
+              const stickerIds = new Set((nextTarget?.stickers ?? []).map((sticker) => sticker.id));
+              setDraft({
+                ...draft,
+                targetProjectId: event.target.value,
+                targetColumnId: "",
+                removeAssigneeIds: draft.removeAssigneeIds.filter((id) => memberIds.has(id)),
+                addAssigneeIds: draft.addAssigneeIds.filter((id) => memberIds.has(id)),
+                removeStickerIds: draft.removeStickerIds.filter((id) => stickerIds.has(id)),
+                addStickerIds: draft.addStickerIds.filter((id) => stickerIds.has(id)),
+              });
+            }}>{projects.map((item) => <option key={item.project.id} value={item.project.id}>{item.project.name}</option>)}</select></div><div className="space-y-1"><Label>Колонка назначения</Label><select className={selectClass} value={draft.targetColumnId} onChange={(event) => setDraft({ ...draft, targetColumnId: event.target.value })} required><option value="" disabled>Выберите колонку</option>{target?.columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}</select></div></div>
     <div className="space-y-1"><Label>Перемещение доступно из колонок</Label><div className="grid gap-1 rounded-lg border border-slate-200 p-2 sm:grid-cols-2">{columns.map((column) => {
       const all = columns.map((item) => item.id);
       const current = draft.sourceColumnIds.length === 0 ? all : draft.sourceColumnIds;
