@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
 import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Link2, List, Paperclip, Search, Send, Smile, Bell, Star, Strikethrough, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,13 +31,14 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 
-function renderInline(text: string) {
+function renderInline(text: string, keyPrefix = ""): ReactNode[] {
   return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
+    const key = `${keyPrefix}${index}`;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-    if (link) return <a key={index} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
-    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
+    if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</strong>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`)}</em>;
+    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</s>;
     return part;
   });
 }
