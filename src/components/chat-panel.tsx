@@ -17,6 +17,7 @@ type ChatPanelProps = {
   profilesById: Map<string, Profile>;
   currentUserId?: string;
   realtimeTick?: number;
+  localProjectId?: string;
   onClose: () => void;
   onBack?: () => void;
 };
@@ -27,7 +28,7 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
   return data as T;
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -38,11 +39,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
 
   useEffect(() => {
     const projectId = endpoint?.match(/^\/api\/projects\/([^/]+)\/chat$/)?.[1];
-    if (!open || !projectId) return;
-    const source = new EventSource(`/api/projects/${projectId}/events`);
-    source.onmessage = () => setEventTick((current) => current + 1);
-    return () => source.close();
-  }, [open, endpoint]);
+    if (!open || !projectId || projectId === localProjectId) return;
+    const timer = window.setInterval(() => setEventTick((current) => current + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [open, endpoint, localProjectId]);
 
   useEffect(() => {
     if (!open || !endpoint) return;
