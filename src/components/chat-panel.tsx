@@ -56,14 +56,14 @@ function serializeNode(node: Node): string {
   const children = Array.from(node.childNodes).map(serializeNode).join("");
   const tag = node.tagName.toLowerCase();
   if (tag === "br") return "\n";
-  const inline = (mark: string, closing = mark) => children.split("\n").map((line) => line ? `${mark}${line}${closing}` : line).join("\n");
+  const inline = (mark: string, closing = mark) => children.split("\n").map((line) => line ? line.startsWith("• ") ? `• ${mark}${line.slice(2)}${closing}` : `${mark}${line}${closing}` : line).join("\n");
   if (tag === "strong" || tag === "b") return inline("**");
   if (tag === "em" || tag === "i") return inline("*");
   if (tag === "s" || tag === "strike" || tag === "del") return inline("~~");
   if (tag === "u") return inline("<u>", "</u>");
   if (tag === "a") return `[${children}](${node.getAttribute("href") ?? ""})`;
   if (tag === "li") return `• ${children}\n`;
-  if (tag === "div" || tag === "p") return `${children}\n`;
+  if (tag === "div" || tag === "p") return children === "\n" ? "\n" : `${children}\n`;
   return children;
 }
 
@@ -289,8 +289,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="cursor-pointer rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
         </div>}
         {linkOpen && <div className="mb-2 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-2">
-          <input value={linkText} onChange={(event) => setLinkText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addLink(); } }} placeholder="Отображаемый текст" className="h-8 w-full rounded border border-slate-200 px-2 text-sm" />
-          <div className="flex gap-2"><input value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addLink(); } }} placeholder="Ссылка URL" className="h-8 min-w-0 flex-1 rounded border border-slate-200 px-2 text-sm" /><button type="button" onClick={addLink} className="shrink-0 cursor-pointer rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Вставить</button></div>
+          <input value={linkText} onChange={(event) => setLinkText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addLink(); } }} placeholder="Отображаемый текст" className="h-8 w-full rounded border border-slate-200 px-2 text-sm" />
+          <div className="flex gap-2"><input value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addLink(); } }} placeholder="Ссылка URL" className="h-8 min-w-0 flex-1 rounded border border-slate-200 px-2 text-sm" /><button type="button" onClick={addLink} className="shrink-0 cursor-pointer rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Вставить</button></div>
         </div>}
         <div className="flex items-end rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-slate-300" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
           <button type="button" aria-label="Форматирование текста" title="Форматирование текста" onClick={() => setFormattingOpen((current) => !current)} className={cn("m-1 rounded p-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100", formattingOpen && "bg-blue-50 text-blue-700")}>Aa</button>
