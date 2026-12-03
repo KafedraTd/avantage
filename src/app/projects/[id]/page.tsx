@@ -27,7 +27,7 @@ import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type De
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup, type CustomsDeclaration } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
@@ -347,7 +347,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclaration: CustomsDeclaration | null }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -357,7 +357,7 @@ export default function ProjectBoardPage() {
     const updated = "deadline" in patch ? {
       due_start_date: task.due_start_date, due_date: task.due_date, due_time: task.due_time,
       due_start_time: task.due_start_time, due_time_zone: task.due_time_zone, reminder_minutes: task.reminder_minutes,
-    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : { priority: task.priority };
+    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : "customsDeclaration" in patch ? { customs_declaration: task.customs_declaration } : { priority: task.priority };
     setTasks((current) => current.map((item) => item.id === taskId ? { ...item, ...updated } : item));
   }
 
@@ -969,8 +969,10 @@ export default function ProjectBoardPage() {
                                 groups={cardStickerGroups}
                                 hidden={hiddenStickerFilters}
                                 deadline={taskDeadline(task)}
+                                customsDeclaration={task.customs_declaration}
                                 completed={Boolean(task.completed_at)}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
+                                onCustomsDeclarationChange={(value) => patchTaskSticker(task.id, { customsDeclaration: value })}
                                 assignedIds={assignedStickerIds}
                                 onChange={(group, sticker, assigned) => {
                                   if (group.id === "assignee") {

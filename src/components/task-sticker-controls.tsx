@@ -1,14 +1,15 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, Settings, Tag, UserCircle } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, ScrollText, Settings, Tag, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Input } from "@/components/ui/input";
 import { fromZonedTime } from "date-fns-tz";
 import { currentTimeZone, formatDeadline, type DeadlineValue } from "@/lib/deadlines";
-import type { Profile, ProjectMember, Sticker } from "@/lib/types";
+import type { CustomsDeclaration, Profile, ProjectMember, Sticker } from "@/lib/types";
+import { customsOfficeByCode, customsOffices } from "@/lib/customs-offices";
 import { cn, initials } from "@/lib/utils";
 
 type StickerActions = {
@@ -175,6 +176,81 @@ function AssigneeActions({ group, options, current, assignedIds, onChange, onClo
   );
 }
 
+function declarationText(value: CustomsDeclaration) {
+  return `${value.officeCode}/${value.date}/${value.number} - ${value.goodsCount}`;
+}
+
+function declarationDateToInput(date: string) {
+  return `20${date.slice(4, 6)}-${date.slice(2, 4)}-${date.slice(0, 2)}`;
+}
+
+function inputDateToDeclaration(date: string) {
+  return `${date.slice(8, 10)}${date.slice(5, 7)}${date.slice(2, 4)}`;
+}
+
+function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDeclaration | null; onSave: (value: CustomsDeclaration | null) => Promise<void>; onClose: () => void }) {
+  const initialOffice = value ? customsOfficeByCode(value.officeCode) : undefined;
+  const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
+  const [officeCode, setOfficeCode] = useState(value?.officeCode ?? "");
+  const [date, setDate] = useState(value ? declarationDateToInput(value.date) : "");
+  const [number, setNumber] = useState(value?.number ?? "");
+  const [goodsCount, setGoodsCount] = useState(value ? String(value.goodsCount) : "");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const normalized = officeQuery.trim().toLowerCase();
+  const offices = customsOffices.filter((office) => !normalized || `${office.code} ${office.name}`.toLowerCase().includes(normalized)).slice(0, 24);
+
+  async function save() {
+    const digits = number.replace(/\D/g, "");
+    const count = Number(goodsCount);
+    if (!officeCode || !date || !digits || !Number.isInteger(count) || count < 1 || count > 999) return setError("Заполните все поля номера ДТ");
+    setPending(true);
+    setError("");
+    try {
+      await onSave({ officeCode, date: inputDateToDeclaration(date), number: digits.padStart(7, "0"), goodsCount: count });
+      onClose();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить номер ДТ");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function clear() {
+    setPending(true);
+    try {
+      await onSave(null);
+      onClose();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось удалить номер ДТ");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <div className="w-[330px] p-3" aria-busy={pending}>
+    <p className="mb-3 font-semibold">Номер ДТ</p>
+    <label className="mb-3 block text-xs font-medium text-slate-600">Таможенный орган
+      <Input value={officeQuery} onChange={(event) => { setOfficeQuery(event.target.value); setOfficeCode(""); }} placeholder="Код или название" className="mt-1 h-8" />
+    </label>
+    <div className="mb-3 max-h-36 overflow-y-auto rounded-lg border border-slate-200">
+      {offices.map((office) => <button key={office.code} type="button" onClick={() => { setOfficeCode(office.code); setOfficeQuery(`${office.code} — ${office.name}`); }} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs hover:bg-blue-50"><span className="font-mono font-semibold">{office.code}</span> <span>{office.name}</span></button>)}
+      {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
+    </div>
+    <div className="mb-3 grid grid-cols-3 gap-2">
+      <label className="text-xs font-medium text-slate-600">Дата<input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 text-sm" /></label>
+      <label className="text-xs font-medium text-slate-600">Номер<input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, "").slice(0, 7))} placeholder="0000345" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
+      <label className="text-xs font-medium text-slate-600">Товаров<input inputMode="numeric" value={goodsCount} onChange={(event) => setGoodsCount(event.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="999" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
+    </div>
+    {officeCode && date && number && goodsCount && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{officeCode}/{inputDateToDeclaration(date)}/{number.padStart(7, "0")} - {goodsCount}</p>}
+    {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}
+    <div className="flex items-center justify-between gap-2">
+      {value ? <button type="button" disabled={pending} onClick={() => void clear()} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Удалить номер</button> : <span />}
+      <div className="flex gap-1"><button type="button" disabled={pending} onClick={onClose} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100">Отмена</button><button type="button" disabled={pending} onClick={() => void save()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Сохранить</button></div>
+    </div>
+  </div>;
+}
+
 function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, members, profilesById, onManageMembers, celebrating, ...actions }: StickerActions & MemberDirectory & {
   group: CardStickerGroup;
   sticker: Sticker;
@@ -223,14 +299,16 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   );
 }
 
-type OpenMenu = { kind: "add"; group?: string; deadline?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" };
+type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs" };
 
-export function TaskStickerControls({ groups, hidden, deadline, completed = false, onDeadlineChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclaration, completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
+  customsDeclaration?: CustomsDeclaration | null;
   completed?: boolean;
   onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
+  onCustomsDeclarationChange: (value: CustomsDeclaration | null) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -240,6 +318,7 @@ export function TaskStickerControls({ groups, hidden, deadline, completed = fals
   const skipAddFocus = useRef(false);
   const addGroup = menu?.kind === "add" && menu.group ? groups.find((group) => group.id === menu.group) : undefined;
   const newDeadline = menu?.kind === "add" && menu.deadline;
+  const newCustoms = menu?.kind === "add" && menu.customs;
   const visibleGroups = groups.filter((group) => !hidden.includes(group.id));
   const canAddDeadline = !hidden.includes("deadline");
   const assigneeGroup = groups.find((group) => group.id === "assignee");
@@ -310,6 +389,20 @@ export function TaskStickerControls({ groups, hidden, deadline, completed = fals
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
+      {customsDeclaration && (
+        <Popover.Root open={menu?.kind === "customs"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs" } : current?.kind === "customs" ? null : current)}>
+          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(customsDeclaration)}`} className={`-order-1 mb-1 flex h-7 w-full basis-full items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 font-mono text-[11px] font-semibold text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
+            <ScrollText aria-hidden className="size-4 shrink-0 text-amber-300" />
+            <span className="rounded bg-amber-300 px-1 text-[10px] font-bold text-slate-950">ДТ</span>
+            <span className="truncate">{declarationText(customsDeclaration)}</span>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content aria-label="Стикер «Номер ДТ»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
+              <CustomsDeclarationEditor value={customsDeclaration} onSave={onCustomsDeclarationChange} onClose={() => setMenu((current) => current?.kind === "customs" ? null : current)} />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
           <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>
@@ -350,8 +443,8 @@ export function TaskStickerControls({ groups, hidden, deadline, completed = fals
         <Popover.Portal>
           <Popover.Content
             data-testid={addGroup || newDeadline ? undefined : "stickers-menu"}
-            aria-label={newDeadline ? "Стикер «Дедлайн»" : addGroup ? `Стикеры «${addGroup.name}»` : "Прикрепить стикер"}
-            className={newDeadline ? `${popupClass} w-max` : addGroup ? (addGroup.id === "assignee" ? assigneePopupClass : groupPopupClass) : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
+            aria-label={newCustoms ? "Стикер «Номер ДТ»" : newDeadline ? "Стикер «Дедлайн»" : addGroup ? `Стикеры «${addGroup.name}»` : "Прикрепить стикер"}
+            className={newDeadline || newCustoms ? `${popupClass} w-max` : addGroup ? (addGroup.id === "assignee" ? assigneePopupClass : groupPopupClass) : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
             sideOffset={6}
             align="start"
             collisionPadding={10}
@@ -360,11 +453,17 @@ export function TaskStickerControls({ groups, hidden, deadline, completed = fals
               skipAddFocus.current = false;
             }}
           >
-            {newDeadline ? (
+            {newCustoms ? (
+              <CustomsDeclarationEditor value={customsDeclaration ?? null} onSave={onCustomsDeclarationChange} onClose={() => setMenu((current) => current?.kind === "add" && current.customs ? null : current)} />
+            ) : newDeadline ? (
               <DeadlinePanel deadline={deadline} onSave={onDeadlineChange} onClose={() => setMenu((current) => current?.kind === "add" && current.deadline ? null : current)} />
             ) : addGroup ? groupActions(addGroup) : (
               <div>
                 <p className="px-3 pt-1 pb-2 font-semibold">Прикрепить стикер</p>
+                <button type="button" className={groupRowClass} onClick={() => setMenu({ kind: "add", customs: true })}>
+                  <ScrollText aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
+                  Номер ДТ
+                </button>
                 {canAddDeadline && <button type="button" className={groupRowClass} onClick={() => {
                   if (deadline.end) skipAddFocus.current = true;
                   setMenu(deadline.end ? { kind: "deadline" } : { kind: "add", deadline: true });

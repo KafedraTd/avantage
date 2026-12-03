@@ -104,6 +104,8 @@ export type BoardColumn = {
   created_at: string;
 };
 
+export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number };
+
 export type Task = {
   id: string;
   project_id: string;
@@ -117,6 +119,7 @@ export type Task = {
   due_start_time: string | null;
   due_time_zone: string | null;
   reminder_minutes: number | null;
+  customs_declaration?: CustomsDeclaration | null;
   assignee_id: string | null;
   assignee_ids?: string[];
   responsible_id: string | null;

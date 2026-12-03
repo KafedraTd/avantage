@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { Task } from "@prisma/client";
+import { Prisma, type Task } from "@prisma/client";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
@@ -7,6 +7,7 @@ import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { completionAutomation } from "@/server/board-settings";
+import { customsOfficeByCode } from "@/lib/customs-offices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,19 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 type ReminderSchedule = Pick<Task, "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
 const date = isoDate.nullable().optional();
+const customsDeclarationSchema = z.object({
+  officeCode: z.string().regex(/^\d{8}$/),
+  date: z.string().regex(/^\d{6}$/),
+  number: z.string().regex(/^\d{7}$/),
+  goodsCount: z.number().int().min(1).max(999),
+}).refine((value) => {
+  const day = Number(value.date.slice(0, 2));
+  const month = Number(value.date.slice(2, 4));
+  const year = 2000 + Number(value.date.slice(4, 6));
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && Boolean(customsOfficeByCode(value.officeCode));
+});
+
 const updateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().trim().max(10000).nullable().optional(),
@@ -31,6 +45,7 @@ const updateSchema = z.object({
   columnId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
+  customsDeclaration: customsDeclarationSchema.nullable().optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
@@ -123,6 +138,7 @@ export async function PATCH(request: Request, { params }: Context) {
       columnId?: string;
       projectId?: string;
       position?: number;
+      customsDeclaration?: Prisma.InputJsonValue | typeof Prisma.JsonNull;
     } = {};
     if (input.title !== undefined) data.title = input.title;
     if (input.description !== undefined) data.description = input.description || null;
@@ -138,6 +154,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
+    if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
 
     const targetProject = await prisma.project.findUnique({
       where: { id: targetProjectId },
