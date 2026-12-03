@@ -69,7 +69,7 @@ export function ChatPanel({ open, endpoint, title, subtitle, emptyText, profiles
   }
 
   return (
-    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-200", open ? "translate-x-0" : "translate-x-full")} aria-hidden={!open}>
+    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
