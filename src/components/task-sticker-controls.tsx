@@ -2,7 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, Settings, Tag, UserCircle } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Input } from "@/components/ui/input";
@@ -225,10 +225,11 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
 
 type OpenMenu = { kind: "add"; group?: string; deadline?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" };
 
-export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, completed = false, onDeadlineChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
+  completed?: boolean;
   onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
@@ -283,7 +284,11 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
     />;
   }
 
-  const now = new Date();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const zone = deadline.timeZone || currentTimeZone();
   const zoned = (date: string, time: string) => fromZonedTime(`${date}T${time}:00`, zone);
   const startAt = deadline.start ? zoned(deadline.start, deadline.startTime || "00:00") : null;
@@ -299,14 +304,15 @@ export function TaskStickerControls({ groups, hidden, deadline, onDeadlineChange
       remindAt = new Date(zoned(deadline.end, deadline.endTime).getTime() - deadline.reminderMinutes * 60_000);
     }
   }
-  const reminderStarted = Boolean(remindAt && now >= remindAt);
+  const overdue = Boolean(endAt && now > endAt && !completed);
+  const reminderStarted = Boolean(remindAt && now >= remindAt && !overdue);
   const reminderUrgency = remindAt && endAt && endAt > remindAt ? Math.max(0, Math.min(1, (endAt.getTime() - now.getTime()) / (endAt.getTime() - remindAt.getTime()))) : 1;
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
-          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${cardButtonFocus}`}>
+          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>
             {reminderStarted && <span aria-hidden className="absolute inset-0 bg-blue-800/10" />}
             {progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-blue-800/25" style={{ width: `${progress}%` }} />}
             <CalendarDays aria-hidden className="relative z-10 size-4 shrink-0" />

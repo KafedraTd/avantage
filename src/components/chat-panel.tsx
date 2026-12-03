@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Link2, List, Paperclip, Search, Send, Smile, Bell, Star, Strikethrough, X } from "lucide-react";
+import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Link2, List, Paperclip, Search, Send, Smile, Bell, Star, Strikethrough, Underline, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
@@ -32,20 +32,21 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 
 
 function renderInline(text: string, keyPrefix = ""): ReactNode[] {
-  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
+  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|__[^_\n]+__)/g).map((part, index) => {
     const key = `${keyPrefix}${index}`;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
     if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</strong>;
     if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`)}</em>;
     if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</s>;
+    if (part.startsWith("__") && part.endsWith("__")) return <u key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</u>;
     return part;
   });
 }
 
 function renderFormatted(content: string) {
   return content.split("\n").map((line, lineIndex, lines) => <span key={lineIndex}>
-    {line.startsWith("- ") ? <span className="flex gap-1"><span>•</span><span>{renderInline(line.slice(2))}</span></span> : renderInline(line)}
+    {line.startsWith("- ") || line.startsWith("• ") ? <span className="flex gap-1"><span className="font-bold">•</span><span>{renderInline(line.slice(2))}</span></span> : renderInline(line)}
     {lineIndex < lines.length - 1 ? "\n" : ""}
   </span>);
 }
@@ -63,6 +64,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [filesOnly, setFilesOnly] = useState(false);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
+  const [formattingOpen, setFormattingOpen] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -106,6 +108,13 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, open]);
 
+  useEffect(() => {
+    const area = textRef.current;
+    if (!area) return;
+    area.style.height = "0px";
+    area.style.height = `${area.value ? Math.max(40, area.scrollHeight) : 40}px`;
+  }, [text, open, endpoint]);
+
   function insertAtCursor(value: string) {
     const area = textRef.current;
     if (!area) return setText((current) => current + value);
@@ -148,11 +157,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       const lineEnd = nextLineBreak === -1 ? text.length : nextLineBreak;
       const line = text.slice(lineStart, lineEnd);
       if (!line.trim()) {
-        setText(`${text.slice(0, rawStart)}- ${text.slice(rawStart)}`);
+        setText(`${text.slice(0, rawStart)}• ${text.slice(rawStart)}`);
         window.setTimeout(() => { area?.focus(); if (area) area.selectionStart = area.selectionEnd = rawStart + 2; });
         return;
       }
-      const formattedLine = line.startsWith("- ") ? line : `- ${line}`;
+      const formattedLine = line.startsWith("• ") ? line : line.startsWith("- ") ? `• ${line.slice(2)}` : `• ${line}`;
       setText(`${text.slice(0, lineStart)}${formattedLine}${text.slice(lineEnd)}`);
       return;
     }
@@ -160,7 +169,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const endIndex = text.indexOf("\n", rawEnd);
     const end = endIndex === -1 ? text.length : endIndex;
     const selected = text.slice(start, end);
-    const formatted = selected.split("\n").map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\n");
+    const formatted = selected.split("\n").map((line) => line.startsWith("• ") ? line : line.startsWith("- ") ? `• ${line.slice(2)}` : `• ${line}`).join("\n");
     setText(`${text.slice(0, start)}${formatted}${text.slice(end)}`);
   }
 
@@ -260,26 +269,28 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       <form onSubmit={send} className="border-t border-slate-200 p-4">
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
-        <div className="mb-2 flex items-center gap-1">
-          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-slate-100"><Bold className="size-4" /></button>
-          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-slate-100"><Italic className="size-4" /></button>
-          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-slate-100"><Strikethrough className="size-4" /></button>
-          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={addLink} className="rounded p-1.5 hover:bg-slate-100"><Link2 className="size-4" /></button>
-          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="rounded p-1.5 hover:bg-slate-100"><List className="size-4" /></button>
+        {formattingOpen && <div className="mb-2 flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-white"><Bold className="size-4" /></button>
+          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-white"><Italic className="size-4" /></button>
+          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-white"><Strikethrough className="size-4" /></button>
+          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => wrapSelection("__")} className="rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
+          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={addLink} className="rounded p-1.5 hover:bg-white"><Link2 className="size-4" /></button>
+          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
+        </div>}
+        <div className="flex items-end rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-slate-300" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
+          <button type="button" aria-label="Форматирование текста" title="Форматирование текста" onClick={() => setFormattingOpen((current) => !current)} className={cn("m-1 rounded p-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100", formattingOpen && "bg-blue-50 text-blue-700")}>Aa</button>
           <div className="relative">
-            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="rounded p-1.5 hover:bg-slate-100"><Smile className="size-4" /></button>
+            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="m-1 rounded p-1.5 text-slate-500 hover:bg-slate-100"><Smile className="size-4" /></button>
             {emojiOpen && <div className="absolute bottom-9 left-0 z-10 grid w-48 grid-cols-6 gap-1 rounded-xl border bg-white p-2 shadow-lg">{["😀","😉","😂","😍","👍","🙏","🔥","🎉","✅","⭐","💡","❤️"].map((emoji) => <button key={emoji} type="button" className="rounded p-1 text-lg hover:bg-slate-100" onClick={() => { insertAtCursor(emoji); setEmojiOpen(false); }}>{emoji}</button>)}</div>}
           </div>
-          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="rounded p-1.5 hover:bg-slate-100"><Paperclip className="size-4" /></button>
-        </div>
-        <div className="flex items-end gap-2" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
-          <Textarea ref={textRef} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="max-h-32 min-h-11 flex-1 resize-y" onKeyDown={(event) => {
+          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="m-1 rounded p-1.5 text-slate-500 hover:bg-slate-100"><Paperclip className="size-4" /></button>
+          <Textarea ref={textRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="min-h-0 flex-1 resize-none overflow-hidden border-0 px-1 py-2 leading-5 focus-visible:ring-0" style={{ minHeight: 40 }} onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
           }} />
-          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)}>{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
+          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)} className="m-1 size-8 shrink-0">{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
         </div>
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { void addFiles(event.target.files ?? []); event.target.value = ""; }} />
       </form>

@@ -6,7 +6,8 @@ export function visibleChatText(content: string) {
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/~~([^~\n]+)~~/g, "$1")
-    .replace(/^- /gm, "");
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/^[-•] /gm, "");
 }
 
 export function chatSearchText(content: string, attachments: ChatAttachmentInput[] = []) {

@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
@@ -135,6 +135,7 @@ export default function ProjectBoardPage() {
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [chatListOpen, setChatListOpen] = useState(false);
   const [chatProjects, setChatProjects] = useState<Project[]>([]);
+  const [dropIndicator, setDropIndicator] = useState<{ columnId: string; beforeTaskId: string | null } | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
   const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
@@ -379,7 +380,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function reorderTask(taskId: string, targetColumn: BoardColumn, beforeTaskId?: string) {
+  async function reorderTask(taskId: string, targetColumn: BoardColumn, beforeTaskId?: string | null) {
     const task = tasks.find((item) => item.id === taskId);
     if (!task || beforeTaskId === taskId) return;
     const ordered = tasks
@@ -615,6 +616,16 @@ export default function ProjectBoardPage() {
     }
   }
 
+  function showDropIndicator(next: { columnId: string; beforeTaskId: string | null }) {
+    setDropIndicator((current) => current?.columnId === next.columnId && current.beforeTaskId === next.beforeTaskId ? current : next);
+  }
+
+  function taskDropPosition(event: DragEvent<HTMLDivElement>, columnTasks: Task[], taskIndex: number) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    return after ? columnTasks[taskIndex + 1]?.id ?? null : columnTasks[taskIndex].id;
+  }
+
   function onTaskDragStart(event: DragEvent<HTMLDivElement>, taskId: string) {
     event.dataTransfer.setData("text/plain", taskId);
     event.dataTransfer.effectAllowed = "move";
@@ -622,10 +633,11 @@ export default function ProjectBoardPage() {
 
   async function onColumnDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumn) {
     event.preventDefault();
+    setDropIndicator(null);
     const taskId = event.dataTransfer.getData("text/plain");
     const task = tasks.find((item) => item.id === taskId);
     if (!task) return;
-    await reorderTask(taskId, targetColumn);
+    await reorderTask(taskId, targetColumn, null);
   }
 
   async function saveMember(memberId: string, patch: { role?: ProjectRole; department?: string; position?: string }) {
@@ -771,7 +783,7 @@ export default function ProjectBoardPage() {
               return (
                 <section
                   key={column.id}
-                  onDragOver={(event) => event.preventDefault()}
+                  onDragOver={(event) => { event.preventDefault(); showDropIndicator({ columnId: column.id, beforeTaskId: null }); }}
                   onDrop={(event) => onColumnDrop(event, column)}
                   style={{ backgroundColor: softBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
                   className="relative flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
@@ -832,7 +844,7 @@ export default function ProjectBoardPage() {
                   <ColumnTaskForm requiredGroups={requiredStickerGroups} requiredSystems={requiredSystemGroups} stickerGroups={cardStickerGroups} templates={templates} onCreate={(title, values) => createTask(column.id, title, values)} />
 
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
-                    {columnTasks.map((task) => {
+                    {columnTasks.map((task, taskIndex) => {
                       const availableTransferRules = transferRules.filter((rule) => rule.can_execute !== false && (rule.source_column_ids.length === 0 || rule.source_column_ids.includes(task.column_id)));
                       const assignedStickerIds = [
                         ...(task.sticker_ids ?? []),
@@ -840,15 +852,23 @@ export default function ProjectBoardPage() {
                         ...(task.priority ? [`priority:${task.priority}`] : []),
                       ];
                       return (
+                        <Fragment key={task.id}>
+                        {dropIndicator?.columnId === column.id && dropIndicator.beforeTaskId === task.id && <div className="pointer-events-none -my-0.5 h-1 rounded-full bg-blue-500 shadow-[0_0_0_1px_rgb(255_255_255/0.7)]" />}
                         <div
-                          key={task.id}
                           draggable
                           onDragStart={(event) => onTaskDragStart(event, task.id)}
-                          onDragOver={(event) => event.preventDefault()}
+                          onDragEnd={() => setDropIndicator(null)}
+                          onDragOver={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            showDropIndicator({ columnId: column.id, beforeTaskId: taskDropPosition(event, columnTasks, taskIndex) });
+                          }}
                           onDrop={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
-                            void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
+                            const beforeTaskId = taskDropPosition(event, columnTasks, taskIndex);
+                            setDropIndicator(null);
+                            void reorderTask(event.dataTransfer.getData("text/plain"), column, beforeTaskId);
                           }}
                           onClick={() => setChatTarget({ kind: "task", taskId: task.id })}
                           style={{ backgroundColor: task.color }}
@@ -939,6 +959,7 @@ export default function ProjectBoardPage() {
                                 groups={cardStickerGroups}
                                 hidden={hiddenStickerFilters}
                                 deadline={taskDeadline(task)}
+                                completed={Boolean(task.completed_at)}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
                                 assignedIds={assignedStickerIds}
                                 onChange={(group, sticker, assigned) => {
@@ -959,8 +980,10 @@ export default function ProjectBoardPage() {
                             </div>
                           </div>
                         </div>
+                        </Fragment>
                       );
                     })}
+                    {dropIndicator?.columnId === column.id && dropIndicator.beforeTaskId === null && <div className="pointer-events-none -my-0.5 h-1 rounded-full bg-blue-500 shadow-[0_0_0_1px_rgb(255_255_255/0.7)]" />}
                   </div>
 
                 </section>
