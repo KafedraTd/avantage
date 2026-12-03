@@ -1,0 +1,238 @@
+import { NextResponse } from "next/server";
+import { Prisma, type Task } from "@prisma/client";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
+import { publishProjectEvent } from "@/server/events";
+import { prisma } from "@/server/prisma";
+import { serializeTask } from "@/server/serializers";
+import { completionAutomation } from "@/server/board-settings";
+import { customsOfficeByCode } from "@/lib/customs-offices";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Context = { params: Promise<{ id: string }> };
+type ReminderSchedule = Pick<Task, "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
+const date = isoDate.nullable().optional();
+const customsDeclarationSchema = z.object({
+  officeCode: z.string().regex(/^\d{8}$/),
+  date: z.string().regex(/^\d{6}$/),
+  number: z.string().regex(/^\d{7}$/),
+  goodsCount: z.number().int().min(1).max(999),
+}).refine((value) => {
+  const day = Number(value.date.slice(0, 2));
+  const month = Number(value.date.slice(2, 4));
+  const year = 2000 + Number(value.date.slice(4, 6));
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && Boolean(customsOfficeByCode(value.officeCode));
+});
+
+const updateSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  description: z.string().trim().max(10000).nullable().optional(),
+  priority: z.enum(["low", "medium", "high", "urgent"]).nullable().optional(),
+  dueDate: date,
+  dueStartDate: date,
+  deadline: deadlineSchema.optional(),
+  assigneeId: z.string().uuid().nullable().optional(),
+  assigneeIds: z.array(z.string().uuid()).max(50).optional(),
+  responsibleId: z.string().uuid().nullable().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  coverUrl: z.string().max(1500000).nullable().optional().refine((value) => value == null || value.startsWith("data:image/jpeg;base64,"), { message: "Недопустимый формат обложки" }),
+  completed: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  columnId: z.string().uuid().optional(),
+  projectId: z.string().uuid().optional(),
+  position: z.number().int().min(0).optional(),
+  customsDeclaration: customsDeclarationSchema.nullable().optional(),
+}).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
+  !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
+  (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
+{ path: ["dueStartDate"], message: "Проверьте даты и исполнителей задачи" });
+
+function sameMembers(left: string[], right: string[]) {
+  return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
+}
+
+async function loadAccessibleTask(taskId: string, userId: string) {
+  const task = await prisma.task.findUnique({ where: { id: taskId }, include: { stickers: true, assignees: true } });
+  if (!task) return { task: null, membership: null };
+  const membership = await requireMembership(task.projectId, userId);
+  return { task, membership };
+}
+
+export async function GET(_request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const { task, membership } = await loadAccessibleTask(id, user.id);
+    if (!task) return badRequest("Задача не найдена", 404);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+    return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) } });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить задачу");
+  }
+}
+
+export async function PATCH(request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const { task, membership } = await loadAccessibleTask(id, user.id);
+    if (!task) return badRequest("Задача не найдена", 404);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+
+    const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      const deadlineIssue = parsed.error.issues.find((issue) => issue.path[0] === "deadline");
+      return badRequest(deadlineIssue ? "Проверьте даты, время и интервал напоминания" : "Некорректные данные задачи");
+    }
+    const input = parsed.data;
+    const requestedAssigneeIds = input.assigneeIds !== undefined
+      ? [...new Set(input.assigneeIds)]
+      : input.assigneeId !== undefined
+        ? (input.assigneeId ? [input.assigneeId] : [])
+        : undefined;
+
+    const targetProjectId = input.projectId ?? task.projectId;
+    if (input.projectId && input.projectId !== task.projectId) {
+      if (!input.columnId) return badRequest("Для перемещения в другой проект выберите колонку", 400);
+      const targetMembership = await requireMembership(input.projectId, user.id);
+      if (!targetMembership) return badRequest("Нет доступа к целевому проекту", 403);
+    }
+    if (input.columnId) {
+      const column = await prisma.boardColumn.findFirst({ where: { id: input.columnId, projectId: targetProjectId } });
+      if (!column) return badRequest("Колонка не найдена в целевом проекте", 404);
+    }
+    if (requestedAssigneeIds?.length) {
+      const count = await prisma.projectMember.count({ where: { projectId: targetProjectId, userId: { in: requestedAssigneeIds } } });
+      if (count !== requestedAssigneeIds.length) return badRequest("Исполнитель должен быть участником проекта", 400);
+    }
+    if (input.responsibleId) {
+      const member = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: targetProjectId, userId: input.responsibleId } } });
+      if (!member) return badRequest("Ответственный должен быть участником проекта", 400);
+    }
+
+    const data: {
+      title?: string;
+      description?: string | null;
+      priority?: "low" | "medium" | "high" | "urgent" | null;
+      dueDate?: Date | null;
+      dueStartDate?: Date | null;
+      dueTime?: string | null;
+      dueStartTime?: string | null;
+      dueTimeZone?: string | null;
+      reminderMinutes?: number | null;
+      remindAt?: Date | null;
+      reminderDismissed?: boolean;
+      reminderRevision?: { increment: number };
+      assigneeId?: string | null;
+      responsibleId?: string | null;
+      color?: string;
+      coverUrl?: string | null;
+      completedAt?: Date | null;
+      archivedAt?: Date | null;
+      columnId?: string;
+      projectId?: string;
+      position?: number;
+      customsDeclaration?: Prisma.InputJsonValue | typeof Prisma.JsonNull;
+    } = {};
+    if (input.title !== undefined) data.title = input.title;
+    if (input.description !== undefined) data.description = input.description || null;
+    if (input.priority !== undefined) data.priority = input.priority;
+    if (input.deadline || input.dueDate !== undefined) {
+      const deadline = deadlineWriteData(input.deadline ?? { end: input.dueDate ?? null, start: input.dueStartDate ?? null });
+      Object.assign(data, deadline);
+    }
+    if (input.responsibleId !== undefined) data.responsibleId = input.responsibleId;
+    if (input.color !== undefined) data.color = input.color;
+    if (input.coverUrl !== undefined) data.coverUrl = input.coverUrl;
+    if (input.completed !== undefined) data.completedAt = input.completed ? new Date() : null;
+    if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
+    if (input.columnId !== undefined) data.columnId = input.columnId;
+    if (input.position !== undefined) data.position = input.position;
+    if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
+
+    const targetProject = await prisma.project.findUnique({
+      where: { id: targetProjectId },
+      select: { moveCompletedEnabled: true, moveCompletedColumnId: true, completeOnMoveEnabled: true, completeOnMoveColumnIds: true, archiveCompleted: true },
+    });
+    const validTargetColumns = new Set((await prisma.boardColumn.findMany({ where: { projectId: targetProjectId }, select: { id: true } })).map((column) => column.id));
+    if (targetProject) {
+      const automated = completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { completed: input.completed, columnId: input.columnId && input.columnId !== task.columnId ? input.columnId : undefined });
+      Object.assign(data, automated);
+    }
+
+    const movingProject = targetProjectId !== task.projectId;
+    const updated = await prisma.$transaction(async (tx) => {
+      const lockTask = movingProject || data.remindAt !== undefined || requestedAssigneeIds !== undefined;
+      const [current] = lockTask ? await tx.$queryRaw<ReminderSchedule[]>`
+        SELECT remind_at AS "remindAt", due_date AS "dueDate", due_time AS "dueTime",
+          due_time_zone AS "dueTimeZone", reminder_minutes AS "reminderMinutes" FROM tasks
+        WHERE id = ${id}::uuid AND project_id = ${task.projectId}::uuid FOR UPDATE
+      ` : [];
+      if (lockTask && !current) return null;
+      const currentAssignees = lockTask
+        ? (await tx.taskAssignee.findMany({ where: { taskId: id }, select: { userId: true }, orderBy: { createdAt: "asc" } })).map((assignee) => assignee.userId)
+        : [];
+      const targetMemberIds = movingProject
+        ? new Set((await tx.projectMember.findMany({ where: { projectId: targetProjectId }, select: { userId: true } })).map((member) => member.userId))
+        : null;
+      const finalAssigneeIds = movingProject
+        ? (requestedAssigneeIds ?? currentAssignees).filter((assigneeId) => targetMemberIds!.has(assigneeId))
+        : requestedAssigneeIds;
+      const assigneesChanged = finalAssigneeIds !== undefined && !sameMembers(finalAssigneeIds, currentAssignees);
+      if (finalAssigneeIds !== undefined) data.assigneeId = finalAssigneeIds[0] ?? null;
+
+      const scheduleChanged = current && data.remindAt !== undefined && (
+        current.remindAt?.getTime() !== data.remindAt?.getTime() ||
+        current.dueDate?.getTime() !== data.dueDate?.getTime() ||
+        current.dueTime !== data.dueTime ||
+        current.dueTimeZone !== data.dueTimeZone ||
+        current.reminderMinutes !== data.reminderMinutes
+      );
+      const resetReminder = { reminderDismissed: false, reminderRevision: { increment: 1 } };
+      if ((data.remindAt || current?.remindAt) && scheduleChanged) Object.assign(data, resetReminder);
+
+      const writeData = movingProject ? {
+        ...data,
+        projectId: targetProjectId,
+        responsibleId: input.responsibleId !== undefined ? input.responsibleId : (task.responsibleId && targetMemberIds!.has(task.responsibleId) ? task.responsibleId : null),
+      } : data;
+      if ((data.remindAt || current?.remindAt) && scheduleChanged) await tx.taskReminderDismissal.deleteMany({ where: { taskId: id } });
+      const guarded = await tx.task.updateMany({ where: { id, projectId: task.projectId }, data: writeData });
+      if (!guarded.count) return null;
+      if (assigneesChanged && finalAssigneeIds) {
+        await tx.taskAssignee.deleteMany({ where: { taskId: id } });
+        if (finalAssigneeIds.length) await tx.taskAssignee.createMany({ data: finalAssigneeIds.map((userId) => ({ taskId: id, userId })) });
+      }
+      if (movingProject) await tx.taskSticker.deleteMany({ where: { taskId: id } });
+      return tx.task.findUnique({ where: { id }, include: { stickers: true, assignees: true } });
+    });
+    if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
+    publishProjectEvent(task.projectId);
+    if (movingProject) publishProjectEvent(targetProjectId);
+    return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
+  } catch (error) {
+    return errorResponse(error, "Не удалось обновить задачу");
+  }
+}
+
+export async function DELETE(_request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const { task, membership } = await loadAccessibleTask(id, user.id);
+    if (!task) return badRequest("Задача не найдена", 404);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+    await prisma.task.delete({ where: { id } });
+    publishProjectEvent(task.projectId);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return errorResponse(error, "Не удалось удалить задачу");
+  }
+}

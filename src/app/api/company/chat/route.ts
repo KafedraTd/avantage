@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
+import { resolveReplyTo } from "@/server/comments";
+import { prisma } from "@/server/prisma";
+import { serializeComment } from "@/server/serializers";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
+const replySchema = z.object({ id: z.uuid() });
+const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]), replyTo: replySchema.nullable().optional() }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const membership = await requireCompanyMembership(user.id);
+    if (!membership) return badRequest("Нет доступа к чату компании", 403);
+    const { q, filesOnly } = chatQueryParams(request);
+    const comments = (await prisma.comment.findMany({ where: { scope: "company", ...chatSearchWhere(q, filesOnly) }, orderBy: { createdAt: "desc" }, take: q || filesOnly ? 200 : 500 })).reverse();
+    return NextResponse.json({ comments: comments.map(serializeComment) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить чат компании");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const membership = await requireCompanyMembership(user.id);
+    if (!membership) return badRequest("Нет доступа к чату компании", 403);
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Введите сообщение или приложите файл");
+    const replyTo = parsed.data.replyTo ? await resolveReplyTo(parsed.data.replyTo.id, user.id, { scope: "company" }) : undefined;
+    if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
+    const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
+    return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error, "Не удалось отправить сообщение");
+  }
+}

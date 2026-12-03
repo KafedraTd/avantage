@@ -1,0 +1,448 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectRole {
+  owner
+  manager
+  member
+}
+
+enum Priority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum SystemStickerGroup {
+  assignee
+  deadline
+  priority
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  email         String   @unique
+  fullName      String?  @map("full_name")
+  avatarUrl     String?  @map("avatar_url")
+  passwordHash  String   @map("password_hash")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  sessions          Session[]
+  companyMembership CompanyMember?
+  chatFavorites     ChatFavorite[]
+  chatMutes         ChatMute[]
+  memberships       ProjectMember[]
+  ownedProjects     Project[]           @relation("ProjectOwner")
+  projectFolders    ProjectFolder[]
+  createdTasks      Task[]              @relation("TaskCreator")
+  assignedTasks     Task[]              @relation("TaskAssignee")
+  comments          Comment[]
+  sentInvitations   ProjectInvitation[] @relation("InvitationSender")
+  responsibleTasks  Task[]              @relation("TaskResponsible")
+  taskAssignments   TaskAssignee[]
+  projectBackgrounds ProjectBackground[]
+  reminderDismissals TaskReminderDismissal[]
+
+  @@map("users")
+}
+
+model CompanyMember {
+  userId    String   @id @map("user_id") @db.Uuid
+  role      String   @default("member")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("company_members")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  color       String   @default("#2563eb")
+  backgroundUrl String? @map("background_url") @db.Text
+  ownerId     String   @map("owner_id") @db.Uuid
+  folderId    String?  @map("folder_id") @db.Uuid
+  moveCompletedEnabled Boolean @default(false) @map("move_completed_enabled")
+  moveCompletedColumnId String? @map("move_completed_column_id") @db.Uuid
+  completeOnMoveEnabled Boolean @default(false) @map("complete_on_move_enabled")
+  completeOnMoveColumnIds String[] @default([]) @map("complete_on_move_column_ids")
+  archiveCompleted Boolean @default(false) @map("archive_completed")
+  showColumnTaskCount Boolean @default(true) @map("show_column_task_count")
+  showCommentCount Boolean @default(false) @map("show_comment_count")
+  showTaskId Boolean @default(false) @map("show_task_id")
+  publicLinkEnabled Boolean @default(false) @map("public_link_enabled")
+  publicLinkToken String? @unique @map("public_link_token")
+  publicShowAllColumns Boolean @default(true) @map("public_show_all_columns")
+  publicVisibleColumnIds String[] @default([]) @map("public_visible_column_ids")
+  publicTheme String @default("light") @map("public_theme")
+  publicLanguage String @default("ru") @map("public_language")
+  publicBackgroundMode String @default("project") @map("public_background_mode")
+  publicBackgroundUrl String? @map("public_background_url") @db.Text
+  departmentOptions String[] @default([]) @map("department_options")
+  positionOptions String[] @default([]) @map("position_options")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  folder      ProjectFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  members     ProjectMember[]
+  columns     BoardColumn[]
+  backgrounds ProjectBackground[]
+  taskTemplates TaskTemplate[]
+  transferRules TaskTransferRule[]
+  tasks       Task[]
+  invitations ProjectInvitation[]
+  stickers    Sticker[]
+  comments    Comment[]
+  chatFavorites ChatFavorite[]
+  hiddenStickerFilters BoardHiddenStickerFilter[]
+  stickerAutomations BoardStickerAutomation[]
+  systemStickerAutomations BoardSystemStickerAutomation[]
+
+  @@index([ownerId])
+  @@index([folderId])
+  @@map("projects")
+}
+
+model ProjectFolder {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  ownerId   String   @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([ownerId])
+  @@map("project_folders")
+}
+
+model ProjectMember {
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role       ProjectRole @default(member)
+  department String      @default("Основной отдел")
+  position   String      @default("")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model BoardHiddenStickerFilter {
+  projectId String @map("project_id") @db.Uuid
+  filterKey String @map("filter_key")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, filterKey])
+  @@map("board_hidden_sticker_filters")
+}
+
+model BoardStickerAutomation {
+  projectId        String  @map("project_id") @db.Uuid
+  groupName        String  @map("group_name")
+  requireOnCreate  Boolean @default(false) @map("require_on_create")
+  defaultStickerId String? @map("default_sticker_id") @db.Uuid
+
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  defaultSticker Sticker? @relation(fields: [defaultStickerId], references: [id], onDelete: SetNull)
+
+  @@id([projectId, groupName])
+  @@index([defaultStickerId])
+  @@map("board_sticker_automations")
+}
+
+model BoardSystemStickerAutomation {
+  projectId       String             @map("project_id") @db.Uuid
+  group           SystemStickerGroup
+  requireOnCreate Boolean            @default(false) @map("require_on_create")
+  defaultValue    String?            @map("default_value")
+  timeZone        String?            @map("time_zone")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, group])
+  @@map("board_system_sticker_automations")
+}
+
+model ProjectInvitation {
+  id          String      @id @default(uuid()) @db.Uuid
+  token       String      @unique
+  email       String
+  role        ProjectRole @default(member)
+  projectId   String      @map("project_id") @db.Uuid
+  invitedById String      @map("invited_by_id") @db.Uuid
+  expiresAt   DateTime    @map("expires_at")
+  acceptedAt  DateTime?   @map("accepted_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invitedBy User    @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([email])
+  @@map("project_invitations")
+}
+
+
+model ProjectBackground {
+  projectId String   @map("project_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  url       String?  @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@map("project_backgrounds")
+}
+
+
+model TaskTransferRule {
+  id                    String   @id @default(uuid()) @db.Uuid
+  projectId             String   @map("project_id") @db.Uuid
+  name                  String
+  targetProjectId       String   @map("target_project_id") @db.Uuid
+  targetColumnId        String   @map("target_column_id") @db.Uuid
+  sourceColumnIds       Json     @default("[]") @map("source_column_ids")
+  removeAssignees       Boolean  @default(false) @map("remove_assignees")
+  removeAssigneesMode   String   @default("all") @map("remove_assignees_mode")
+  removeAssigneeIds     Json     @default("[]") @map("remove_assignee_ids")
+  addAssigneeIds        Json     @default("[]") @map("add_assignee_ids")
+  removeStickers        Boolean  @default(false) @map("remove_stickers")
+  removeStickersMode    String   @default("all") @map("remove_stickers_mode")
+  removeStickerIds      Json     @default("[]") @map("remove_sticker_ids")
+  addStickerIds         Json     @default("[]") @map("add_sticker_ids")
+  position              Int      @default(0)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, position])
+  @@map("task_transfer_rules")
+}
+
+model TaskTemplate {
+  id            String    @id @default(uuid()) @db.Uuid
+  projectId     String    @map("project_id") @db.Uuid
+  name          String
+  description   String?
+  priority      Priority?
+  responsibleId String?   @map("responsible_id") @db.Uuid
+  assigneeIds   Json      @default("[]") @map("assignee_ids")
+  stickerIds    Json      @default("[]") @map("sticker_ids")
+  position      Int       @default(0)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, position])
+  @@map("task_templates")
+}
+
+model BoardColumn {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  title     String
+  position  Int      @default(0)
+  color     String   @default("#64748b")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([projectId, position])
+  @@map("columns")
+}
+
+model Task {
+  id          String    @id @default(uuid()) @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  columnId    String    @map("column_id") @db.Uuid
+  title       String
+  description String?
+  priority    Priority?
+  dueDate     DateTime? @map("due_date") @db.Date
+  dueStartDate DateTime? @map("due_start_date") @db.Date
+  dueTime       String?   @map("due_time") @db.VarChar(5)
+  dueStartTime  String?   @map("due_start_time") @db.VarChar(5)
+  dueTimeZone   String?   @map("due_time_zone")
+  reminderMinutes Int?   @map("reminder_minutes")
+  remindAt      DateTime? @map("remind_at") @db.Timestamptz(3)
+  reminderDismissed Boolean @default(false) @map("reminder_dismissed")
+  reminderRevision Int      @default(0) @map("reminder_revision")
+  customsDeclaration Json?  @map("customs_declaration")
+  assigneeId  String?   @map("assignee_id") @db.Uuid
+  responsibleId String?  @map("responsible_id") @db.Uuid
+  color       String    @default("#ffffff")
+  coverUrl    String?   @map("cover_url") @db.Text
+  completedAt DateTime? @map("completed_at")
+  archivedAt  DateTime? @map("archived_at")
+  position    Int       @default(0)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  column    BoardColumn @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  assignee    User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  responsible User?     @relation("TaskResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  createdBy   User      @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  comments  Comment[]
+  stickers  TaskSticker[]
+  assignees TaskAssignee[]
+  reminderDismissals TaskReminderDismissal[]
+  chatFavorites ChatFavorite[]
+
+  @@index([projectId])
+  @@index([columnId, position])
+  @@index([assigneeId])
+  @@index([assigneeId, remindAt])
+  @@index([responsibleId])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId    String   @map("task_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+
+model TaskReminderDismissal {
+  taskId           String   @map("task_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  reminderRevision Int      @map("reminder_revision")
+  remindAt         DateTime @map("remind_at") @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId, reminderRevision])
+  @@index([userId])
+  @@map("task_reminder_dismissals")
+}
+
+model ChatMute {
+  userId  String @map("user_id") @db.Uuid
+  chatKey String @map("chat_key")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chatKey])
+  @@map("chat_mutes")
+}
+
+model ChatFavorite {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  chatKey   String   @map("chat_key")
+  scope     String
+  projectId String?  @map("project_id") @db.Uuid
+  taskId    String?  @map("task_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chatKey])
+  @@index([userId])
+  @@map("chat_favorites")
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  scope     String   @default("task")
+  taskId    String?  @map("task_id") @db.Uuid
+  projectId String?  @map("project_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  content   String
+  attachments Json @default("[]")
+  attachmentCount Int @default(0) @map("attachment_count")
+  searchText String @default("") @map("search_text")
+  replyTo Json? @map("reply_to")
+  reactions Json @default("[]")
+  pinnedLabel String? @map("pinned_label")
+  pinnedAt DateTime? @map("pinned_at")
+  editedAt DateTime? @map("edited_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([scope, taskId, createdAt])
+  @@index([scope, projectId, createdAt])
+  @@index([scope, createdAt])
+  @@index([scope, attachmentCount])
+  @@map("comments")
+}
+
+model Sticker {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String
+  color     String   @default("#dbeafe")
+  icon      String?
+  groupName String   @default("Общие") @map("group_name")
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   TaskSticker[]
+  automations BoardStickerAutomation[]
+
+  @@index([projectId])
+  @@map("stickers")
+}
+
+model TaskSticker {
+  taskId    String   @map("task_id") @db.Uuid
+  stickerId String   @map("sticker_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task    Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  sticker Sticker @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, stickerId])
+  @@index([stickerId])
+  @@map("task_stickers")
+}

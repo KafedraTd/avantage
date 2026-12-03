@@ -1,15 +1,17 @@
 # Деплой на VPS «Бегет»
 
-## Вариант архитектуры
+## Архитектура
 
-Рекомендуемый первый вариант:
+Production-вариант полностью self-hosted:
 
-- Next.js-приложение работает в Docker на VPS «Бегет»;
-- Supabase используется как управляемый сервис;
-- домен проксируется через Nginx;
+- Next.js-приложение в Docker;
+- PostgreSQL в Docker на том же VPS;
+- Prisma migrations применяются отдельным одноразовым контейнером `migrate`;
+- realtime работает через Server-Sent Events внутри Next.js, отдельный Redis/Kafka не нужен;
+- Nginx проксирует домен на приложение;
 - HTTPS выпускается через Certbot/Let's Encrypt.
 
-Так быстрее запустить MVP. Если требуется хранить всю инфраструктуру только на российском VPS, Supabase можно позже перенести в self-hosted вариант, но это отдельный этап: PostgreSQL, GoTrue, PostgREST, Storage, Realtime и резервное копирование.
+Важно: SSE-синхронизация рассчитана на один запущенный экземпляр приложения. Для слабого VPS и команды это подходящий лёгкий вариант. Если позже понадобится несколько экземпляров приложения за балансировщиком, SSE потребует общий pub/sub слой.
 
 ## 1. Подготовка VPS
 
@@ -39,19 +41,25 @@ cp .env.example .env
 nano .env
 ```
 
-Заполните:
+Для локального запуска значений по умолчанию достаточно, но на сервере обязательно замените пароль PostgreSQL. Проще всего использовать длинный случайный пароль только из латинских букв и цифр — тогда его не нужно дополнительно URL-кодировать:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_ANON_KEY
+POSTGRES_USER=avantage
+POSTGRES_PASSWORD=сложный-случайный-пароль
+POSTGRES_DB=avantage
+DATABASE_URL=postgresql://avantage:сложный-случайный-пароль@localhost:5432/avantage?schema=public
+COOKIE_SECURE=true
 ```
 
-Важно: `NEXT_PUBLIC_*` переменные встраиваются в браузерный bundle на этапе сборки, поэтому после их изменения нужно пересобрать контейнер.
+`DATABASE_URL` в `.env` важен в основном для локальных команд Prisma. Если всё же используете в пароле специальные символы, в `DATABASE_URL` их нужно percent-encode. `COOKIE_SECURE=true` включайте на сервере после настройки HTTPS; для локального HTTP запуска оставьте `false`. Внутри Docker приложение и миграции используют внутренний адрес `db:5432` и сами безопасно кодируют логин/пароль.
+
+PostgreSQL опубликован только на `127.0.0.1:5432`, поэтому внешние клиенты из сети не смогут подключиться к базе напрямую. Для ручного доступа с другого компьютера используйте SSH-туннель.
 
 ## 4. Запуск
 
 ```bash
 docker compose up -d --build
+docker compose ps
 docker compose logs -f crm
 ```
 
@@ -60,6 +68,8 @@ docker compose logs -f crm
 ```bash
 curl -I http://127.0.0.1:3000
 ```
+
+После запуска откройте сайт и зарегистрируйте первого пользователя.
 
 ## 5. Nginx и домен
 
@@ -81,9 +91,12 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
     }
 }
 ```
+
+`proxy_read_timeout` важен для долгоживущих SSE-подключений.
 
 Активация:
 
@@ -94,16 +107,7 @@ sudo systemctl reload nginx
 sudo certbot --nginx -d crm.example.ru
 ```
 
-## 6. Supabase
-
-1. В SQL Editor выполните `supabase/migrations/0001_init.sql`.
-2. В Authentication → Sign In / Providers включите Email.
-3. В Authentication → URL Configuration добавьте:
-   - Site URL: `https://crm.example.ru`
-   - Redirect URL: `https://crm.example.ru/**`
-4. Проверьте регистрацию первого пользователя.
-
-## 7. Обновление приложения
+## 6. Обновление приложения
 
 ```bash
 cd /opt/avantage
@@ -111,11 +115,23 @@ git pull
 docker compose up -d --build
 ```
 
-## 8. Минимальные операционные требования
+Контейнер `migrate` автоматически применит новые миграции перед запуском приложения.
+
+## 7. Резервное копирование PostgreSQL
+
+Пример ручного backup:
+
+```bash
+docker compose exec db pg_dump -U avantage avantage | gzip > avantage-backup-$(date +%F).sql.gz
+```
+
+Для production лучше настроить ежедневный cron и хранить копии вне VPS.
+
+## 8. Минимальные требования
 
 Для MVP обычно достаточно 1–2 vCPU и 2 ГБ RAM. Дополнительно стоит настроить:
 
-- резервное копирование Supabase/PostgreSQL;
 - мониторинг uptime;
 - ротацию логов Docker;
+- регулярные backup PostgreSQL;
 - отдельный staging-контур для проверки обновлений перед production.

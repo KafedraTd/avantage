@@ -1,0 +1,522 @@
+"use client";
+/* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
+
+import { ArrowLeft, Bold, ClipboardList, Copy, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Power, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { AssigneeAvatar } from "@/components/task-sticker-controls";
+import { Button } from "@/components/ui/button";
+import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
+import type { CardStickerGroup } from "@/components/task-sticker-controls";
+import { cn } from "@/lib/utils";
+
+
+type EmojiItem = { emoji: string; name: string };
+type EmojiGroup = { id: string; label: string; items: EmojiItem[] };
+
+function emojiItems(label: string, values: string): EmojiItem[] {
+  return values.split(" ").filter((part) => part.includes("|")).map((part) => {
+    const [emoji, ...name] = part.split("|");
+    return { emoji, name: `${name.join(" ") || label}`.replaceAll("_", " ") };
+  });
+}
+
+const systemRequirementLabels: Record<SystemStickerGroup, string> = { assignee: "Исполнитель", deadline: "Дедлайн", priority: "Приоритет" };
+
+const emojiGroups: EmojiGroup[] = [
+  { id: "people", label: "Смайлики и люди", items: emojiItems("смайлик", "😀|улыбка 😃|радость 😄|смех 😁|довольный 😆|хохот 😅|кавычки 🤣|хохот 😉|подмигивание 😊|мило 😇|ангел 🙂|улыбка 🙃|перевернутый 😍|влюбленный 😘|поцелуй 😋|вкусно 😜|язык 🤪|безумный 🤔|думает 🤨|сомнение 😐|нейтральный 😑|без_эмоций 😶|молчание 🙄|закатить_глаза 😏|ухмылка 😒|недовольный 😞|грустный 😔|печальный 😟|тревога 😕|растерянный 🙁|грусть ☹️|грусть 😣|страдание 😖|мучение 😫|усталость 😩|тоска 🥺|умоляющий 😢|плач 😭|рыдание 😤|злость 😠|сердитый 😡|ярость 🤬|мат 🤯|взрыв 😳|шок 🥵|жарко 🥶|холодно 😱|страх 😨|испуг 😰|пот 😥|облегчение 😓|пот 🤗|обнимаю 🤭|секрет 🤫|тихо 🤥|ложь 😴|сон 💤|сон 🤤|слюна 😪|сонный 🙌|ура 👏|аплодисменты 🙏|спасибо 👍|лайк 👎|дизлайк 👊|кулак ✊|кулак 🤝|рукопожатие 💪|сила 👋|привет ✌️|победа 🤞|удача 👌|ок 👀|глаза") },
+  { id: "nature", label: "Животные и природа", items: emojiItems("природа", "🐶|собака 🐱|кошка 🐭|мышь 🐹|хомяк 🐰|кролик 🦊|лиса 🐻|медведь 🐼|панда 🐨|коала 🐯|тигр 🦁|лев 🐮|корова 🐷|свинья 🐸|лягушка 🐵|обезьяна 🐔|курица 🐧|пингвин 🐦|птица 🦆|утка 🦉|сова 🦄|единорог 🐝|пчела 🦋|бабочка 🐌|улитка 🐞|божья_коровка 🌱|росток 🌲|дерево 🌳|дерево 🌴|пальма 🌵|кактус 🌷|тюльпан 🌹|роза 🌻|подсолнух 🌼|цветок 🌸|сакура 🍀|клевер 🍁|лист ⭐|звезда 🌟|звезда ✨|блеск ⚡|молния 🔥|огонь 🌈|радуга ☀️|солнце 🌙|луна ❄️|снег ☁️|облако 🌊|волна") },
+  { id: "food", label: "Еда и напитки", items: emojiItems("еда", "🍎|яблоко 🍐|груша 🍊|апельсин 🍋|лимон 🍌|банан 🍉|арбуз 🍇|виноград 🍓|клубника 🫐|черника 🍒|вишня 🍑|персик 🥭|манго 🍍|ананас 🥝|киви 🍅|помидор 🥑|авокадо 🥕|морковь 🌽|кукуруза 🥔|картофель 🍞|хлеб 🥐|круассан 🧀|сыр 🍕|пицца 🍔|бургер 🍟|фри 🌭|хотдог 🍿|попкорн 🍩|пончик 🍪|печенье 🎂|торт 🍰|торт 🍫|шоколад 🍬|конфета ☕|кофе 🍵|чай 🥤|напиток 🍺|пиво 🍷|вино 🥂|бокалы") },
+  { id: "activity", label: "Активность и праздник", items: emojiItems("активность", "⚽|футбол 🏀|баскетбол 🏈|американский_футбол ⚾|бейсбол 🎾|теннис 🏐|волейбол 🏓|пингпонг 🏸|бадминтон 🥊|бокс ⛳|гольф 🎣|рыбалка 🎽|бег 🛹|скейт 🎿|лыжи 🏆|кубок 🥇|медаль 🥈|медаль 🥉|медаль 🎉|праздник 🎊|праздник 🎈|шарик 🎁|подарок 🎂|день_рождения 🎄|елка 🎃|хэллоуин 🎆|фейерверк 🎇|фейерверк ✨|искры") },
+  { id: "objects", label: "Объекты и работа", items: emojiItems("объект", "💡|идея 📌|закреплено 📍|метка 📎|скрепка ✂️|ножницы 📋|план 📝|заметка 📄|документ 📁|папка 📊|график 📈|рост 📉|падение 📅|календарь ⏰|будильник ⏱️|таймер ⏲️|таймер ⌛|часы 💻|компьютер 📱|телефон ☎️|телефон 📷|камера 🔍|поиск 🔒|замок 🔑|ключ 🔧|инструмент 🔨|молоток ⚙️|настройки 📦|коробка ✉️|письмо 📧|почта 🚀|запуск 🛠️|инструменты") },
+  { id: "symbols", label: "Символы", items: emojiItems("символ", "❤️|сердце 🧡|сердце 💛|сердце 💚|сердце 💙|сердце 💜|сердце 🖤|сердце 🤍|сердце 🤎|сердце 💔|разбитое 💯|сто ✅|готово ✔️|да ❌|нет ⚠️|внимание ❗|важно ❓|вопрос ♻️|переработка 🔴|красный 🟠|оранжевый 🟡|желтый 🟢|зеленый 🔵|синий 🟣|фиолетовый ⚫|черный ⚪|белый ➕|плюс ➖|минус ➡️|стрелка ⬅️|стрелка ⬆️|стрелка ⬇️|стрелка") },
+];
+
+type ChatPanelProps = {
+  open: boolean;
+  endpoint: string | null;
+  title: string;
+  subtitle?: string;
+  emptyText: string;
+  profilesById: Map<string, Profile>;
+  currentUserId?: string;
+  realtimeTick?: number;
+  localProjectId?: string;
+  onClose: () => void;
+  onBack?: () => void;
+  target?: { kind: string; projectId?: string; taskId?: string };
+  defaultTaskColumnId?: string;
+  forwardTargets?: { key: string; label: string; endpoint: string }[];
+  localProjectName?: string;
+  requiredStickerGroups?: [string, Sticker[]][];
+  requiredSystemGroups?: SystemStickerGroup[];
+  cardStickerGroups?: CardStickerGroup[];
+};
+
+async function apiJson<T>(response: Response, fallback: string): Promise<T> {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? fallback);
+  return data as T;
+}
+
+
+function renderInline(text: string, keyPrefix = ""): ReactNode[] {
+  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|<u>[^\n]+?<\/u>)/g).map((part, index) => {
+    const key = `${keyPrefix}${index}`;
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</strong>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`)}</em>;
+    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</s>;
+    if (part.startsWith("<u>") && part.endsWith("</u>")) return <u key={key}>{renderInline(part.slice(3, -4), `${key}-`)}</u>;
+    return part;
+  });
+}
+
+function renderFormatted(content: string) {
+  return content.split("\n").map((line, lineIndex, lines) => <span key={lineIndex}>
+    {line.startsWith("- ") || line.startsWith("• ") ? <span className="flex gap-1"><span className="font-bold">•</span><span>{renderInline(line.slice(2))}</span></span> : renderInline(line)}
+    {lineIndex < lines.length - 1 ? "\n" : ""}
+  </span>);
+}
+
+function serializeNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof HTMLElement)) return "";
+  const children = Array.from(node.childNodes).map(serializeNode).join("");
+  const tag = node.tagName.toLowerCase();
+  if (tag === "br") return "\n";
+  const inline = (mark: string, closing = mark) => children.split("\n").map((line) => line ? line.startsWith("• ") ? `• ${mark}${line.slice(2)}${closing}` : `${mark}${line}${closing}` : line).join("\n");
+  if (tag === "strong" || tag === "b") return inline("**");
+  if (tag === "em" || tag === "i") return inline("*");
+  if (tag === "s" || tag === "strike" || tag === "del") return inline("~~");
+  if (tag === "u") return inline("<u>", "</u>");
+  if (tag === "a") return `[${children}](${node.getAttribute("href") ?? ""})`;
+  if (tag === "li") return `• ${children}\n`;
+  if (tag === "div" || tag === "p") return children === "\n" ? "\n" : `${children}\n`;
+  return children;
+}
+
+function serializeEditor(root: HTMLElement) {
+  const nodes = Array.from(root.childNodes);
+  return nodes.map((node, index) => {
+    const next = nodes[index + 1];
+    const blockFollows = next instanceof HTMLElement && ["DIV", "P", "UL", "OL"].includes(next.tagName) && !(node instanceof HTMLElement && ["DIV", "P", "UL", "OL", "BR"].includes(node.tagName));
+    return serializeNode(node) + (blockFollows ? "\n" : "");
+  }).join("").replace(/\n+$/g, "");
+}
+
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], onClose }: ChatPanelProps) {
+  const [messages, setMessages] = useState<TaskComment[]>([]);
+  const [text, setText] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filesOnly, setFilesOnly] = useState(false);
+  const [subscribed, setSubscribed] = useState(true);
+  const [favorite, setFavorite] = useState(false);
+  const [formattingOpen, setFormattingOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkText, setLinkText] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [emojiQuery, setEmojiQuery] = useState("");
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try { return JSON.parse(window.localStorage.getItem("avantage-recent-emojis") ?? "[]"); } catch { return []; }
+  });
+  const [replyTarget, setReplyTarget] = useState<TaskComment | null>(null);
+  const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [pinningId, setPinningId] = useState<string | null>(null);
+  const [pinLabel, setPinLabel] = useState("");
+  const [forwardMessage, setForwardMessage] = useState<TaskComment | null>(null);
+  const [forwardTarget, setForwardTarget] = useState("");
+  const [taskMessage, setTaskMessage] = useState<TaskComment | null>(null);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskStickerSelection, setTaskStickerSelection] = useState<Record<string, string>>({});
+  const [taskSystemSelection, setTaskSystemSelection] = useState<Record<string, string>>({});
+  const [taskError, setTaskError] = useState("");
+  const linkRange = useRef<Range | null>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [eventTick, setEventTick] = useState(0);
+
+  useEffect(() => {
+    if (!open || !target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    fetch("/api/chats/mute", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() : {}).then((data) => setSubscribed(!(data.chat_keys ?? []).includes(key))).catch(() => undefined);
+  }, [open, target]);
+
+  useEffect(() => {
+    if (!open || !target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    fetch("/api/chats/favorites", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() : {}).then((data) => setFavorite((data.favorites ?? []).some((item: { chat_key: string }) => item.chat_key === key))).catch(() => undefined);
+  }, [open, target]);
+
+  useEffect(() => {
+    const projectId = endpoint?.match(/^\/api\/projects\/([^/]+)\/chat$/)?.[1];
+    if (!open || !projectId || projectId === localProjectId) return;
+    const timer = window.setInterval(() => setEventTick((current) => current + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [open, endpoint, localProjectId]);
+
+  useEffect(() => {
+    if (!open || !endpoint) return;
+    let active = true;
+    const params = new URLSearchParams();
+    if (search) params.set("q", search);
+    if (filesOnly) params.set("files", "1");
+    const query = params.toString();
+    fetch(`${endpoint}${query ? `${endpoint.includes("?") ? "&" : "?"}${query}` : ""}`, { cache: "no-store" })
+      .then(async (response) => apiJson<{ comments: TaskComment[] }>(response, "Не удалось загрузить чат"))
+      .then((data) => { if (active) setMessages(data.comments); })
+      .catch((problem) => { if (active) setError(problem instanceof Error ? problem.message : "Не удалось загрузить чат"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [open, endpoint, realtimeTick, eventTick, search, filesOnly]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, open]);
+
+  function syncEditor() {
+    if (textRef.current) setText(serializeEditor(textRef.current));
+  }
+
+  function format(command: string) {
+    textRef.current?.focus();
+    document.execCommand(command);
+    syncEditor();
+  }
+
+  function insertAtCursor(value: string) {
+    textRef.current?.focus();
+    document.execCommand("insertText", false, value);
+    syncEditor();
+  }
+
+  function openLinkDialog() {
+    const selection = window.getSelection();
+    const selected = selection?.toString() ?? "";
+    if (selection?.rangeCount) linkRange.current = selection.getRangeAt(0).cloneRange();
+    setLinkText(selected);
+    setLinkUrl("");
+    setLinkOpen(true);
+  }
+
+  function addLink() {
+    const url = linkUrl.trim();
+    if (!/^https?:\/\//.test(url)) return;
+    const selection = window.getSelection();
+    if (linkRange.current && selection) {
+      selection.removeAllRanges();
+      selection.addRange(linkRange.current);
+    }
+    textRef.current?.focus();
+    const label = linkText.trim() || url;
+    const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    document.execCommand("insertHTML", false, `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`);
+    setLinkOpen(false);
+    syncEditor();
+  }
+
+  function makeList() {
+    format("insertUnorderedList");
+  }
+
+  async function addFiles(files: Iterable<File>) {
+    const selectedFiles = Array.from(files);
+    if (selectedFiles.length > 5 - attachments.length) setError("Можно приложить не больше 5 файлов");
+    const accepted = selectedFiles.slice(0, 5 - attachments.length);
+    const oversized = accepted.filter((file) => file.size > 2_000_000);
+    if (oversized.length) setError("Файл должен быть не больше 2 МБ");
+    const readable = accepted.filter((file) => file.size <= 2_000_000);
+    const loaded = await Promise.all(readable.map((file) => new Promise<ChatAttachment>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name.slice(0, 180), type: file.type || "application/octet-stream", size: file.size, dataUrl: String(reader.result) });
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    })));
+    setAttachments((current) => [...current, ...loaded].slice(0, 5));
+  }
+
+  async function toggleFavorite() {
+    if (!target) return setFavorite((value) => !value);
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    const body = { chatKey: key, scope: target.kind, projectId: target.projectId, taskId: target.taskId };
+    const response = await fetch("/api/chats/favorites", { method: favorite ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (response.ok) setFavorite(!favorite);
+  }
+
+  async function toggleSubscribed() {
+    const next = !subscribed;
+    setSubscribed(next);
+    if (!target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    await fetch("/api/chats/mute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatKey: key, muted: !next }) }).catch(() => undefined);
+  }
+
+
+  function rememberEmoji(emoji: string) {
+    setRecentEmojis((current) => {
+      const next = [emoji, ...current.filter((item) => item !== emoji)].slice(0, 18);
+      window.localStorage.setItem("avantage-recent-emojis", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function insertEmoji(emoji: string) {
+    insertAtCursor(emoji);
+    rememberEmoji(emoji);
+    setEmojiOpen(false);
+  }
+
+  function visiblePlainText(content: string) {
+    return content
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1")
+      .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+      .replace(/\*([^*\n]+)\*/g, "$1")
+      .replace(/~~([^~\n]+)~~/g, "$1")
+      .replace(/<u>([^\n]+?)<\/u>/g, "$1")
+      .replace(/^[-•] /gm, "");
+  }
+
+  function replaceMessage(comment: TaskComment) {
+    setMessages((current) => current.map((message) => message.id === comment.id ? comment : message));
+  }
+
+  async function patchMessage(id: string, body: Record<string, unknown>) {
+    const response = await fetch(`/api/comments/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await apiJson<{ comment: TaskComment }>(response, "Не удалось изменить сообщение");
+    replaceMessage(data.comment);
+  }
+
+  async function toggleReaction(message: TaskComment, emoji: string) {
+    const response = await fetch(`/api/comments/${message.id}/reactions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emoji }) });
+    const data = await apiJson<{ comment: TaskComment }>(response, "Не удалось изменить реакцию");
+    replaceMessage(data.comment);
+    setReactionPickerFor(null);
+  }
+
+  async function deleteMessage(message: TaskComment) {
+    const response = await fetch(`/api/comments/${message.id}`, { method: "DELETE" });
+    if (!response.ok) return setError("Не удалось удалить сообщение");
+    setMessages((current) => current.filter((item) => item.id !== message.id));
+    setMenuFor(null);
+  }
+
+  async function saveEdit(message: TaskComment) {
+    try {
+      await patchMessage(message.id, { action: "edit", content: editText.trim() });
+      setEditingId(null);
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось изменить сообщение"); }
+  }
+
+  async function savePin(message: TaskComment) {
+    try {
+      await patchMessage(message.id, { action: "pin", label: pinLabel.trim() });
+      setPinningId(null);
+      setPinLabel("");
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось закрепить сообщение"); }
+  }
+
+  async function unpinMessage(message: TaskComment) {
+    try { await patchMessage(message.id, { action: "unpin" }); } catch { setError("Не удалось открепить сообщение"); }
+  }
+
+  function jumpToMessage(id: string) {
+    const element = document.getElementById(`chat-message-${id}`);
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    element?.classList.add("ring-2", "ring-blue-400");
+    window.setTimeout(() => element?.classList.remove("ring-2", "ring-blue-400"), 1400);
+  }
+
+  async function forwardSelected() {
+    if (!forwardMessage || !forwardTarget) return;
+    const targetEndpoint = forwardTargets.find((item) => item.key === forwardTarget)?.endpoint;
+    if (!targetEndpoint) return;
+    const response = await fetch(targetEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: forwardMessage.content, attachments: forwardMessage.attachments ?? [] }) });
+    if (!response.ok) return setError("Не удалось переслать сообщение");
+    setForwardMessage(null);
+    setForwardTarget("");
+  }
+
+  async function createTaskFromMessage() {
+    if (!taskMessage || !taskTitle.trim() || !localProjectId || !defaultTaskColumnId) return;
+    const stickerIds = requiredStickerGroups.map(([group]) => taskStickerSelection[group]).filter(Boolean) as string[];
+    if (stickerIds.length !== requiredStickerGroups.length || requiredSystemGroups.some((group) => !taskSystemSelection[group])) {
+      setTaskError("Выберите обязательные состояния задачи");
+      return;
+    }
+    setTaskError("");
+    try {
+      const body: Record<string, unknown> = { title: taskTitle.trim(), columnId: defaultTaskColumnId, stickerIds };
+      if (requiredSystemGroups.includes("assignee")) body.assigneeId = taskSystemSelection.assignee?.slice("assignee:".length);
+      if (requiredSystemGroups.includes("priority")) body.priority = taskSystemSelection.priority?.slice("priority:".length) as Priority;
+      if (requiredSystemGroups.includes("deadline")) body.deadline = { start: null, end: taskSystemSelection.deadline ?? null };
+      const response = await fetch(`/api/projects/${localProjectId}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await apiJson<{ task: { id: string } }>(response, "Не удалось создать задачу");
+      const commentResponse = await fetch(`/api/tasks/${data.task.id}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: taskMessage.content, attachments: taskMessage.attachments ?? [] }) });
+      if (!commentResponse.ok) throw new Error("Задача создана, но сообщение не скопировано в её чат");
+      setTaskMessage(null);
+      setTaskTitle("");
+      setTaskStickerSelection({});
+      setTaskSystemSelection({});
+    } catch (problem) {
+      setTaskError(problem instanceof Error ? problem.message : "Не удалось создать задачу");
+    }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!endpoint || (!text.trim() && !attachments.length) || sending) return;
+    const content = text.trim();
+    const sentAttachments = attachments;
+    const sentReplyTarget = replyTarget;
+    setText("");
+    if (textRef.current) textRef.current.innerHTML = "";
+    setAttachments([]);
+    setReplyTarget(null);
+    setSending(true);
+    setError("");
+    try {
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, attachments: sentAttachments, replyTo: sentReplyTarget ? { id: sentReplyTarget.id, userId: sentReplyTarget.user_id, author: profilesById.get(sentReplyTarget.user_id)?.full_name || profilesById.get(sentReplyTarget.user_id)?.email || "Участник", content: visiblePlainText(sentReplyTarget.content).slice(0, 500) } : null }) });
+      const data = await apiJson<{ comment: TaskComment }>(response, "Не удалось отправить сообщение");
+      setMessages((current) => [...current, data.comment]);
+    } catch (problem) {
+      setText(content);
+      if (textRef.current) textRef.current.textContent = content;
+      setAttachments(sentAttachments);
+      setReplyTarget(sentReplyTarget);
+      setError(problem instanceof Error ? problem.message : "Не удалось отправить сообщение");
+    } finally {
+      setSending(false);
+    }
+  }
+
+
+  const taskStickerIds = requiredStickerGroups.map(([group]) => taskStickerSelection[group]).filter(Boolean);
+  const requiredTaskSelectionsComplete = taskStickerIds.length === requiredStickerGroups.length && requiredSystemGroups.every((group) => Boolean(taskSystemSelection[group]));
+  const pinnedMessages = messages.filter((message) => message.pinned_label && message.pinned_at);
+  const query = emojiQuery.trim().toLowerCase();
+  const allEmojis = emojiGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })));
+  const visibleEmojiGroups = query
+    ? [{ id: "search", label: "Результаты поиска", items: allEmojis.filter((item) => `${item.name} ${item.group}`.toLowerCase().includes(query)).slice(0, 80) }]
+    : [
+        ...(recentEmojis.length ? [{ id: "recent", label: "Недавние", items: recentEmojis.map((emoji) => allEmojis.find((item) => item.emoji === emoji) ?? { emoji, name: "недавний" }) }] : []),
+        ...emojiGroups,
+      ];
+
+  return (
+    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
+      <div className="border-b border-slate-200 p-4">
+        <div className="flex items-start gap-3">
+          {onBack && <button type="button" aria-label="К списку всех чатов" title="К списку всех чатов" onClick={onBack} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-5" /></button>}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-slate-500">{subtitle}</p>
+            <h2 className="truncate text-lg font-semibold">{title}</h2>
+          </div>
+          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
+          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
+          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
+        </div>
+        {pinnedMessages.length ? <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto">{pinnedMessages.map((message) => <button key={message.id} type="button" title={`Перейти к закрепу: ${message.pinned_label}`} onClick={() => jumpToMessage(message.id)} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800 hover:bg-amber-100"><Power className="size-3" />{message.pinned_label}</button>)}</div> : null}
+        {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
+      </div>
+      <div className="flex-1 overflow-y-auto bg-slate-50 p-4">
+        {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
+        {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
+        <div className="space-y-3">
+          {messages.filter((message) => (!filesOnly || message.attachments?.length)).map((message) => {
+            const profile = profilesById.get(message.user_id);
+            const own = message.user_id === currentUserId;
+            return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 gap-2 rounded-xl transition-shadow", own && "flex-row-reverse")}>
+              <AssigneeAvatar userId={message.user_id} profile={profile} className="mt-1 size-7 text-[10px]" />
+              <div className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2 shadow-sm", own ? "rounded-tr-sm bg-blue-600 text-white" : "rounded-tl-sm bg-white text-slate-900")}>
+                <div className={cn("mb-1 flex items-center gap-2 text-[11px]", own ? "text-blue-100" : "text-slate-500")}>
+                  <span className="font-medium">{profile?.full_name || profile?.email || "Участник"}</span>
+                  <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                  {message.edited_at ? <span>изменено</span> : null}
+                  {message.pinned_label ? <span className="flex items-center gap-0.5"><Power className="size-3" />{message.pinned_label}</span> : null}
+                </div>
+                {message.reply_to ? <div className={cn("mb-1 rounded-lg border-l-2 px-2 py-1 text-xs", own ? "border-blue-200 bg-blue-500/60 text-blue-50" : "border-blue-500 bg-blue-50 text-slate-600")}><span className="font-medium">{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
+                {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
+                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className="mt-2 block"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /></a> : <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className={cn("mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs underline", own ? "bg-blue-500 text-white" : "bg-slate-100 text-slate-700")}><FileIcon className="size-4" />{file.name}</a>)}
+                {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
+                {pinningId === message.id ? <div className="mt-2 flex gap-1"><input autoFocus value={pinLabel} onChange={(event) => setPinLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void savePin(message); } }} placeholder="Название закрепа" className="h-7 min-w-0 flex-1 rounded border border-slate-300 px-2 text-xs text-slate-900" /><button type="button" onClick={() => void savePin(message)} disabled={!pinLabel.trim()} className="cursor-pointer rounded bg-blue-600 px-2 text-xs text-white disabled:opacity-50">Закрепить</button></div> : null}
+                <div className="absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100">
+                  <button type="button" aria-label="Реакция" title="Реакция" onClick={() => { setReactionPickerFor(reactionPickerFor === message.id ? null : message.id); setMenuFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><SmilePlus className="size-3.5" /></button>
+                  <button type="button" aria-label="Ответить" title="Ответить" onClick={() => { setReplyTarget(message); textRef.current?.focus(); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Reply className="size-3.5" /></button>
+                  {own ? <button type="button" aria-label="Редактировать" title="Редактировать" onClick={() => { setEditingId(message.id); setEditText(message.content); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Pencil className="size-3.5" /></button> : null}
+                  {message.pinned_label ? <button type="button" aria-label="Открепить" title="Открепить" onClick={() => void unpinMessage(message)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><PinOff className="size-3.5" /></button> : <button type="button" aria-label="Закрепить" title="Закрепить" onClick={() => { setPinningId(message.id); setPinLabel(""); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Pin className="size-3.5" /></button>}
+                  <button type="button" aria-label="Меню сообщения" title="Меню сообщения" onClick={() => { setMenuFor(menuFor === message.id ? null : message.id); setReactionPickerFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><MoreVertical className="size-3.5" /></button>
+                </div>
+                {reactionPickerFor === message.id ? <div className="absolute bottom-7 right-0 z-20 flex rounded-full border border-slate-200 bg-white p-1 text-base shadow-xl">{["👍","❤️","😂","😮","😢","🎉"].map((emoji) => <button key={emoji} type="button" onClick={() => void toggleReaction(message, emoji)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100">{emoji}</button>)}</div> : null}
+                {menuFor === message.id ? <div className="absolute bottom-7 right-0 z-20 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm text-slate-700 shadow-xl">
+                  <button type="button" onClick={() => { setForwardMessage(message); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Forward className="size-4" />Переслать сообщение</button>
+                  <button type="button" onClick={() => { void navigator.clipboard.writeText(visiblePlainText(message.content)); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Copy className="size-4" />Скопировать текст</button>
+                  <button type="button" onClick={() => { setTaskMessage(message); setTaskTitle(visiblePlainText(message.content).split("\n")[0].slice(0, 80) || "Новая задача"); setTaskStickerSelection({}); setTaskSystemSelection({}); setTaskError(""); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><ClipboardList className="size-4" />Создать задачу</button>
+                  {own ? <button type="button" onClick={() => void deleteMessage(message)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50"><X className="size-4" />Удалить сообщение</button> : null}
+                </div> : null}
+              </div>
+            </div>;
+          })}
+        </div>
+        <div ref={bottomRef} />
+      </div>
+      <form onSubmit={send} className="border-t border-slate-200 p-4">
+        {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
+        {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
+        {replyTarget && <div className="mb-2 flex items-start gap-2 rounded-lg border-l-2 border-blue-500 bg-blue-50 px-3 py-2 text-xs text-slate-600"><Reply className="mt-0.5 size-3.5 shrink-0" /><div className="min-w-0 flex-1"><p className="font-medium text-blue-700">Ответ: {profilesById.get(replyTarget.user_id)?.full_name || profilesById.get(replyTarget.user_id)?.email || "Участник"}</p><p className="line-clamp-2 whitespace-pre-wrap">{visiblePlainText(replyTarget.content)}</p></div><button type="button" aria-label="Отменить ответ" onClick={() => setReplyTarget(null)} className="cursor-pointer rounded p-0.5 hover:bg-blue-100"><X className="size-3.5" /></button></div>}
+        {formattingOpen && <div className="mb-2 flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => format("bold")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Bold className="size-4" /></button>
+          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => format("italic")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Italic className="size-4" /></button>
+          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => format("strikeThrough")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Strikethrough className="size-4" /></button>
+          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => format("underline")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
+          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={openLinkDialog} className="cursor-pointer rounded p-1.5 hover:bg-white"><Link2 className="size-4" /></button>
+          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="cursor-pointer rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
+        </div>}
+        {linkOpen && <div className="relative mb-2 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-2 pr-9"><button type="button" aria-label="Закрыть панель ссылки" title="Закрыть" onClick={() => setLinkOpen(false)} className="absolute right-1.5 top-1.5 cursor-pointer rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-slate-900"><X className="size-3.5" /></button>
+          <input value={linkText} onChange={(event) => setLinkText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addLink(); } }} placeholder="Отображаемый текст" className="h-8 w-full rounded border border-slate-200 px-2 text-sm" />
+          <div className="flex gap-2"><input value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addLink(); } }} placeholder="Ссылка URL" className="h-8 min-w-0 flex-1 rounded border border-slate-200 px-2 text-sm" /><button type="button" onClick={addLink} className="shrink-0 cursor-pointer rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Вставить</button></div>
+        </div>}
+        <div className="flex items-end rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-slate-300" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
+          <button type="button" aria-label="Форматирование текста" title="Форматирование текста" onClick={() => setFormattingOpen((current) => !current)} className={cn("m-1 rounded p-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100", formattingOpen && "bg-blue-50 text-blue-700")}>Aa</button>
+          <div className="relative">
+            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="m-1 cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><Smile className="size-4" /></button>
+            {emojiOpen && <div className="absolute bottom-9 left-0 z-10 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+              <input autoFocus value={emojiQuery} onChange={(event) => setEmojiQuery(event.target.value)} placeholder="Поиск смайлика" onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} className="mb-2 h-8 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-blue-400" />
+              <div className="max-h-72 overflow-y-auto pr-1">{visibleEmojiGroups.map((group) => <div key={group.id} className="mb-2"><p className="sticky top-0 bg-white py-1 text-xs font-semibold text-slate-500">{group.label}</p><div className="grid grid-cols-8 gap-0.5">{group.items.map((item) => <button key={`${group.id}-${item.emoji}`} type="button" title={item.name} className="cursor-pointer rounded p-1 text-xl leading-none hover:bg-slate-100" onClick={() => insertEmoji(item.emoji)}>{item.emoji}</button>)}</div></div>)}{query && !visibleEmojiGroups[0]?.items.length ? <p className="py-6 text-center text-sm text-slate-500">Смайлики не найдены</p> : null}</div>
+            </div>}
+          </div>
+          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="m-1 cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><Paperclip className="size-4" /></button>
+          <div ref={textRef} contentEditable role="textbox" aria-multiline="true" data-placeholder="Напишите сообщение в чат" onInput={syncEditor} onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); }} className="chat-editor min-h-10 max-h-40 flex-1 resize-none no-scrollbar overflow-y-auto border-0 px-1 py-2 text-sm leading-5 outline-none" onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.closest("form")?.requestSubmit();
+            }
+          }} />
+          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)} className="m-1 size-8 shrink-0 cursor-pointer">{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
+        </div>
+        <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { void addFiles(event.target.files ?? []); event.target.value = ""; }} />
+      </form>
+      {forwardMessage ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4" onClick={() => setForwardMessage(null)}><div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}><h3 className="mb-3 font-semibold">Переслать сообщение</h3><select value={forwardTarget} onChange={(event) => setForwardTarget(event.target.value)} className="mb-3 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm"><option value="">Выберите чат</option>{forwardTargets.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select><div className="flex justify-end gap-2"><button type="button" onClick={() => setForwardMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!forwardTarget} onClick={() => void forwardSelected()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Переслать</button></div></div></div> : null}
+      {taskMessage ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4" onClick={() => setTaskMessage(null)}><div className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}><h3 className="mb-2 font-semibold">Создать задачу</h3><p className="mb-3 text-xs text-slate-500">Задача будет создана на доске «{localProjectName ?? "текущий проект"}». Сообщение и вложения будут явно скопированы в чат этой задачи.</p><input autoFocus value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Название новой задачи" className="mb-3 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+        {requiredStickerGroups.map(([group, options]) => <label key={group} className="mb-3 block text-xs font-medium text-slate-700">{group} <span className="text-red-700">*</span><select value={taskStickerSelection[group] ?? ""} onChange={(event) => setTaskStickerSelection((current) => ({ ...current, [group]: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal"><option value="">Выберите состояние</option>{options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>)}
+        {requiredSystemGroups.map((group) => {
+          const systemGroup = cardStickerGroups.find((item) => item.id === group);
+          return <label key={group} className="mb-3 block text-xs font-medium text-slate-700">{systemRequirementLabels[group]} <span className="text-red-700">*</span>{group === "deadline" ? <input type="date" max="9999-12-31" value={taskSystemSelection.deadline ?? ""} onChange={(event) => setTaskSystemSelection((current) => ({ ...current, deadline: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal" /> : <select value={taskSystemSelection[group] ?? ""} onChange={(event) => setTaskSystemSelection((current) => ({ ...current, [group]: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal"><option value="">Выберите состояние</option>{systemGroup?.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select>}</label>;
+        })}
+        {taskError ? <p role="alert" className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{taskError}</p> : null}
+        <div className="flex justify-end gap-2"><button type="button" onClick={() => setTaskMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!taskTitle.trim() || !defaultTaskColumnId || !requiredTaskSelectionsComplete} onClick={() => void createTaskFromMessage()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Создать</button></div></div></div> : null}
+    </aside>
+  );
+}
