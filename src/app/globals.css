@@ -106,3 +106,19 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+.chat-editor:empty::before {
+  content: attr(data-placeholder);
+  color: rgb(100 116 139 / 0.7);
+  pointer-events: none;
+}
+
+.chat-editor ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.chat-editor a {
+  color: rgb(37 99 235);
+  text-decoration: underline;
+}

@@ -5,7 +5,6 @@ import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Link2, List, Paperc
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import type { ChatAttachment, Profile, TaskComment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +50,26 @@ function renderFormatted(content: string) {
   </span>);
 }
 
+function serializeNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof HTMLElement)) return "";
+  const children = Array.from(node.childNodes).map(serializeNode).join("");
+  const tag = node.tagName.toLowerCase();
+  if (tag === "br") return "\n";
+  if (tag === "strong" || tag === "b") return `**${children}**`;
+  if (tag === "em" || tag === "i") return `*${children}*`;
+  if (tag === "s" || tag === "strike" || tag === "del") return `~~${children}~~`;
+  if (tag === "u") return `<u>${children}</u>`;
+  if (tag === "a") return `[${children}](${node.getAttribute("href") ?? ""})`;
+  if (tag === "li") return `• ${children}\n`;
+  if (tag === "div" || tag === "p") return `${children}\n`;
+  return children;
+}
+
+function serializeEditor(root: HTMLElement) {
+  return Array.from(root.childNodes).map(serializeNode).join("").replace(/\n+$/g, "");
+}
+
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
@@ -65,7 +84,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkText, setLinkText] = useState("");
+  const [linkUrl, setLinkUrl] = useState("https://");
+  const linkRange = useRef<Range | null>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [eventTick, setEventTick] = useState(0);
@@ -108,69 +131,48 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, open]);
 
-  useEffect(() => {
-    const area = textRef.current;
-    if (!area) return;
-    area.style.height = "0px";
-    area.style.height = `${area.value ? Math.min(160, Math.max(40, area.scrollHeight)) : 40}px`;
-  }, [text, open, endpoint]);
-
-  function insertAtCursor(value: string) {
-    const area = textRef.current;
-    if (!area) return setText((current) => current + value);
-    const start = area.selectionStart ?? text.length;
-    const end = area.selectionEnd ?? text.length;
-    setText(text.slice(0, start) + value + text.slice(end));
-    window.setTimeout(() => { area.focus(); area.selectionStart = area.selectionEnd = start + value.length; });
+  function syncEditor() {
+    if (textRef.current) setText(serializeEditor(textRef.current));
   }
 
-  function wrapSelection(mark: string, closingMark = mark) {
-    const area = textRef.current;
-    if (!area) return;
-    const start = area.selectionStart ?? 0;
-    const end = area.selectionEnd ?? 0;
-    const selected = text.slice(start, end) || "текст";
-    const formatted = selected.split("\n").map((line) => line ? `${mark}${line}${closingMark}` : line).join("\n");
-    const next = `${text.slice(0, start)}${formatted}${text.slice(end)}`;
-    setText(next);
-    window.setTimeout(() => { area.focus(); area.selectionStart = start; area.selectionEnd = start + formatted.length; });
+  function format(command: string) {
+    textRef.current?.focus();
+    document.execCommand(command);
+    syncEditor();
+  }
+
+  function insertAtCursor(value: string) {
+    textRef.current?.focus();
+    document.execCommand("insertText", false, value);
+    syncEditor();
+  }
+
+  function openLinkDialog() {
+    const selection = window.getSelection();
+    const selected = selection?.toString() ?? "";
+    if (selection?.rangeCount) linkRange.current = selection.getRangeAt(0).cloneRange();
+    setLinkText(selected || "ссылка");
+    setLinkUrl("https://");
+    setLinkOpen(true);
   }
 
   function addLink() {
-    const area = textRef.current;
-    const start = area?.selectionStart ?? 0;
-    const end = area?.selectionEnd ?? 0;
-    const selected = text.slice(start, end) || "ссылка";
-    const url = window.prompt("Ссылка URL", "https://");
-    if (!url || !/^https?:\/\//.test(url)) return;
-    insertAtCursor("");
-    setText(`${text.slice(0, start)}[${selected}](${url})${text.slice(end)}`);
+    const url = linkUrl.trim();
+    if (!/^https?:\/\//.test(url)) return;
+    const selection = window.getSelection();
+    if (linkRange.current && selection) {
+      selection.removeAllRanges();
+      selection.addRange(linkRange.current);
+    }
+    textRef.current?.focus();
+    const label = linkText.trim() || url;
+    document.execCommand("insertHTML", false, `<a href="${url.replace(/"/g, "&quot;")}">${label.replace(/[<>&"]/g, "")}</a>`);
+    setLinkOpen(false);
+    syncEditor();
   }
 
   function makeList() {
-    const area = textRef.current;
-    const rawStart = area?.selectionStart ?? 0;
-    const rawEnd = area?.selectionEnd ?? 0;
-    if (rawStart === rawEnd) {
-      const lineStart = rawStart === 0 ? 0 : text.lastIndexOf("\n", rawStart - 1) + 1;
-      const nextLineBreak = text.indexOf("\n", rawStart);
-      const lineEnd = nextLineBreak === -1 ? text.length : nextLineBreak;
-      const line = text.slice(lineStart, lineEnd);
-      if (!line.trim()) {
-        setText(`${text.slice(0, rawStart)}• ${text.slice(rawStart)}`);
-        window.setTimeout(() => { area?.focus(); if (area) area.selectionStart = area.selectionEnd = rawStart + 2; });
-        return;
-      }
-      const formattedLine = line.startsWith("• ") ? line : line.startsWith("- ") ? `• ${line.slice(2)}` : `• ${line}`;
-      setText(`${text.slice(0, lineStart)}${formattedLine}${text.slice(lineEnd)}`);
-      return;
-    }
-    const start = rawStart === 0 ? 0 : text.lastIndexOf("\n", rawStart - 1) + 1;
-    const endIndex = text.indexOf("\n", rawEnd);
-    const end = endIndex === -1 ? text.length : endIndex;
-    const selected = text.slice(start, end);
-    const formatted = selected.split("\n").map((line) => line.startsWith("• ") ? line : line.startsWith("- ") ? `• ${line.slice(2)}` : `• ${line}`).join("\n");
-    setText(`${text.slice(0, start)}${formatted}${text.slice(end)}`);
+    format("insertUnorderedList");
   }
 
   async function addFiles(files: Iterable<File>) {
@@ -211,6 +213,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const content = text.trim();
     const sentAttachments = attachments;
     setText("");
+    if (textRef.current) textRef.current.innerHTML = "";
     setAttachments([]);
     setSending(true);
     setError("");
@@ -220,6 +223,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       setMessages((current) => [...current, data.comment]);
     } catch (problem) {
       setText(content);
+      if (textRef.current) textRef.current.textContent = content;
       setAttachments(sentAttachments);
       setError(problem instanceof Error ? problem.message : "Не удалось отправить сообщение");
     } finally {
@@ -270,27 +274,31 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
         {formattingOpen && <div className="mb-2 flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
-          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-white"><Bold className="size-4" /></button>
-          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-white"><Italic className="size-4" /></button>
-          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-white"><Strikethrough className="size-4" /></button>
-          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => wrapSelection("<u>", "</u>")} className="rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
-          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={addLink} className="rounded p-1.5 hover:bg-white"><Link2 className="size-4" /></button>
-          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
+          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => format("bold")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Bold className="size-4" /></button>
+          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => format("italic")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Italic className="size-4" /></button>
+          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => format("strikeThrough")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Strikethrough className="size-4" /></button>
+          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => format("underline")} className="cursor-pointer rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
+          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={openLinkDialog} className="cursor-pointer rounded p-1.5 hover:bg-white"><Link2 className="size-4" /></button>
+          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="cursor-pointer rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
+        </div>}
+        {linkOpen && <div className="mb-2 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-2">
+          <input value={linkText} onChange={(event) => setLinkText(event.target.value)} placeholder="Отображаемый текст" className="h-8 w-full rounded border border-slate-200 px-2 text-sm" />
+          <div className="flex gap-2"><input value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} placeholder="Ссылка URL" className="h-8 min-w-0 flex-1 rounded border border-slate-200 px-2 text-sm" /><button type="button" onClick={addLink} className="shrink-0 cursor-pointer rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Вставить</button></div>
         </div>}
         <div className="flex items-end rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-slate-300" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
           <button type="button" aria-label="Форматирование текста" title="Форматирование текста" onClick={() => setFormattingOpen((current) => !current)} className={cn("m-1 rounded p-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100", formattingOpen && "bg-blue-50 text-blue-700")}>Aa</button>
           <div className="relative">
-            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="m-1 rounded p-1.5 text-slate-500 hover:bg-slate-100"><Smile className="size-4" /></button>
+            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="m-1 cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><Smile className="size-4" /></button>
             {emojiOpen && <div className="absolute bottom-9 left-0 z-10 grid w-48 grid-cols-6 gap-1 rounded-xl border bg-white p-2 shadow-lg">{["😀","😉","😂","😍","👍","🙏","🔥","🎉","✅","⭐","💡","❤️"].map((emoji) => <button key={emoji} type="button" className="rounded p-1 text-lg hover:bg-slate-100" onClick={() => { insertAtCursor(emoji); setEmojiOpen(false); }}>{emoji}</button>)}</div>}
           </div>
-          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="m-1 rounded p-1.5 text-slate-500 hover:bg-slate-100"><Paperclip className="size-4" /></button>
-          <Textarea ref={textRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="min-h-0 flex-1 resize-none no-scrollbar overflow-y-auto border-0 px-1 py-2 leading-5 focus-visible:ring-0" style={{ minHeight: 40 }} onKeyDown={(event) => {
+          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="m-1 cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><Paperclip className="size-4" /></button>
+          <div ref={textRef} contentEditable role="textbox" aria-multiline="true" data-placeholder="Напишите сообщение в чат" onInput={syncEditor} onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); }} className="chat-editor min-h-10 max-h-40 flex-1 resize-none no-scrollbar overflow-y-auto border-0 px-1 py-2 text-sm leading-5 outline-none" onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+              event.currentTarget.closest("form")?.requestSubmit();
             }
           }} />
-          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)} className="m-1 size-8 shrink-0">{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
+          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)} className="m-1 size-8 shrink-0 cursor-pointer">{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
         </div>
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { void addFiles(event.target.files ?? []); event.target.value = ""; }} />
       </form>

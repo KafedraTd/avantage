@@ -305,7 +305,7 @@ export function TaskStickerControls({ groups, hidden, deadline, completed = fals
     }
   }
   const overdue = Boolean(endAt && now > endAt && !completed);
-  const reminderStarted = Boolean(remindAt && now >= remindAt && !overdue);
+  const reminderStarted = Boolean(remindAt && now >= remindAt && !overdue && !completed);
   const reminderUrgency = remindAt && endAt && endAt > remindAt ? Math.max(0, Math.min(1, (endAt.getTime() - now.getTime()) / (endAt.getTime() - remindAt.getTime()))) : 1;
 
   return (
