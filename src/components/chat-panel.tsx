@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Paperclip, Send, Smile, Strikethrough, X } from "lucide-react";
+import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Link2, List, Paperclip, Search, Send, Smile, Bell, Star, Strikethrough, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
@@ -30,14 +30,20 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 
+function renderInline(text: string) {
+  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (link) return <a key={index} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
+    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
+    return part;
+  });
+}
+
 function renderFormatted(content: string) {
   return content.split("\n").map((line, lineIndex, lines) => <span key={lineIndex}>
-    {line.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
-      if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
-      if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
-      if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
-      return part;
-    })}
+    {line.startsWith("- ") ? <span className="flex gap-1"><span>•</span><span>{renderInline(line.slice(2))}</span></span> : renderInline(line)}
     {lineIndex < lines.length - 1 ? "\n" : ""}
   </span>);
 }
@@ -50,6 +56,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [error, setError] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filesOnly, setFilesOnly] = useState(false);
+  const [subscribed, setSubscribed] = useState(true);
+  const [favorite, setFavorite] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -96,6 +107,26 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const next = `${text.slice(0, start)}${formatted}${text.slice(end)}`;
     setText(next);
     window.setTimeout(() => { area.focus(); area.selectionStart = start; area.selectionEnd = start + formatted.length; });
+  }
+
+  function addLink() {
+    const area = textRef.current;
+    const start = area?.selectionStart ?? 0;
+    const end = area?.selectionEnd ?? 0;
+    const selected = text.slice(start, end) || "ссылка";
+    const url = window.prompt("Ссылка URL", "https://");
+    if (!url || !/^https?:\/\//.test(url)) return;
+    insertAtCursor("");
+    setText(`${text.slice(0, start)}[${selected}](${url})${text.slice(end)}`);
+  }
+
+  function makeList() {
+    const area = textRef.current;
+    const start = area?.selectionStart ?? 0;
+    const end = area?.selectionEnd ?? 0;
+    const selected = text.slice(start, end) || "пункт списка";
+    const formatted = selected.split("\n").map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\n");
+    setText(`${text.slice(0, start)}${formatted}${text.slice(end)}`);
   }
 
   async function addFiles(files: Iterable<File>) {
@@ -145,14 +176,19 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <p className="text-xs text-slate-500">{subtitle}</p>
             <h2 className="truncate text-lg font-semibold">{title}</h2>
           </div>
+          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => setSearchOpen((v) => !v)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
+          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
+          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => setFavorite((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => setSubscribed((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
           <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
         </div>
       </div>
+        {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
       <div className="flex-1 overflow-y-auto bg-slate-50 p-4">
         {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
         {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
         <div className="space-y-3">
-          {messages.map((message) => {
+          {messages.filter((message) => (!search || message.content.toLowerCase().includes(search.toLowerCase())) && (!filesOnly || message.attachments?.length)).map((message) => {
             const profile = profilesById.get(message.user_id);
             const own = message.user_id === currentUserId;
             return <div key={message.id} className={cn("flex gap-2", own && "flex-row-reverse")}>
@@ -177,6 +213,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-slate-100"><Bold className="size-4" /></button>
           <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-slate-100"><Italic className="size-4" /></button>
           <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-slate-100"><Strikethrough className="size-4" /></button>
+          <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={addLink} className="rounded p-1.5 hover:bg-slate-100"><Link2 className="size-4" /></button>
+          <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="rounded p-1.5 hover:bg-slate-100"><List className="size-4" /></button>
           <div className="relative">
             <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="rounded p-1.5 hover:bg-slate-100"><Smile className="size-4" /></button>
             {emojiOpen && <div className="absolute bottom-9 left-0 z-10 grid w-48 grid-cols-6 gap-1 rounded-xl border bg-white p-2 shadow-lg">{["😀","😉","😂","😍","👍","🙏","🔥","🎉","✅","⭐","💡","❤️"].map((emoji) => <button key={emoji} type="button" className="rounded p-1 text-lg hover:bg-slate-100" onClick={() => { insertAtCursor(emoji); setEmojiOpen(false); }}>{emoji}</button>)}</div>}
