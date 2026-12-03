@@ -34,6 +34,15 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [eventTick, setEventTick] = useState(0);
+
+  useEffect(() => {
+    const projectId = endpoint?.match(/^\/api\/projects\/([^/]+)\/chat$/)?.[1];
+    if (!open || !projectId) return;
+    const source = new EventSource(`/api/projects/${projectId}/events`);
+    source.onmessage = () => setEventTick((current) => current + 1);
+    return () => source.close();
+  }, [open, endpoint]);
 
   useEffect(() => {
     if (!open || !endpoint) return;
@@ -44,7 +53,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       .catch((problem) => { if (active) setError(problem instanceof Error ? problem.message : "Не удалось загрузить чат"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [open, endpoint, realtimeTick]);
+  }, [open, endpoint, realtimeTick, eventTick]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
