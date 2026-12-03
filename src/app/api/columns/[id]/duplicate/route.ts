@@ -64,6 +64,7 @@ export async function POST(_request: Request, { params }: Context) {
             responsibleId: task.responsibleId,
             color: task.color,
             coverUrl: task.coverUrl,
+            customsDeclaration: task.customsDeclaration ?? undefined,
             completedAt: task.completedAt,
             archivedAt: task.archivedAt,
             position: task.position,

@@ -203,7 +203,11 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   async function save() {
     const digits = number.replace(/\D/g, "");
     const count = Number(goodsCount);
-    if (!officeCode || !date || !digits || !Number.isInteger(count) || count < 1 || count > 999) return setError("Заполните все поля номера ДТ");
+    const year = Number(date.slice(0, 4));
+    if (!officeCode || !date || !digits || !Number.isInteger(count)) return setError("Заполните все поля номера ДТ");
+    if (digits.length > 7) return setError("Номер декларации должен содержать не больше 7 цифр");
+    if (goodsCount.length > 3 || count < 1 || count > 999) return setError("Количество товаров должно быть от 1 до 999");
+    if (year < 2000 || year > 2099) return setError("Дата регистрации должна быть в пределах 2000–2099 годов");
     setPending(true);
     setError("");
     try {
@@ -238,9 +242,9 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
     </div>
     <div className="mb-3 grid grid-cols-3 gap-2">
-      <label className="text-xs font-medium text-slate-600">Дата<input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 text-sm" /></label>
-      <label className="text-xs font-medium text-slate-600">Номер<input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, "").slice(0, 7))} placeholder="0000345" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
-      <label className="text-xs font-medium text-slate-600">Товаров<input inputMode="numeric" value={goodsCount} onChange={(event) => setGoodsCount(event.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="999" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
+      <label className="text-xs font-medium text-slate-600">Дата<input type="date" value={date} min="2000-01-01" max="2099-12-31" onChange={(event) => setDate(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 text-sm" /></label>
+      <label className="text-xs font-medium text-slate-600">Номер<input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, ""))} placeholder="0000345" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
+      <label className="text-xs font-medium text-slate-600">Товаров<input inputMode="numeric" value={goodsCount} onChange={(event) => setGoodsCount(event.target.value.replace(/\D/g, ""))} placeholder="999" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
     </div>
     {officeCode && date && number && goodsCount && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{officeCode}/{inputDateToDeclaration(date)}/{number.padStart(7, "0")} - {goodsCount}</p>}
     {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}

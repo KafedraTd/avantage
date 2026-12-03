@@ -52,6 +52,7 @@ export async function POST(_request: Request, { params }: Context) {
           responsibleId: task.responsibleId,
           color: task.color,
           coverUrl: task.coverUrl,
+          customsDeclaration: task.customsDeclaration ?? undefined,
           position,
           createdById: user.id,
           stickers: { createMany: { data: links } },

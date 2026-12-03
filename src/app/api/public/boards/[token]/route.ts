@@ -39,7 +39,11 @@ export async function GET(_request: Request, { params }: Context) {
         background_url: backgroundUrl,
       },
       columns: columns.map(serializeColumn),
-      tasks: tasks.map((task) => ({ ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) })),
+      tasks: tasks.map((task) => {
+        const publicTask = { ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) };
+        delete (publicTask as { customs_declaration?: unknown }).customs_declaration;
+        return publicTask;
+      }),
       stickers: visibleStickers.map(serializeSticker),
       profiles: visibleProfiles.map((member) => ({ id: member.user.id, full_name: member.user.fullName, avatar_url: member.user.avatarUrl })),
     });
