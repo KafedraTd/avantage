@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: Context) {
     const { task, membership } = await loadAccessibleTask(id, user.id);
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const comments = await prisma.comment.findMany({ where: { taskId: id }, orderBy: { createdAt: "asc" } });
+    const comments = await prisma.comment.findMany({ where: { scope: "task", taskId: id }, orderBy: { createdAt: "asc" } });
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить комментарии");
@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: Context) {
     if (!membership) return badRequest("Нет доступа к проекту", 403);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите текст комментария");
-    const comment = await prisma.comment.create({ data: { taskId: id, userId: user.id, content: parsed.data.content } });
+    const comment = await prisma.comment.create({ data: { scope: "task", taskId: id, userId: user.id, content: parsed.data.content } });
     publishProjectEvent(task.projectId, "comment");
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {

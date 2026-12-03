@@ -1,0 +1,42 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { publishProjectEvent } from "@/server/events";
+import { prisma } from "@/server/prisma";
+import { serializeComment } from "@/server/serializers";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ id: string }> };
+const schema = z.object({ content: z.string().trim().min(1).max(5000) });
+
+export async function GET(_request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Проект не найден или нет доступа", 404);
+    const comments = await prisma.comment.findMany({ where: { scope: "project", projectId: id }, orderBy: { createdAt: "asc" }, take: 500 });
+    return NextResponse.json({ comments: comments.map(serializeComment) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить чат проекта");
+  }
+}
+
+export async function POST(request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Проект не найден или нет доступа", 404);
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Введите текст сообщения");
+    const comment = await prisma.comment.create({ data: { scope: "project", projectId: id, userId: user.id, content: parsed.data.content } });
+    publishProjectEvent(id, "comment");
+    return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error, "Не удалось отправить сообщение");
+  }
+}

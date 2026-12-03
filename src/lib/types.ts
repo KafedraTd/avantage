@@ -159,7 +159,9 @@ export type SystemStickerAutomation = {
 
 export type TaskComment = {
   id: string;
-  task_id: string;
+  scope?: "task" | "project" | "company" | "personal";
+  task_id: string | null;
+  project_id?: string | null;
   user_id: string;
   content: string;
   created_at: string;

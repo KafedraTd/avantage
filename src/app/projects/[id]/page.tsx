@@ -5,6 +5,7 @@ import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Archive, ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
+import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
@@ -130,6 +131,7 @@ export default function ProjectBoardPage() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [movingTask, setMovingTask] = useState<Task | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [chatTarget, setChatTarget] = useState<{ kind: "task"; taskId: string } | { kind: "project" } | { kind: "company" } | null>(null);
 
   const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
   const stickerGroups = useMemo(() => groupStickers(stickers), [stickers]);
@@ -167,6 +169,7 @@ export default function ProjectBoardPage() {
     );
   }, [tasks, stickerFilters, hiddenStickerFilters, stickerSelection, deadlineRange]);
   const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
+  const chatTask = chatTarget?.kind === "task" ? tasks.find((task) => task.id === chatTarget.taskId) ?? null : null;
 
   const loadBoard = useCallback(async () => {
     if (!user || !projectId) return;
@@ -697,6 +700,8 @@ export default function ProjectBoardPage() {
                 return <Avatar key={member.user_id} className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar>;
               })}
             </button>
+            <Button variant="outline" size="sm" onClick={() => setChatTarget({ kind: "project" })}><MessageSquare className="h-4 w-4" /> Чат проекта</Button>
+            <Button variant="outline" size="sm" onClick={() => setChatTarget({ kind: "company" })}><MessageSquare className="h-4 w-4" /> Чат компании</Button>
             <Button variant="outline" size="sm" onClick={() => setArchiveOpen(true)}><Archive className="h-4 w-4" /> Архив {archivedTasks.length ? `(${archivedTasks.length})` : ""}</Button>
             <Button variant="outline" size="sm" onClick={() => setInviteOpen(true)}><UserPlus className="h-4 w-4" /> Пригласить</Button>
             {isOwner && <Button variant="ghost" size="sm" onClick={deleteProject}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
@@ -833,6 +838,7 @@ export default function ProjectBoardPage() {
                             event.stopPropagation();
                             void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
                           }}
+                          onClick={() => setChatTarget({ kind: "task", taskId: task.id })}
                           style={{ backgroundColor: task.color }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
@@ -1042,6 +1048,20 @@ export default function ProjectBoardPage() {
           }}
         />
       )}
+
+
+      <ChatPanel
+        key={chatTarget?.kind === "task" ? `task-${chatTarget.taskId}` : chatTarget?.kind ?? "closed"}
+        open={Boolean(chatTarget && (chatTarget.kind !== "task" || chatTask))}
+        endpoint={chatTarget?.kind === "task" && chatTask ? `/api/tasks/${chatTask.id}/comments` : chatTarget?.kind === "project" ? `/api/projects/${projectId}/chat` : chatTarget?.kind === "company" ? "/api/company/chat" : null}
+        title={chatTarget?.kind === "task" && chatTask ? chatTask.title : chatTarget?.kind === "project" ? `Чат ${project?.name ?? "проекта"}` : "Общий чат компании"}
+        subtitle={chatTarget?.kind === "task" && chatTask ? `Чат задачи · #${chatTask.id.slice(0, 8)}` : chatTarget?.kind === "project" ? "Чат проекта" : "Чат компании"}
+        emptyText="Здесь пока пусто. Напишите сообщение в чат"
+        profilesById={profilesById}
+        currentUserId={user?.id}
+        realtimeTick={realtimeTick}
+        onClose={() => setChatTarget(null)}
+      />
 
       <MoveTaskDialog
         task={movingTask}

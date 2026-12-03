@@ -144,7 +144,9 @@ export function serializeTask(task: Task & { assignees?: { userId: string }[] })
 export function serializeComment(comment: Comment) {
   return {
     id: comment.id,
+    scope: comment.scope,
     task_id: comment.taskId,
+    project_id: comment.projectId,
     user_id: comment.userId,
     content: comment.content,
     created_at: comment.createdAt.toISOString(),
