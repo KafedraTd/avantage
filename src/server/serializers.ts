@@ -150,6 +150,11 @@ export function serializeComment(comment: Comment) {
     user_id: comment.userId,
     content: comment.content,
     attachments: comment.attachments,
+    reply_to: comment.replyTo,
+    reactions: comment.reactions,
+    pinned_label: comment.pinnedLabel,
+    pinned_at: comment.pinnedAt?.toISOString() ?? null,
+    edited_at: comment.editedAt?.toISOString() ?? null,
     created_at: comment.createdAt.toISOString(),
   };
 }

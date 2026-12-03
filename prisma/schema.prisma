@@ -397,6 +397,11 @@ model Comment {
   attachments Json @default("[]")
   attachmentCount Int @default(0) @map("attachment_count")
   searchText String @default("") @map("search_text")
+  replyTo Json? @map("reply_to")
+  reactions Json @default("[]")
+  pinnedLabel String? @map("pinned_label")
+  pinnedAt DateTime? @map("pinned_at")
+  editedAt DateTime? @map("edited_at")
   createdAt DateTime @default(now()) @map("created_at")
 
   task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)

@@ -167,6 +167,11 @@ export type TaskComment = {
   user_id: string;
   content: string;
   attachments?: ChatAttachment[];
+  reply_to?: { id: string; userId: string; author: string; content: string } | null;
+  reactions?: { emoji: string; userIds: string[] }[];
+  pinned_label?: string | null;
+  pinned_at?: string | null;
+  edited_at?: string | null;
   created_at: string;
   profiles?: Profile | null;
 };

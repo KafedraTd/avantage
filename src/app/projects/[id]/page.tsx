@@ -1127,6 +1127,13 @@ export default function ProjectBoardPage() {
           realtimeTick={realtimeTick}
           localProjectId={projectId}
           target={chatTarget}
+          defaultTaskColumnId={columns[0]?.id}
+          forwardTargets={[
+            { key: "company", label: "Общий чат компании", endpoint: "/api/company/chat" },
+            { key: "notes", label: "Заметки", endpoint: "/api/chats/notes" },
+            ...(chatProjects.length ? chatProjects : project ? [project] : []).map((item) => ({ key: `project-${item.id}`, label: `Чат проекта: ${item.name}`, endpoint: `/api/projects/${item.id}/chat` })),
+            ...tasks.map((task) => ({ key: `task-${task.id}`, label: `Задача: ${task.title}`, endpoint: `/api/tasks/${task.id}/comments` })),
+          ]}
           onBack={() => { setChatTarget(null); setChatListOpen(true); }}
           onClose={() => { setChatTarget(null); setChatListOpen(false); }}
         />;
