@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireUser } from "@/server/api";
 import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
+import { resolveReplyTo } from "@/server/comments";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
-const replySchema = z.object({ id: z.uuid(), userId: z.uuid(), author: z.string().trim().max(120).default(""), content: z.string().trim().max(500).default("") });
+const replySchema = z.object({ id: z.uuid() });
 const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]), replyTo: replySchema.nullable().optional() }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
 
 export async function GET(request: Request) {
@@ -31,7 +32,9 @@ export async function POST(request: Request) {
     if (isResponse(user)) return user;
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Введите заметку или приложите файл");
-    const comment = await prisma.comment.create({ data: { scope: "personal", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: parsed.data.replyTo ?? undefined } });
+    const replyTo = parsed.data.replyTo ? await resolveReplyTo(parsed.data.replyTo.id, user.id, { scope: "personal" }) : undefined;
+    if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
+    const comment = await prisma.comment.create({ data: { scope: "personal", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось сохранить заметку");

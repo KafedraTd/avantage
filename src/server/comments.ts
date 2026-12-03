@@ -1,6 +1,7 @@
 import type { Comment } from "@prisma/client";
 import { prisma } from "@/server/prisma";
 import { requireCompanyMembership, requireMembership } from "@/server/api";
+import { visibleChatText } from "@/server/chat";
 
 export type ReactionEntry = { emoji: string; userIds: string[] };
 
@@ -25,6 +26,23 @@ export async function loadAccessibleComment(commentId: string, userId: string): 
     return task && await requireMembership(task.projectId, userId) ? comment : null;
   }
   return null;
+}
+
+export async function resolveReplyTo(replyId: string, userId: string, target: { scope: string; projectId?: string; taskId?: string }) {
+  const original = await loadAccessibleComment(replyId, userId);
+  if (!original) return null;
+  const sameChat = target.scope === "personal" ? original.scope === "personal" && original.userId === userId
+    : target.scope === "company" ? original.scope === "company"
+      : target.scope === "project" ? original.scope === "project" && original.projectId === target.projectId
+        : original.scope === "task" && original.taskId === target.taskId;
+  if (!sameChat) return null;
+  const author = await prisma.user.findUnique({ where: { id: original.userId }, select: { fullName: true, email: true } });
+  return {
+    id: original.id,
+    userId: original.userId,
+    author: author?.fullName || author?.email || "Участник",
+    content: visibleChatText(original.content).slice(0, 500),
+  };
 }
 
 export function commentEventProjectId(comment: Comment) {

@@ -32,17 +32,20 @@ export async function POST(request: Request, { params }: Context) {
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректная реакция");
     const emoji = parsed.data.emoji;
-    const entries = normalizeReactions(existing.reactions);
-    const index = entries.findIndex((entry) => entry.emoji === emoji);
-    if (index >= 0 && entries[index].userIds.includes(user.id)) {
-      entries[index] = { ...entries[index], userIds: entries[index].userIds.filter((id) => id !== user.id) };
-    } else if (index >= 0) {
-      entries[index] = { ...entries[index], userIds: [...entries[index].userIds, user.id] };
-    } else {
-      entries.push({ emoji, userIds: [user.id] });
-    }
-    const reactions = entries.filter((entry) => entry.userIds.length).slice(0, 30);
-    const comment = await prisma.comment.update({ where: { id }, data: { reactions } });
+    const comment = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ reactions: unknown }[]>`select reactions from comments where id = ${id}::uuid for update`;
+      const entries = normalizeReactions(rows[0]?.reactions);
+      const index = entries.findIndex((entry) => entry.emoji === emoji);
+      if (index >= 0 && entries[index].userIds.includes(user.id)) {
+        entries[index] = { ...entries[index], userIds: entries[index].userIds.filter((id) => id !== user.id) };
+      } else if (index >= 0) {
+        entries[index] = { ...entries[index], userIds: [...entries[index].userIds, user.id] };
+      } else {
+        entries.push({ emoji, userIds: [user.id] });
+      }
+      const reactions = entries.filter((entry) => entry.userIds.length).slice(0, 30);
+      return tx.comment.update({ where: { id }, data: { reactions } });
+    });
     void publish(comment.projectId, comment.taskId);
     return NextResponse.json({ comment: serializeComment(comment) });
   } catch (error) {

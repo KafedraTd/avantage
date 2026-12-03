@@ -5,7 +5,8 @@ import { ArrowLeft, Bold, ClipboardList, Copy, File as FileIcon, Forward, Italic
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
-import type { ChatAttachment, Profile, TaskComment } from "@/lib/types";
+import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
+import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
 
 
@@ -18,6 +19,8 @@ function emojiItems(label: string, values: string): EmojiItem[] {
     return { emoji, name: `${name.join(" ") || label}`.replaceAll("_", " ") };
   });
 }
+
+const systemRequirementLabels: Record<SystemStickerGroup, string> = { assignee: "Исполнитель", deadline: "Дедлайн", priority: "Приоритет" };
 
 const emojiGroups: EmojiGroup[] = [
   { id: "people", label: "Смайлики и люди", items: emojiItems("смайлик", "😀|улыбка 😃|радость 😄|смех 😁|довольный 😆|хохот 😅|кавычки 🤣|хохот 😉|подмигивание 😊|мило 😇|ангел 🙂|улыбка 🙃|перевернутый 😍|влюбленный 😘|поцелуй 😋|вкусно 😜|язык 🤪|безумный 🤔|думает 🤨|сомнение 😐|нейтральный 😑|без_эмоций 😶|молчание 🙄|закатить_глаза 😏|ухмылка 😒|недовольный 😞|грустный 😔|печальный 😟|тревога 😕|растерянный 🙁|грусть ☹️|грусть 😣|страдание 😖|мучение 😫|усталость 😩|тоска 🥺|умоляющий 😢|плач 😭|рыдание 😤|злость 😠|сердитый 😡|ярость 🤬|мат 🤯|взрыв 😳|шок 🥵|жарко 🥶|холодно 😱|страх 😨|испуг 😰|пот 😥|облегчение 😓|пот 🤗|обнимаю 🤭|секрет 🤫|тихо 🤥|ложь 😴|сон 💤|сон 🤤|слюна 😪|сонный 🙌|ура 👏|аплодисменты 🙏|спасибо 👍|лайк 👎|дизлайк 👊|кулак ✊|кулак 🤝|рукопожатие 💪|сила 👋|привет ✌️|победа 🤞|удача 👌|ок 👀|глаза") },
@@ -43,6 +46,10 @@ type ChatPanelProps = {
   target?: { kind: string; projectId?: string; taskId?: string };
   defaultTaskColumnId?: string;
   forwardTargets?: { key: string; label: string; endpoint: string }[];
+  localProjectName?: string;
+  requiredStickerGroups?: [string, Sticker[]][];
+  requiredSystemGroups?: SystemStickerGroup[];
+  cardStickerGroups?: CardStickerGroup[];
 };
 
 async function apiJson<T>(response: Response, fallback: string): Promise<T> {
@@ -98,7 +105,7 @@ function serializeEditor(root: HTMLElement) {
   }).join("").replace(/\n+$/g, "");
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -131,6 +138,9 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [forwardTarget, setForwardTarget] = useState("");
   const [taskMessage, setTaskMessage] = useState<TaskComment | null>(null);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskStickerSelection, setTaskStickerSelection] = useState<Record<string, string>>({});
+  const [taskSystemSelection, setTaskSystemSelection] = useState<Record<string, string>>({});
+  const [taskError, setTaskError] = useState("");
   const linkRange = useRef<Range | null>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -339,12 +349,28 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
 
   async function createTaskFromMessage() {
     if (!taskMessage || !taskTitle.trim() || !localProjectId || !defaultTaskColumnId) return;
-    const response = await fetch(`/api/projects/${localProjectId}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: taskTitle.trim(), columnId: defaultTaskColumnId, stickerIds: [] }) });
-    const data = await apiJson<{ task: { id: string } }>(response, "Не удалось создать задачу");
-    const commentResponse = await fetch(`/api/tasks/${data.task.id}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: taskMessage.content, attachments: taskMessage.attachments ?? [] }) });
-    if (!commentResponse.ok) return setError("Задача создана, но сообщение не скопировано в её чат");
-    setTaskMessage(null);
-    setTaskTitle("");
+    const stickerIds = requiredStickerGroups.map(([group]) => taskStickerSelection[group]).filter(Boolean) as string[];
+    if (stickerIds.length !== requiredStickerGroups.length || requiredSystemGroups.some((group) => !taskSystemSelection[group])) {
+      setTaskError("Выберите обязательные состояния задачи");
+      return;
+    }
+    setTaskError("");
+    try {
+      const body: Record<string, unknown> = { title: taskTitle.trim(), columnId: defaultTaskColumnId, stickerIds };
+      if (requiredSystemGroups.includes("assignee")) body.assigneeId = taskSystemSelection.assignee?.slice("assignee:".length);
+      if (requiredSystemGroups.includes("priority")) body.priority = taskSystemSelection.priority?.slice("priority:".length) as Priority;
+      if (requiredSystemGroups.includes("deadline")) body.deadline = { start: null, end: taskSystemSelection.deadline ?? null };
+      const response = await fetch(`/api/projects/${localProjectId}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await apiJson<{ task: { id: string } }>(response, "Не удалось создать задачу");
+      const commentResponse = await fetch(`/api/tasks/${data.task.id}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: taskMessage.content, attachments: taskMessage.attachments ?? [] }) });
+      if (!commentResponse.ok) throw new Error("Задача создана, но сообщение не скопировано в её чат");
+      setTaskMessage(null);
+      setTaskTitle("");
+      setTaskStickerSelection({});
+      setTaskSystemSelection({});
+    } catch (problem) {
+      setTaskError(problem instanceof Error ? problem.message : "Не удалось создать задачу");
+    }
   }
 
   async function send(event: FormEvent) {
@@ -375,6 +401,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   }
 
 
+  const taskStickerIds = requiredStickerGroups.map(([group]) => taskStickerSelection[group]).filter(Boolean);
+  const requiredTaskSelectionsComplete = taskStickerIds.length === requiredStickerGroups.length && requiredSystemGroups.every((group) => Boolean(taskSystemSelection[group]));
   const pinnedMessages = messages.filter((message) => message.pinned_label && message.pinned_at);
   const query = emojiQuery.trim().toLowerCase();
   const allEmojis = emojiGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })));
@@ -435,7 +463,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 {menuFor === message.id ? <div className="absolute bottom-7 right-0 z-20 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm text-slate-700 shadow-xl">
                   <button type="button" onClick={() => { setForwardMessage(message); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Forward className="size-4" />Переслать сообщение</button>
                   <button type="button" onClick={() => { void navigator.clipboard.writeText(visiblePlainText(message.content)); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Copy className="size-4" />Скопировать текст</button>
-                  <button type="button" onClick={() => { setTaskMessage(message); setTaskTitle(visiblePlainText(message.content).split("\n")[0].slice(0, 80) || "Новая задача"); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><ClipboardList className="size-4" />Создать задачу</button>
+                  <button type="button" onClick={() => { setTaskMessage(message); setTaskTitle(visiblePlainText(message.content).split("\n")[0].slice(0, 80) || "Новая задача"); setTaskStickerSelection({}); setTaskSystemSelection({}); setTaskError(""); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><ClipboardList className="size-4" />Создать задачу</button>
                   {own ? <button type="button" onClick={() => void deleteMessage(message)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50"><X className="size-4" />Удалить сообщение</button> : null}
                 </div> : null}
               </div>
@@ -465,7 +493,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <div className="relative">
             <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="m-1 cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><Smile className="size-4" /></button>
             {emojiOpen && <div className="absolute bottom-9 left-0 z-10 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-              <input autoFocus value={emojiQuery} onChange={(event) => setEmojiQuery(event.target.value)} placeholder="Поиск смайлика" className="mb-2 h-8 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-blue-400" />
+              <input autoFocus value={emojiQuery} onChange={(event) => setEmojiQuery(event.target.value)} placeholder="Поиск смайлика" onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} className="mb-2 h-8 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-blue-400" />
               <div className="max-h-72 overflow-y-auto pr-1">{visibleEmojiGroups.map((group) => <div key={group.id} className="mb-2"><p className="sticky top-0 bg-white py-1 text-xs font-semibold text-slate-500">{group.label}</p><div className="grid grid-cols-8 gap-0.5">{group.items.map((item) => <button key={`${group.id}-${item.emoji}`} type="button" title={item.name} className="cursor-pointer rounded p-1 text-xl leading-none hover:bg-slate-100" onClick={() => insertEmoji(item.emoji)}>{item.emoji}</button>)}</div></div>)}{query && !visibleEmojiGroups[0]?.items.length ? <p className="py-6 text-center text-sm text-slate-500">Смайлики не найдены</p> : null}</div>
             </div>}
           </div>
@@ -481,7 +509,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { void addFiles(event.target.files ?? []); event.target.value = ""; }} />
       </form>
       {forwardMessage ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4" onClick={() => setForwardMessage(null)}><div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}><h3 className="mb-3 font-semibold">Переслать сообщение</h3><select value={forwardTarget} onChange={(event) => setForwardTarget(event.target.value)} className="mb-3 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm"><option value="">Выберите чат</option>{forwardTargets.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select><div className="flex justify-end gap-2"><button type="button" onClick={() => setForwardMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!forwardTarget} onClick={() => void forwardSelected()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Переслать</button></div></div></div> : null}
-      {taskMessage ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4" onClick={() => setTaskMessage(null)}><div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}><h3 className="mb-3 font-semibold">Создать задачу</h3><input autoFocus value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Название новой задачи" className="mb-3 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" /><div className="flex justify-end gap-2"><button type="button" onClick={() => setTaskMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!taskTitle.trim() || !defaultTaskColumnId} onClick={() => void createTaskFromMessage()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Создать</button></div></div></div> : null}
+      {taskMessage ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 p-4" onClick={() => setTaskMessage(null)}><div className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}><h3 className="mb-2 font-semibold">Создать задачу</h3><p className="mb-3 text-xs text-slate-500">Задача будет создана на доске «{localProjectName ?? "текущий проект"}». Сообщение и вложения будут явно скопированы в чат этой задачи.</p><input autoFocus value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Название новой задачи" className="mb-3 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm" />
+        {requiredStickerGroups.map(([group, options]) => <label key={group} className="mb-3 block text-xs font-medium text-slate-700">{group} <span className="text-red-700">*</span><select value={taskStickerSelection[group] ?? ""} onChange={(event) => setTaskStickerSelection((current) => ({ ...current, [group]: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal"><option value="">Выберите состояние</option>{options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>)}
+        {requiredSystemGroups.map((group) => {
+          const systemGroup = cardStickerGroups.find((item) => item.id === group);
+          return <label key={group} className="mb-3 block text-xs font-medium text-slate-700">{systemRequirementLabels[group]} <span className="text-red-700">*</span>{group === "deadline" ? <input type="date" max="9999-12-31" value={taskSystemSelection.deadline ?? ""} onChange={(event) => setTaskSystemSelection((current) => ({ ...current, deadline: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal" /> : <select value={taskSystemSelection[group] ?? ""} onChange={(event) => setTaskSystemSelection((current) => ({ ...current, [group]: event.target.value }))} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-sm font-normal"><option value="">Выберите состояние</option>{systemGroup?.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select>}</label>;
+        })}
+        {taskError ? <p role="alert" className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{taskError}</p> : null}
+        <div className="flex justify-end gap-2"><button type="button" onClick={() => setTaskMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!taskTitle.trim() || !defaultTaskColumnId || !requiredTaskSelectionsComplete} onClick={() => void createTaskFromMessage()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Создать</button></div></div></div> : null}
     </aside>
   );
 }

@@ -1128,6 +1128,10 @@ export default function ProjectBoardPage() {
           localProjectId={projectId}
           target={chatTarget}
           defaultTaskColumnId={columns[0]?.id}
+          localProjectName={project?.name}
+          requiredStickerGroups={requiredStickerGroups}
+          requiredSystemGroups={requiredSystemGroups}
+          cardStickerGroups={cardStickerGroups}
           forwardTargets={[
             { key: "company", label: "Общий чат компании", endpoint: "/api/company/chat" },
             { key: "notes", label: "Заметки", endpoint: "/api/chats/notes" },
