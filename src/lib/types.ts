@@ -157,6 +157,8 @@ export type SystemStickerAutomation = {
   timeZone: string | null;
 };
 
+export type ChatAttachment = { name: string; type: string; size: number; dataUrl: string };
+
 export type TaskComment = {
   id: string;
   scope?: "task" | "project" | "company" | "personal";
@@ -164,6 +166,7 @@ export type TaskComment = {
   project_id?: string | null;
   user_id: string;
   content: string;
+  attachments?: ChatAttachment[];
   created_at: string;
   profiles?: Profile | null;
 };

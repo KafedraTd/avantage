@@ -1,11 +1,12 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Loader2, Send, X } from "lucide-react";
+import { ArrowLeft, Bold, File as FileIcon, Italic, Loader2, Paperclip, Send, Smile, Strikethrough, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { Profile, TaskComment } from "@/lib/types";
+import type { ChatAttachment, Profile, TaskComment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type ChatPanelProps = {
@@ -28,12 +29,26 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
   return data as T;
 }
 
+
+function renderFormatted(content: string) {
+  return content.split(/(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~)/g).map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
+    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
+    return part;
+  });
+}
+
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [eventTick, setEventTick] = useState(0);
 
@@ -59,19 +74,56 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, open]);
 
+  function insertAtCursor(value: string) {
+    const area = textRef.current;
+    if (!area) return setText((current) => current + value);
+    const start = area.selectionStart ?? text.length;
+    const end = area.selectionEnd ?? text.length;
+    setText(text.slice(0, start) + value + text.slice(end));
+    window.setTimeout(() => { area.focus(); area.selectionStart = area.selectionEnd = start + value.length; });
+  }
+
+  function wrapSelection(mark: string) {
+    const area = textRef.current;
+    if (!area) return;
+    const start = area.selectionStart ?? 0;
+    const end = area.selectionEnd ?? 0;
+    const selected = text.slice(start, end) || "текст";
+    const next = `${text.slice(0, start)}${mark}${selected}${mark}${text.slice(end)}`;
+    setText(next);
+    window.setTimeout(() => { area.focus(); area.selectionStart = start + mark.length; area.selectionEnd = start + mark.length + selected.length; });
+  }
+
+  async function addFiles(files: Iterable<File>) {
+    const accepted = Array.from(files).slice(0, 5 - attachments.length);
+    const oversized = accepted.filter((file) => file.size > 2_000_000);
+    if (oversized.length) setError("Файл должен быть не больше 2 МБ");
+    const readable = accepted.filter((file) => file.size <= 2_000_000);
+    const loaded = await Promise.all(readable.map((file) => new Promise<ChatAttachment>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name, type: file.type || "application/octet-stream", size: file.size, dataUrl: String(reader.result) });
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    })));
+    setAttachments((current) => [...current, ...loaded].slice(0, 5));
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!endpoint || !text.trim() || sending) return;
+    if (!endpoint || (!text.trim() && !attachments.length) || sending) return;
     const content = text.trim();
+    const sentAttachments = attachments;
     setText("");
+    setAttachments([]);
     setSending(true);
     setError("");
     try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) });
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, attachments: sentAttachments }) });
       const data = await apiJson<{ comment: TaskComment }>(response, "Не удалось отправить сообщение");
       setMessages((current) => [...current, data.comment]);
     } catch (problem) {
       setText(content);
+      setAttachments(sentAttachments);
       setError(problem instanceof Error ? problem.message : "Не удалось отправить сообщение");
     } finally {
       setSending(false);
@@ -104,7 +156,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   <span className="font-medium">{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
-                <p className="whitespace-pre-wrap text-sm leading-5">{message.content}</p>
+                {message.content && <p className="whitespace-pre-wrap text-sm leading-5">{renderFormatted(message.content)}</p>}
+                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className="mt-2 block"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /></a> : <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className={cn("mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs underline", own ? "bg-blue-500 text-white" : "bg-slate-100 text-slate-700")}><FileIcon className="size-4" />{file.name}</a>)}
               </div>
             </div>;
           })}
@@ -113,15 +166,27 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       </div>
       <form onSubmit={send} className="border-t border-slate-200 p-4">
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
-        <div className="flex items-end gap-2">
-          <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение..." className="max-h-32 min-h-11 flex-1 resize-y" onKeyDown={(event) => {
+        {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
+        <div className="mb-2 flex items-center gap-1">
+          <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-slate-100"><Bold className="size-4" /></button>
+          <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-slate-100"><Italic className="size-4" /></button>
+          <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-slate-100"><Strikethrough className="size-4" /></button>
+          <div className="relative">
+            <button type="button" aria-label="Смайлики" title="Смайлики" onClick={() => setEmojiOpen((current) => !current)} className="rounded p-1.5 hover:bg-slate-100"><Smile className="size-4" /></button>
+            {emojiOpen && <div className="absolute bottom-9 left-0 z-10 grid w-48 grid-cols-6 gap-1 rounded-xl border bg-white p-2 shadow-lg">{["😀","😉","😂","😍","👍","🙏","🔥","🎉","✅","⭐","💡","❤️"].map((emoji) => <button key={emoji} type="button" className="rounded p-1 text-lg hover:bg-slate-100" onClick={() => { insertAtCursor(emoji); setEmojiOpen(false); }}>{emoji}</button>)}</div>}
+          </div>
+          <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="rounded p-1.5 hover:bg-slate-100"><Paperclip className="size-4" /></button>
+        </div>
+        <div className="flex items-end gap-2" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
+          <Textarea ref={textRef} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="max-h-32 min-h-11 flex-1 resize-y" onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
           }} />
-          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || !text.trim()}>{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
+          <Button type="submit" size="icon" aria-label="Отправить сообщение" disabled={sending || (!text.trim() && !attachments.length)}>{sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
         </div>
+        <input ref={fileRef} type="file" multiple className="hidden" onChange={(event) => { void addFiles(event.target.files ?? []); event.target.value = ""; }} />
       </form>
     </aside>
   );

@@ -9,7 +9,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-const schema = z.object({ content: z.string().trim().min(1).max(5000) });
+const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
+const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]) }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
 
 async function loadAccessibleTask(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
@@ -44,8 +45,8 @@ export async function POST(request: Request, { params }: Context) {
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
     const parsed = schema.safeParse(await request.json());
-    if (!parsed.success) return badRequest("Введите текст комментария");
-    const comment = await prisma.comment.create({ data: { scope: "task", taskId: id, userId: user.id, content: parsed.data.content } });
+    if (!parsed.success) return badRequest("Введите сообщение или приложите файл");
+    const comment = await prisma.comment.create({ data: { scope: "task", taskId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments } });
     publishProjectEvent(task.projectId, "comment");
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {

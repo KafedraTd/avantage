@@ -383,6 +383,7 @@ model Comment {
   projectId String?  @map("project_id") @db.Uuid
   userId    String   @map("user_id") @db.Uuid
   content   String
+  attachments Json @default("[]")
   createdAt DateTime @default(now()) @map("created_at")
 
   task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)

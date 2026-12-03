@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
 import { ChatListPanel, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
@@ -1062,6 +1062,22 @@ export default function ProjectBoardPage() {
         />
       )}
 
+
+      <button
+        type="button"
+        aria-label={chatTarget || chatListOpen ? "Скрыть панель чата" : "Открыть панель чата"}
+        title={chatTarget || chatListOpen ? "Скрыть чат" : "Открыть чат"}
+        onClick={() => {
+          if (chatTarget || chatListOpen) {
+            setChatTarget(null);
+            setChatListOpen(false);
+          } else setChatListOpen(true);
+        }}
+        style={{ right: chatTarget || chatListOpen ? "min(28rem, 100vw)" : 0 }}
+        className="fixed top-1/2 z-[60] flex h-20 w-7 -translate-y-1/2 items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg hover:text-blue-700"
+      >
+        {chatTarget || chatListOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+      </button>
 
       {chatTarget ? (() => {
         const targetProjectId = chatTarget.kind === "project" ? chatTarget.projectId : projectId;

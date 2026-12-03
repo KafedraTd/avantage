@@ -6,7 +6,8 @@ import { serializeComment } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const schema = z.object({ content: z.string().trim().min(1).max(5000) });
+const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
+const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]) }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
 
 export async function GET() {
   try {
@@ -26,8 +27,8 @@ export async function POST(request: Request) {
     const user = await requireUser();
     if (isResponse(user)) return user;
     const parsed = schema.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return badRequest("Введите текст заметки");
-    const comment = await prisma.comment.create({ data: { scope: "personal", userId: user.id, content: parsed.data.content } });
+    if (!parsed.success) return badRequest("Введите заметку или приложите файл");
+    const comment = await prisma.comment.create({ data: { scope: "personal", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments } });
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось сохранить заметку");

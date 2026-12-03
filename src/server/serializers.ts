@@ -149,6 +149,7 @@ export function serializeComment(comment: Comment) {
     project_id: comment.projectId,
     user_id: comment.userId,
     content: comment.content,
+    attachments: comment.attachments,
     created_at: comment.createdAt.toISOString(),
   };
 }
