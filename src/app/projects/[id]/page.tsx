@@ -777,7 +777,7 @@ export default function ProjectBoardPage() {
         {dataLoading ? (
           <div className="flex justify-center py-16 text-slate-500"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем доску...</div>
         ) : (
-          <div className="flex min-h-[calc(100vh-12rem)] items-start gap-4 pb-6">
+          <div className="flex min-h-[calc(100vh-12rem)] items-start gap-[5px] pb-6">
             {columns.map((column) => {
               const columnTasks = visibleTasks.filter((task) => task.column_id === column.id && !task.archived_at).sort((a, b) => a.position - b.position);
               return (
