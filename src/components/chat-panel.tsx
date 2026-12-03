@@ -32,14 +32,14 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 
 
 function renderInline(text: string, keyPrefix = ""): ReactNode[] {
-  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|(?<!\w)__[^\n]+?__(?!\w))/g).map((part, index) => {
+  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|<u>[^\n]+?<\/u>)/g).map((part, index) => {
     const key = `${keyPrefix}${index}`;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
     if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</strong>;
     if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`)}</em>;
     if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</s>;
-    if (part.startsWith("__") && part.endsWith("__")) return <u key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</u>;
+    if (part.startsWith("<u>") && part.endsWith("</u>")) return <u key={key}>{renderInline(part.slice(3, -4), `${key}-`)}</u>;
     return part;
   });
 }
@@ -124,13 +124,13 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     window.setTimeout(() => { area.focus(); area.selectionStart = area.selectionEnd = start + value.length; });
   }
 
-  function wrapSelection(mark: string) {
+  function wrapSelection(mark: string, closingMark = mark) {
     const area = textRef.current;
     if (!area) return;
     const start = area.selectionStart ?? 0;
     const end = area.selectionEnd ?? 0;
     const selected = text.slice(start, end) || "текст";
-    const formatted = selected.split("\n").map((line) => line ? `${mark}${line}${mark}` : line).join("\n");
+    const formatted = selected.split("\n").map((line) => line ? `${mark}${line}${closingMark}` : line).join("\n");
     const next = `${text.slice(0, start)}${formatted}${text.slice(end)}`;
     setText(next);
     window.setTimeout(() => { area.focus(); area.selectionStart = start; area.selectionEnd = start + formatted.length; });
@@ -273,7 +273,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <button type="button" aria-label="Жирный" title="Жирный" onClick={() => wrapSelection("**")} className="rounded p-1.5 hover:bg-white"><Bold className="size-4" /></button>
           <button type="button" aria-label="Курсив" title="Курсив" onClick={() => wrapSelection("*")} className="rounded p-1.5 hover:bg-white"><Italic className="size-4" /></button>
           <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={() => wrapSelection("~~")} className="rounded p-1.5 hover:bg-white"><Strikethrough className="size-4" /></button>
-          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => wrapSelection("__")} className="rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
+          <button type="button" aria-label="Подчёркнутый" title="Подчёркнутый" onClick={() => wrapSelection("<u>", "</u>")} className="rounded p-1.5 hover:bg-white"><Underline className="size-4" /></button>
           <button type="button" aria-label="Добавить ссылку" title="Добавить ссылку" onClick={addLink} className="rounded p-1.5 hover:bg-white"><Link2 className="size-4" /></button>
           <button type="button" aria-label="Маркированный список" title="Маркированный список" onClick={makeList} className="rounded p-1.5 hover:bg-white"><List className="size-4" /></button>
         </div>}
