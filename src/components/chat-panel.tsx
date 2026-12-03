@@ -31,7 +31,7 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 
 
 function renderFormatted(content: string) {
-  return content.split(/(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~)/g).map((part, index) => {
+  return content.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
     if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
     if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
@@ -95,13 +95,15 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   }
 
   async function addFiles(files: Iterable<File>) {
-    const accepted = Array.from(files).slice(0, 5 - attachments.length);
+    const selectedFiles = Array.from(files);
+    if (selectedFiles.length > 5 - attachments.length) setError("Можно приложить не больше 5 файлов");
+    const accepted = selectedFiles.slice(0, 5 - attachments.length);
     const oversized = accepted.filter((file) => file.size > 2_000_000);
     if (oversized.length) setError("Файл должен быть не больше 2 МБ");
     const readable = accepted.filter((file) => file.size <= 2_000_000);
     const loaded = await Promise.all(readable.map((file) => new Promise<ChatAttachment>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name, type: file.type || "application/octet-stream", size: file.size, dataUrl: String(reader.result) });
+      reader.onload = () => resolve({ name: file.name.slice(0, 180), type: file.type || "application/octet-stream", size: file.size, dataUrl: String(reader.result) });
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(file);
     })));

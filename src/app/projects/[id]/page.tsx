@@ -1073,7 +1073,7 @@ export default function ProjectBoardPage() {
             setChatListOpen(false);
           } else setChatListOpen(true);
         }}
-        style={{ right: chatTarget || chatListOpen ? "min(28rem, 100vw)" : 0 }}
+        style={{ right: chatTarget || chatListOpen ? "calc(min(28rem, 100vw) - 1.75rem)" : 0 }}
         className="fixed top-1/2 z-[60] flex h-20 w-7 -translate-y-1/2 items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg hover:text-blue-700"
       >
         {chatTarget || chatListOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
@@ -1815,6 +1815,7 @@ function TaskDialog({
                       <span>{new Date(comment.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                     </div>
                     <p className="whitespace-pre-wrap text-sm leading-5">{comment.content}</p>
+                    {comment.attachments?.map((file, index) => <a key={index} href={file.dataUrl} download={file.name} className="mt-1 block truncate text-xs text-blue-700 underline">{file.name}</a>)}
                   </div>
                 );
               })}
