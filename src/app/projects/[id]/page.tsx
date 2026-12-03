@@ -880,6 +880,7 @@ export default function ProjectBoardPage() {
                                     <Button variant="ghost" size="icon" aria-label="Меню задачи" className="h-6 w-6"><MoreVertical className="h-3.5 w-3.5" /></Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-64">
+                                    <DropdownMenuItem onSelect={() => setChatTarget({ kind: "task", taskId: task.id })}><MessageSquare className="mr-2 h-4 w-4" /> Открыть чат задачи</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => setSelectedTask(task)}><Settings className="mr-2 h-4 w-4" /> Настройки задачи</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void updateTask(task.id, { completed: !task.completed_at })}>
                                       <Check className="mr-2 h-4 w-4" /> {task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
