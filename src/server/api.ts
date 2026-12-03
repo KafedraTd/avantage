@@ -36,6 +36,10 @@ export function isResponse(value: unknown): value is NextResponse {
   return value instanceof NextResponse;
 }
 
+export async function requireCompanyMembership(userId: string) {
+  return prisma.companyMember.findUnique({ where: { userId } });
+}
+
 export async function getMembership(projectId: string, userId: string) {
   return prisma.projectMember.findUnique({
     where: { projectId_userId: { projectId, userId } },

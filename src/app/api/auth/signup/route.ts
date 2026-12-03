@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     const email = parsed.data.email.toLowerCase();
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) return badRequest("Пользователь с таким email уже существует", 409);
+    const firstUser = (await prisma.user.count()) === 0;
 
     const user = await prisma.user.create({
       data: {
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
         passwordHash: await hashPassword(parsed.data.password),
       },
     });
+    if (firstUser) await prisma.companyMember.create({ data: { userId: user.id, role: "owner" } });
     await createSession(user.id);
     return NextResponse.json({ user: serializeUser(user) });
   } catch (error) {

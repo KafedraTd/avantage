@@ -35,6 +35,7 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
 
   sessions          Session[]
+  companyMembership CompanyMember?
   memberships       ProjectMember[]
   ownedProjects     Project[]           @relation("ProjectOwner")
   projectFolders    ProjectFolder[]
@@ -48,6 +49,16 @@ model User {
   reminderDismissals TaskReminderDismissal[]
 
   @@map("users")
+}
+
+model CompanyMember {
+  userId    String   @id @map("user_id") @db.Uuid
+  role      String   @default("member")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("company_members")
 }
 
 model Session {

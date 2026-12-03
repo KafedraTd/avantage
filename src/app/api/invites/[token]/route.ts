@@ -65,6 +65,11 @@ export async function POST(request: Request, { params }: Context) {
         create: { projectId: invitation.projectId, userId: user.id, role: invitation.role },
         update: {},
       }),
+      prisma.companyMember.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id },
+        update: {},
+      }),
       prisma.projectInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } }),
     ]);
     publishProjectEvent(invitation.projectId, "project");

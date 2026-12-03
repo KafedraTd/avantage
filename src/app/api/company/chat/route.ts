@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, requireCompanyMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -12,6 +12,8 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
+    const membership = await requireCompanyMembership(user.id);
+    if (!membership) return badRequest("Нет доступа к чату компании", 403);
     const comments = await prisma.comment.findMany({ where: { scope: "company" }, orderBy: { createdAt: "asc" }, take: 500 });
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
@@ -23,6 +25,8 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
+    const membership = await requireCompanyMembership(user.id);
+    if (!membership) return badRequest("Нет доступа к чату компании", 403);
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Введите текст сообщения");
     const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content } });
