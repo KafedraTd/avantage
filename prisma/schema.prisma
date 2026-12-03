@@ -37,6 +37,7 @@ model User {
   sessions          Session[]
   companyMembership CompanyMember?
   chatFavorites     ChatFavorite[]
+  chatMutes         ChatMute[]
   memberships       ProjectMember[]
   ownedProjects     Project[]           @relation("ProjectOwner")
   projectFolders    ProjectFolder[]
@@ -356,6 +357,16 @@ model TaskReminderDismissal {
   @@id([taskId, userId, reminderRevision])
   @@index([userId])
   @@map("task_reminder_dismissals")
+}
+
+model ChatMute {
+  userId  String @map("user_id") @db.Uuid
+  chatKey String @map("chat_key")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chatKey])
+  @@map("chat_mutes")
 }
 
 model ChatFavorite {

@@ -19,7 +19,7 @@ async function loadAccessibleTask(taskId: string, userId: string) {
   return { task, membership };
 }
 
-export async function GET(_request: Request, { params }: Context) {
+export async function GET(request: Request, { params }: Context) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
@@ -27,7 +27,8 @@ export async function GET(_request: Request, { params }: Context) {
     const { task, membership } = await loadAccessibleTask(id, user.id);
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
-    const comments = await prisma.comment.findMany({ where: { scope: "task", taskId: id }, orderBy: { createdAt: "asc" } });
+    const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 200);
+    const comments = await prisma.comment.findMany({ where: { scope: "task", taskId: id, ...(q ? { content: { contains: q, mode: "insensitive" as const } } : {}) }, orderBy: { createdAt: "asc" }, take: q ? 200 : undefined });
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить комментарии");

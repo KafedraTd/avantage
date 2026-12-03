@@ -70,6 +70,12 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   useEffect(() => {
     if (!open || !target) return;
     const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    fetch("/api/chats/mute", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() : {}).then((data) => setSubscribed(!(data.chat_keys ?? []).includes(key))).catch(() => undefined);
+  }, [open, target]);
+
+  useEffect(() => {
+    if (!open || !target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
     fetch("/api/chats/favorites", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() : {}).then((data) => setFavorite((data.favorites ?? []).some((item: { chat_key: string }) => item.chat_key === key))).catch(() => undefined);
   }, [open, target]);
 
@@ -83,13 +89,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   useEffect(() => {
     if (!open || !endpoint) return;
     let active = true;
-    fetch(endpoint, { cache: "no-store" })
+    const separator = endpoint.includes("?") ? "&" : "?";
+    fetch(`${endpoint}${search ? `${separator}q=${encodeURIComponent(search)}` : ""}`, { cache: "no-store" })
       .then(async (response) => apiJson<{ comments: TaskComment[] }>(response, "Не удалось загрузить чат"))
       .then((data) => { if (active) setMessages(data.comments); })
       .catch((problem) => { if (active) setError(problem instanceof Error ? problem.message : "Не удалось загрузить чат"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [open, endpoint, realtimeTick, eventTick]);
+  }, [open, endpoint, realtimeTick, eventTick, search]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -163,6 +170,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     if (response.ok) setFavorite(!favorite);
   }
 
+  async function toggleSubscribed() {
+    const next = !subscribed;
+    setSubscribed(next);
+    if (!target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    await fetch("/api/chats/mute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatKey: key, muted: !next }) }).catch(() => undefined);
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!endpoint || (!text.trim() && !attachments.length) || sending) return;
@@ -197,7 +212,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
           <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
           <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
-          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => setSubscribed((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
           <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
         </div>
       </div>
@@ -206,7 +221,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
         {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
         <div className="space-y-3">
-          {messages.filter((message) => (!search || message.content.replace(/[\*~~\[\]()]/g,"").toLowerCase().includes(search.toLowerCase())) && (!filesOnly || message.attachments?.length)).map((message) => {
+          {messages.filter((message) => (!filesOnly || message.attachments?.length)).map((message) => {
             const profile = profilesById.get(message.user_id);
             const own = message.user_id === currentUserId;
             return <div key={message.id} className={cn("flex gap-2", own && "flex-row-reverse")}>
