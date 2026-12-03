@@ -31,12 +31,15 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 
 
 function renderFormatted(content: string) {
-  return content.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
-    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
-    return part;
-  });
+  return content.split("\n").map((line, lineIndex, lines) => <span key={lineIndex}>
+    {line.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~)/g).map((part, index) => {
+      if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+      if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
+      if (part.startsWith("~~") && part.endsWith("~~")) return <s key={index}>{part.slice(2, -2)}</s>;
+      return part;
+    })}
+    {lineIndex < lines.length - 1 ? "\n" : ""}
+  </span>);
 }
 
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, onClose }: ChatPanelProps) {
@@ -89,7 +92,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const start = area.selectionStart ?? 0;
     const end = area.selectionEnd ?? 0;
     const selected = text.slice(start, end) || "текст";
-    const next = `${text.slice(0, start)}${mark}${selected}${mark}${text.slice(end)}`;
+    const formatted = selected.split("\n").map((line) => line ? `${mark}${line}${mark}` : line).join("\n");
+    const next = `${text.slice(0, start)}${formatted}${text.slice(end)}`;
     setText(next);
     window.setTimeout(() => { area.focus(); area.selectionStart = start + mark.length; area.selectionEnd = start + mark.length + selected.length; });
   }
