@@ -95,7 +95,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const formatted = selected.split("\n").map((line) => line ? `${mark}${line}${mark}` : line).join("\n");
     const next = `${text.slice(0, start)}${formatted}${text.slice(end)}`;
     setText(next);
-    window.setTimeout(() => { area.focus(); area.selectionStart = start + mark.length; area.selectionEnd = start + mark.length + selected.length; });
+    window.setTimeout(() => { area.focus(); area.selectionStart = start + mark.length; area.selectionEnd = start + mark.length + formatted.length - mark.length; });
   }
 
   async function addFiles(files: Iterable<File>) {
