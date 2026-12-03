@@ -1093,6 +1093,7 @@ export default function ProjectBoardPage() {
           currentUserId={user?.id}
           realtimeTick={realtimeTick}
           localProjectId={projectId}
+          target={chatTarget}
           onBack={() => { setChatTarget(null); setChatListOpen(true); }}
           onClose={() => { setChatTarget(null); setChatListOpen(false); }}
         />;

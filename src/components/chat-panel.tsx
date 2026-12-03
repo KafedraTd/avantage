@@ -21,6 +21,7 @@ type ChatPanelProps = {
   localProjectId?: string;
   onClose: () => void;
   onBack?: () => void;
+  target?: { kind: string; projectId?: string; taskId?: string };
 };
 
 async function apiJson<T>(response: Response, fallback: string): Promise<T> {
@@ -48,7 +49,7 @@ function renderFormatted(content: string) {
   </span>);
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -65,6 +66,12 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [eventTick, setEventTick] = useState(0);
+
+  useEffect(() => {
+    if (!open || !target) return;
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    fetch("/api/chats/favorites", { cache: "no-store" }).then(async (response) => response.ok ? await response.json() : {}).then((data) => setFavorite((data.favorites ?? []).some((item: { chat_key: string }) => item.chat_key === key))).catch(() => undefined);
+  }, [open, target]);
 
   useEffect(() => {
     const projectId = endpoint?.match(/^\/api\/projects\/([^/]+)\/chat$/)?.[1];
@@ -122,8 +129,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
 
   function makeList() {
     const area = textRef.current;
-    const start = area?.selectionStart ?? 0;
-    const end = area?.selectionEnd ?? 0;
+    const rawStart = area?.selectionStart ?? 0;
+    const rawEnd = area?.selectionEnd ?? 0;
+    const start = text.lastIndexOf("\n", Math.max(0, rawStart - 1)) + 1;
+    const endIndex = text.indexOf("\n", rawEnd);
+    const end = endIndex === -1 ? text.length : endIndex;
     const selected = text.slice(start, end) || "пункт списка";
     const formatted = selected.split("\n").map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\n");
     setText(`${text.slice(0, start)}${formatted}${text.slice(end)}`);
@@ -143,6 +153,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       reader.readAsDataURL(file);
     })));
     setAttachments((current) => [...current, ...loaded].slice(0, 5));
+  }
+
+  async function toggleFavorite() {
+    if (!target) return setFavorite((value) => !value);
+    const key = target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`;
+    const body = { chatKey: key, scope: target.kind, projectId: target.projectId, taskId: target.taskId };
+    const response = await fetch("/api/chats/favorites", { method: favorite ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (response.ok) setFavorite(!favorite);
   }
 
   async function send(event: FormEvent) {
@@ -176,9 +194,9 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <p className="text-xs text-slate-500">{subtitle}</p>
             <h2 className="truncate text-lg font-semibold">{title}</h2>
           </div>
-          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => setSearchOpen((v) => !v)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
+          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
           <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
-          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => setFavorite((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
           <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => setSubscribed((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
           <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
         </div>
@@ -188,7 +206,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
         {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
         <div className="space-y-3">
-          {messages.filter((message) => (!search || message.content.toLowerCase().includes(search.toLowerCase())) && (!filesOnly || message.attachments?.length)).map((message) => {
+          {messages.filter((message) => (!search || message.content.replace(/[\*~~\[\]()]/g,"").toLowerCase().includes(search.toLowerCase())) && (!filesOnly || message.attachments?.length)).map((message) => {
             const profile = profilesById.get(message.user_id);
             const own = message.user_id === currentUserId;
             return <div key={message.id} className={cn("flex gap-2", own && "flex-row-reverse")}>
