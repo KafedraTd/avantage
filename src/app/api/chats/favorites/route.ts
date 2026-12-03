@@ -34,8 +34,8 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    const favorites = await prisma.chatFavorite.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
-    return NextResponse.json({ favorites: favorites.map((favorite) => ({ chat_key: favorite.chatKey, scope: favorite.scope, project_id: favorite.projectId, task_id: favorite.taskId })) });
+    const favorites = await prisma.chatFavorite.findMany({ where: { userId: user.id }, include: { project: { select: { name: true } }, task: { select: { title: true } } }, orderBy: { createdAt: "asc" } });
+    return NextResponse.json({ favorites: favorites.map((favorite) => ({ chat_key: favorite.chatKey, scope: favorite.scope, project_id: favorite.projectId, task_id: favorite.taskId, project_name: favorite.project?.name ?? null, task_title: favorite.task?.title ?? null })) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить избранное");
   }

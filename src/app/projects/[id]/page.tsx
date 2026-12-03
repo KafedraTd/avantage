@@ -1068,10 +1068,10 @@ export default function ProjectBoardPage() {
         const targetProject = chatProjects.find((item) => item.id === targetProjectId) ?? (targetProjectId === projectId ? project : null);
         return <ChatPanel
           key={chatTarget.kind === "task" ? `task-${chatTarget.taskId}` : chatTarget.kind === "project" ? `project-${chatTarget.projectId}` : chatTarget.kind}
-          open={Boolean(chatTarget.kind !== "task" || chatTask)}
-          endpoint={chatTarget.kind === "task" && chatTask ? `/api/tasks/${chatTask.id}/comments` : chatTarget.kind === "project" ? `/api/projects/${chatTarget.projectId}/chat` : chatTarget.kind === "company" ? "/api/company/chat" : "/api/chats/notes"}
-          title={chatTarget.kind === "task" && chatTask ? chatTask.title : chatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : chatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
-          subtitle={chatTarget.kind === "task" && chatTask ? `Чат задачи · #${chatTask.id.slice(0, 8)}` : chatTarget.kind === "project" ? "Чат проекта" : chatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
+          open={Boolean(chatTarget)}
+          endpoint={chatTarget.kind === "task" ? `/api/tasks/${chatTarget.taskId}/comments` : chatTarget.kind === "project" ? `/api/projects/${chatTarget.projectId}/chat` : chatTarget.kind === "company" ? "/api/company/chat" : "/api/chats/notes"}
+          title={chatTarget.kind === "task" ? chatTask?.title ?? `Чат задачи #${chatTarget.taskId.slice(0, 8)}` : chatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : chatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
+          subtitle={chatTarget.kind === "task" ? `Чат задачи · #${chatTarget.taskId.slice(0, 8)}` : chatTarget.kind === "project" ? "Чат проекта" : chatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
           emptyText={chatTarget.kind === "personal" ? "Здесь пока пусто. Напишите заметку для себя" : "Здесь пока пусто. Напишите сообщение в чат"}
           profilesById={profilesById}
           currentUserId={user?.id}
