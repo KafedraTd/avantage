@@ -14,7 +14,7 @@ export async function GET() {
     if (isResponse(user)) return user;
     const membership = await requireCompanyMembership(user.id);
     if (!membership) return badRequest("Нет доступа к чату компании", 403);
-    const comments = await prisma.comment.findMany({ where: { scope: "company" }, orderBy: { createdAt: "asc" }, take: 500 });
+    const comments = (await prisma.comment.findMany({ where: { scope: "company" }, orderBy: { createdAt: "desc" }, take: 500 })).reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить чат компании");

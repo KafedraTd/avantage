@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: Context) {
     const { id } = await params;
     const membership = await requireMembership(id, user.id);
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
-    const comments = await prisma.comment.findMany({ where: { scope: "project", projectId: id }, orderBy: { createdAt: "asc" }, take: 500 });
+    const comments = (await prisma.comment.findMany({ where: { scope: "project", projectId: id }, orderBy: { createdAt: "desc" }, take: 500 })).reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить чат проекта");
