@@ -1,0 +1,35 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireUser } from "@/server/api";
+import { prisma } from "@/server/prisma";
+import { serializeComment } from "@/server/serializers";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const schema = z.object({ content: z.string().trim().min(1).max(5000) });
+
+export async function GET() {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const comments = (await prisma.comment.findMany({ where: { scope: "personal", userId: user.id }, orderBy: { createdAt: "desc" }, take: 500 })).reverse();
+    return NextResponse.json({ comments: comments.map(serializeComment) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить заметки");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Введите текст заметки");
+    const comment = await prisma.comment.create({ data: { scope: "personal", userId: user.id, content: parsed.data.content } });
+    return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error, "Не удалось сохранить заметку");
+  }
+}

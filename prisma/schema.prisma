@@ -36,6 +36,7 @@ model User {
 
   sessions          Session[]
   companyMembership CompanyMember?
+  chatFavorites     ChatFavorite[]
   memberships       ProjectMember[]
   ownedProjects     Project[]           @relation("ProjectOwner")
   projectFolders    ProjectFolder[]
@@ -113,6 +114,7 @@ model Project {
   invitations ProjectInvitation[]
   stickers    Sticker[]
   comments    Comment[]
+  chatFavorites ChatFavorite[]
   hiddenStickerFilters BoardHiddenStickerFilter[]
   stickerAutomations BoardStickerAutomation[]
   systemStickerAutomations BoardSystemStickerAutomation[]
@@ -317,6 +319,7 @@ model Task {
   stickers  TaskSticker[]
   assignees TaskAssignee[]
   reminderDismissals TaskReminderDismissal[]
+  chatFavorites ChatFavorite[]
 
   @@index([projectId])
   @@index([columnId, position])
@@ -353,6 +356,24 @@ model TaskReminderDismissal {
   @@id([taskId, userId, reminderRevision])
   @@index([userId])
   @@map("task_reminder_dismissals")
+}
+
+model ChatFavorite {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  chatKey   String   @map("chat_key")
+  scope     String
+  projectId String?  @map("project_id") @db.Uuid
+  taskId    String?  @map("task_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chatKey])
+  @@index([userId])
+  @@map("chat_favorites")
 }
 
 model Comment {

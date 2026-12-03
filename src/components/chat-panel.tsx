@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Send, X } from "lucide-react";
+import { ArrowLeft, Loader2, Send, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ type ChatPanelProps = {
   currentUserId?: string;
   realtimeTick?: number;
   onClose: () => void;
+  onBack?: () => void;
 };
 
 async function apiJson<T>(response: Response, fallback: string): Promise<T> {
@@ -26,7 +27,7 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
   return data as T;
 }
 
-export function ChatPanel({ open, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -72,6 +73,7 @@ export function ChatPanel({ open, endpoint, title, subtitle, emptyText, profiles
     <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-start gap-3">
+          {onBack && <button type="button" aria-label="К списку всех чатов" title="К списку всех чатов" onClick={onBack} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-5" /></button>}
           <div className="min-w-0 flex-1">
             <p className="text-xs text-slate-500">{subtitle}</p>
             <h2 className="truncate text-lg font-semibold">{title}</h2>
