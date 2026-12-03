@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
@@ -35,6 +35,8 @@ export async function GET(_request: Request, { params }: Context) {
 
 export async function POST(request: Request, { params }: Context) {
   try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
     const user = await requireUser();
     if (isResponse(user)) return user;
     const { id } = await params;

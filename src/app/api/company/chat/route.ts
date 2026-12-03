@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, requireCompanyMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -23,6 +23,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const crossSiteResponse = rejectCrossSiteRequest(request);
+    if (crossSiteResponse) return crossSiteResponse;
     const user = await requireUser();
     if (isResponse(user)) return user;
     const membership = await requireCompanyMembership(user.id);
