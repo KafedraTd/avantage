@@ -89,14 +89,17 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   useEffect(() => {
     if (!open || !endpoint) return;
     let active = true;
-    const separator = endpoint.includes("?") ? "&" : "?";
-    fetch(`${endpoint}${search ? `${separator}q=${encodeURIComponent(search)}` : ""}`, { cache: "no-store" })
+    const params = new URLSearchParams();
+    if (search) params.set("q", search);
+    if (filesOnly) params.set("files", "1");
+    const query = params.toString();
+    fetch(`${endpoint}${query ? `${endpoint.includes("?") ? "&" : "?"}${query}` : ""}`, { cache: "no-store" })
       .then(async (response) => apiJson<{ comments: TaskComment[] }>(response, "Не удалось загрузить чат"))
       .then((data) => { if (active) setMessages(data.comments); })
       .catch((problem) => { if (active) setError(problem instanceof Error ? problem.message : "Не удалось загрузить чат"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [open, endpoint, realtimeTick, eventTick, search]);
+  }, [open, endpoint, realtimeTick, eventTick, search, filesOnly]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -138,10 +141,24 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const area = textRef.current;
     const rawStart = area?.selectionStart ?? 0;
     const rawEnd = area?.selectionEnd ?? 0;
-    const start = text.lastIndexOf("\n", Math.max(0, rawStart - 1)) + 1;
+    if (rawStart === rawEnd) {
+      const lineStart = rawStart === 0 ? 0 : text.lastIndexOf("\n", rawStart - 1) + 1;
+      const nextLineBreak = text.indexOf("\n", rawStart);
+      const lineEnd = nextLineBreak === -1 ? text.length : nextLineBreak;
+      const line = text.slice(lineStart, lineEnd);
+      if (!line.trim()) {
+        setText(`${text.slice(0, rawStart)}- ${text.slice(rawStart)}`);
+        window.setTimeout(() => { area?.focus(); if (area) area.selectionStart = area.selectionEnd = rawStart + 2; });
+        return;
+      }
+      const formattedLine = line.startsWith("- ") ? line : `- ${line}`;
+      setText(`${text.slice(0, lineStart)}${formattedLine}${text.slice(lineEnd)}`);
+      return;
+    }
+    const start = rawStart === 0 ? 0 : text.lastIndexOf("\n", rawStart - 1) + 1;
     const endIndex = text.indexOf("\n", rawEnd);
     const end = endIndex === -1 ? text.length : endIndex;
-    const selected = text.slice(start, end) || "пункт списка";
+    const selected = text.slice(start, end);
     const formatted = selected.split("\n").map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\n");
     setText(`${text.slice(0, start)}${formatted}${text.slice(end)}`);
   }

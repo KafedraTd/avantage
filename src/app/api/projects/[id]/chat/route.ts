@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
+import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -18,8 +19,8 @@ export async function GET(request: Request, { params }: Context) {
     const { id } = await params;
     const membership = await requireMembership(id, user.id);
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
-    const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 200);
-    const comments = (await prisma.comment.findMany({ where: { scope: "project", projectId: id, ...(q ? { content: { contains: q, mode: "insensitive" as const } } : {}) }, orderBy: { createdAt: "desc" }, take: q ? 200 : 500 })).reverse();
+    const { q, filesOnly } = chatQueryParams(request);
+    const comments = (await prisma.comment.findMany({ where: { scope: "project", projectId: id, ...chatSearchWhere(q, filesOnly) }, orderBy: { createdAt: "desc" }, take: q || filesOnly ? 200 : 500 })).reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить чат проекта");
@@ -37,7 +38,7 @@ export async function POST(request: Request, { params }: Context) {
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Введите сообщение или приложите файл");
-    const comment = await prisma.comment.create({ data: { scope: "project", projectId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments } });
+    const comment = await prisma.comment.create({ data: { scope: "project", projectId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments) } });
     publishProjectEvent(id, "comment");
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {

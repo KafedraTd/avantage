@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -15,8 +16,8 @@ export async function GET(request: Request) {
     if (isResponse(user)) return user;
     const membership = await requireCompanyMembership(user.id);
     if (!membership) return badRequest("Нет доступа к чату компании", 403);
-    const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 200);
-    const comments = (await prisma.comment.findMany({ where: { scope: "company", ...(q ? { content: { contains: q, mode: "insensitive" as const } } : {}) }, orderBy: { createdAt: "desc" }, take: q ? 200 : 500 })).reverse();
+    const { q, filesOnly } = chatQueryParams(request);
+    const comments = (await prisma.comment.findMany({ where: { scope: "company", ...chatSearchWhere(q, filesOnly) }, orderBy: { createdAt: "desc" }, take: q || filesOnly ? 200 : 500 })).reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить чат компании");
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     if (!membership) return badRequest("Нет доступа к чату компании", 403);
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Введите сообщение или приложите файл");
-    const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments } });
+    const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments) } });
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось отправить сообщение");
