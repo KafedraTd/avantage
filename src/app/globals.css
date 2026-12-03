@@ -98,3 +98,11 @@ body {
   0%, 58% { transform: skewX(-22deg) translateX(-140%); }
   88%, 100% { transform: skewX(-22deg) translateX(560%); }
 }
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -32,7 +32,7 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
 
 
 function renderInline(text: string, keyPrefix = ""): ReactNode[] {
-  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|__[^_\n]+__)/g).map((part, index) => {
+  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|(?<!\w)__[^\n]+?__(?!\w))/g).map((part, index) => {
     const key = `${keyPrefix}${index}`;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
     if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
@@ -112,7 +112,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const area = textRef.current;
     if (!area) return;
     area.style.height = "0px";
-    area.style.height = `${area.value ? Math.max(40, area.scrollHeight) : 40}px`;
+    area.style.height = `${area.value ? Math.min(160, Math.max(40, area.scrollHeight)) : 40}px`;
   }, [text, open, endpoint]);
 
   function insertAtCursor(value: string) {
@@ -284,7 +284,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             {emojiOpen && <div className="absolute bottom-9 left-0 z-10 grid w-48 grid-cols-6 gap-1 rounded-xl border bg-white p-2 shadow-lg">{["😀","😉","😂","😍","👍","🙏","🔥","🎉","✅","⭐","💡","❤️"].map((emoji) => <button key={emoji} type="button" className="rounded p-1 text-lg hover:bg-slate-100" onClick={() => { insertAtCursor(emoji); setEmojiOpen(false); }}>{emoji}</button>)}</div>}
           </div>
           <button type="button" aria-label="Приложить файл" title="Приложить файл" onClick={() => fileRef.current?.click()} className="m-1 rounded p-1.5 text-slate-500 hover:bg-slate-100"><Paperclip className="size-4" /></button>
-          <Textarea ref={textRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="min-h-0 flex-1 resize-none overflow-hidden border-0 px-1 py-2 leading-5 focus-visible:ring-0" style={{ minHeight: 40 }} onKeyDown={(event) => {
+          <Textarea ref={textRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="Написать сообщение или перетащите файл..." className="min-h-0 flex-1 resize-none no-scrollbar overflow-y-auto border-0 px-1 py-2 leading-5 focus-visible:ring-0" style={{ minHeight: 40 }} onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();

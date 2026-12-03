@@ -6,7 +6,7 @@ export function visibleChatText(content: string) {
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/~~([^~\n]+)~~/g, "$1")
-    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/(?<!\w)__([^\n]+?)__(?!\w)/g, "$1")
     .replace(/^[-•] /gm, "");
 }
 

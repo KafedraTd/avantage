@@ -853,7 +853,16 @@ export default function ProjectBoardPage() {
                       ];
                       return (
                         <Fragment key={task.id}>
-                        {dropIndicator?.columnId === column.id && dropIndicator.beforeTaskId === task.id && <div className="pointer-events-none -my-0.5 h-1 rounded-full bg-blue-500 shadow-[0_0_0_1px_rgb(255_255_255/0.7)]" />}
+                        {dropIndicator?.columnId === column.id && dropIndicator.beforeTaskId === task.id && <div
+                          onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); showDropIndicator({ columnId: column.id, beforeTaskId: task.id }); }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDropIndicator(null);
+                            void reorderTask(event.dataTransfer.getData("text/plain"), column, task.id);
+                          }}
+                          className="-my-0.5 h-1 rounded-full bg-blue-500 shadow-[0_0_0_1px_rgb(255_255_255/0.7)]"
+                        />}
                         <div
                           draggable
                           onDragStart={(event) => onTaskDragStart(event, task.id)}
@@ -866,9 +875,10 @@ export default function ProjectBoardPage() {
                           onDrop={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
+                            const draggedTaskId = event.dataTransfer.getData("text/plain");
                             const beforeTaskId = taskDropPosition(event, columnTasks, taskIndex);
                             setDropIndicator(null);
-                            void reorderTask(event.dataTransfer.getData("text/plain"), column, beforeTaskId);
+                            if (draggedTaskId !== task.id) void reorderTask(draggedTaskId, column, beforeTaskId);
                           }}
                           onClick={() => setChatTarget({ kind: "task", taskId: task.id })}
                           style={{ backgroundColor: task.color }}
