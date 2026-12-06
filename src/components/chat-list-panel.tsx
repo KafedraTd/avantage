@@ -196,7 +196,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
   }
 
   const LEVEL = 26;
-  const ICON_CENTER = 40;
+  const ICON_CENTER = 16;
 
   function lineVerticals(depth: number, ancestorLast: boolean[], isLast: boolean) {
     if (depth === 0) return null;
@@ -207,7 +207,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
     const junctionX = (depth - 1) * LEVEL + ICON_CENTER;
     parts.push(<span key="junc" className="pointer-events-none absolute top-0 h-1/2 w-px bg-slate-300" style={{ left: junctionX }} />);
     if (!isLast) parts.push(<span key="cont" className="pointer-events-none absolute bottom-0 top-1/2 w-px bg-slate-300" style={{ left: junctionX }} />);
-    parts.push(<span key="horz" className="pointer-events-none absolute top-1/2 h-px bg-slate-300" style={{ left: junctionX, width: depth * LEVEL + 24 - junctionX }} />);
+    parts.push(<span key="horz" className="pointer-events-none absolute top-1/2 h-px bg-slate-300" style={{ left: junctionX, width: depth * LEVEL + 4 - junctionX }} />);
     return parts;
   }
 
@@ -220,7 +220,6 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
     return <div key={pin.messageId} className="relative">
       {lineVerticals(depth, ancestorLast, isLast)}
       <button type="button" title={`Перейти к закрепу «${pin.label}» в чате «${entry.title}»`} onClick={() => onSelect(entry.target, pin.messageId)} className="flex w-full cursor-pointer items-center rounded-lg py-1 pr-2 text-left text-xs text-amber-800 hover:bg-amber-50" style={{ paddingLeft: depth * LEVEL }}>
-        <span className="flex size-5 shrink-0 items-center justify-center" />
         <span className="flex size-8 shrink-0 items-center justify-center"><Pin className="size-3" /></span>
         <span className="truncate">{pin.label}</span>
       </button>
@@ -243,12 +242,12 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
         {lineVerticals(depth, ancestorLast, isLast)}
         {!collapsed && expandable && <span className="pointer-events-none absolute bottom-0 top-1/2 w-px bg-slate-300" style={{ left: depth * LEVEL + ICON_CENTER }} />}
         <div className="flex min-w-0 flex-1 items-center" style={{ paddingLeft: depth * LEVEL }}>
-          {expandable ? <button type="button" aria-label={collapsed ? "Развернуть ветку" : "Свернуть ветку"} title={collapsed ? "Развернуть ветку" : "Свернуть ветку"} onClick={() => toggleCollapse(entry.key)} className="z-10 grid size-5 shrink-0 cursor-pointer place-items-center rounded border border-slate-300 bg-white text-slate-500 hover:border-slate-400 hover:text-slate-800">
-            {collapsed ? <Plus className="size-3" /> : <Minus className="size-3" />}
-          </button> : <span className="size-5 shrink-0" />}
+          {expandable ? <button type="button" aria-label={collapsed ? "Развернуть ветку" : "Свернуть ветку"} title={collapsed ? "Развернуть ветку" : "Свернуть ветку"} onClick={() => toggleCollapse(entry.key)} className={cn("group/icon relative z-10 my-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}>
+            <Icon className="size-4 group-hover/icon:hidden" />
+            {collapsed ? <Plus className="hidden size-4 group-hover/icon:block" /> : <Minus className="hidden size-4 group-hover/icon:block" />}
+          </button> : <span className={cn("relative z-10 my-1 flex size-8 shrink-0 items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></span>}
           <button type="button" onClick={() => onSelect(entry.target)} className="flex min-w-0 flex-1 items-center rounded-lg px-1 py-1 text-left">
-            <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></span>
-            <span className="ml-2 min-w-0 flex-1">
+            <span className="ml-1 min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
               {previews[entry.key] ? <>
                 <span className="block truncate text-xs font-medium text-slate-600">{previews[entry.key].own ? "Вы" : previews[entry.key].author}</span>
