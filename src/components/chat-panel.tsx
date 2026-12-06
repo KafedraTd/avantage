@@ -193,6 +193,42 @@ function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: 
   </div>;
 }
 
+const DESC_ALLOWED_TAGS = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "UL", "OL", "LI", "A", "H2", "H3", "BLOCKQUOTE", "P", "BR", "DIV", "SPAN", "FONT"]);
+function sanitizeDescriptionHtml(html: string): string {
+  if (!/<[a-zA-Z]/.test(html)) {
+    const escaped = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return escaped.replace(/\n/g, "<br>");
+  }
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const walk = (node: Element | ChildNode) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        const el = child as Element;
+        if (!DESC_ALLOWED_TAGS.has(el.tagName)) {
+          const parent = el.parentNode;
+          while (el.firstChild) parent?.insertBefore(el.firstChild, el);
+          parent?.removeChild(el);
+          continue;
+        }
+        for (const attr of Array.from(el.attributes)) {
+          const name = attr.name.toLowerCase();
+          const isHref = el.tagName === "A" && name === "href" && /^https?:\/\//i.test(attr.value);
+          if (!isHref) el.removeAttribute(attr.name);
+        }
+        if (el.tagName === "A") {
+          el.setAttribute("target", "_blank");
+          el.setAttribute("rel", "noopener noreferrer");
+        }
+        walk(el);
+      } else if (child.nodeType !== Node.TEXT_NODE) {
+        child.parentNode?.removeChild(child);
+      }
+    }
+  };
+  walk(doc.body);
+  return doc.body.innerHTML;
+}
+
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, jumpMessageId, onJumpHandled, onClose }: ChatPanelProps) {
   const chatKey = target ? (target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`) : (endpoint ?? "default");
   const [messages, setMessages] = useState<TaskComment[]>([]);
@@ -693,7 +729,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
         <div className="mt-3 flex gap-1 border-t border-slate-100 pt-2">
-          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => setPanelTab(id)} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
+          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => { if (panelTab === "description" && descEditing && descEditorRef.current) setDescription(descEditorRef.current.innerHTML); setPanelTab(id); }} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
         </div>
       </div>
       <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className={cn("flex-1 overflow-y-auto p-4", panelTab !== "messages" && "hidden")}>
@@ -742,29 +778,29 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       </div>
       {panelTab === "description" ? <div className="flex-1 overflow-y-auto p-4">
         {!descEditing ? <>
-          {description.trim() ? <div className="prose-sm max-w-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 [&_h2]:text-base [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500" dangerouslySetInnerHTML={{ __html: description }} /> : <p className="py-8 text-center text-sm text-slate-500">Описания пока нет — добавьте цели, договорённости и важные ссылки этого чата.</p>}
+          {description.trim() ? <div className="prose-sm max-w-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 [&_h2]:text-base [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500" dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(description) }} /> : <p className="py-8 text-center text-sm text-slate-500">Описания пока нет — добавьте цели, договорённости и важные ссылки этого чата.</p>}
           <div className="mt-2 flex justify-end">
-            <button type="button" onClick={() => { setDescEditing(true); window.setTimeout(() => { if (descEditorRef.current) { descEditorRef.current.innerHTML = description; descEditorRef.current.focus(); } }, 0); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Редактировать описание</button>
+            <button type="button" onClick={() => { if (!descriptionLoaded) return; setDescEditing(true); window.setTimeout(() => { if (descEditorRef.current) { descEditorRef.current.innerHTML = description; descEditorRef.current.focus(); } }, 0); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Редактировать описание</button>
           </div>
         </> : <>
           <div className="mb-2 flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1">
-            {([["bold", Bold, "Жирный"], ["italic", Italic, "Курсив"], ["underline", Underline, "Подчёркнуть"], ["strikeThrough", Strikethrough, "Зачеркнуть"], ["insertUnorderedList", List, "Список"], ["insertOrderedList", ListOrdered, "Нумерованный список"], ["removeFormat", RemoveFormatting, "Очистить формат"]] as const).map(([cmd, IconCmp, label]) => <button key={cmd} type="button" aria-label={label} title={label} onMouseDown={(event) => { event.preventDefault(); document.execCommand(cmd); }} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><IconCmp className="size-4" /></button>)}
-            <button type="button" aria-label="Ссылка" title="Ссылка" onMouseDown={(event) => { event.preventDefault(); const url = window.prompt("Адрес ссылки (https://...)"); if (url) document.execCommand("createLink", false, url); }} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><Link2 className="size-4" /></button>
+            {([["bold", Bold, "Жирный"], ["italic", Italic, "Курсив"], ["underline", Underline, "Подчёркнуть"], ["strikeThrough", Strikethrough, "Зачеркнуть"], ["insertUnorderedList", List, "Список"], ["insertOrderedList", ListOrdered, "Нумерованный список"], ["removeFormat", RemoveFormatting, "Очистить формат"]] as const).map(([cmd, IconCmp, label]) => <button key={cmd} type="button" aria-label={label} title={label} onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand(cmd)} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><IconCmp className="size-4" /></button>)}
+            <button type="button" aria-label="Ссылка" title="Ссылка" onMouseDown={(event) => event.preventDefault()} onClick={() => { const url = window.prompt("Адрес ссылки (https://...)"); if (url) document.execCommand("createLink", false, url); }} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><Link2 className="size-4" /></button>
             <div className="group/descmore relative">
               <button type="button" aria-label="Ещё инструменты" title="Ещё" className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><MoreHorizontal className="size-4" /></button>
-              <div className="invisible absolute right-0 top-full z-20 mt-1 flex w-40 flex-col rounded-lg border border-slate-200 bg-white p-1 opacity-0 shadow-lg transition group-hover/descmore:visible group-hover/descmore:opacity-100">
-                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "h2"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Heading2 className="size-3.5" />Заголовок</button>
-                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "blockquote"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Quote className="size-3.5" />Цитата</button>
-                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "p"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><RemoveFormatting className="size-3.5" />Обычный текст</button>
-                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("undo"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Undo2 className="size-3.5" />Отменить</button>
-                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("redo"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Redo2 className="size-3.5" />Повторить</button>
+              <div className="invisible absolute right-0 top-full z-20 mt-1 flex w-40 flex-col rounded-lg border border-slate-200 bg-white p-1 opacity-0 shadow-lg transition group-hover/descmore:visible group-hover/descmore:opacity-100 group-focus-within/descmore:visible group-focus-within/descmore:opacity-100">
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand("formatBlock", false, "h2")} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Heading2 className="size-3.5" />Заголовок</button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand("formatBlock", false, "blockquote")} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Quote className="size-3.5" />Цитата</button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand("formatBlock", false, "p")} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><RemoveFormatting className="size-3.5" />Обычный текст</button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand("undo")} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Undo2 className="size-3.5" />Отменить</button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => document.execCommand("redo")} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Redo2 className="size-3.5" />Повторить</button>
               </div>
             </div>
           </div>
           <div ref={descEditorRef} contentEditable role="textbox" aria-multiline="true" className="min-h-[50vh] w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline" onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); }} />
           <div className="mt-2 flex items-center justify-end gap-2">
             <button type="button" onClick={() => setDescEditing(false)} className="cursor-pointer rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Отмена</button>
-            <button type="button" disabled={descriptionSaving} onClick={() => { const html = descEditorRef.current?.innerHTML ?? description; setDescription(html); setDescEditing(false); void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); if (!response || !response.ok) setNotice("Не удалось сохранить описание — попробуйте ещё раз"); setDescriptionSaving(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
+            <button type="button" disabled={descriptionSaving} onClick={() => { const html = descEditorRef.current?.innerHTML ?? description; if (html.length > 9800) { window.alert("Описание слишком длинное — сократите текст и форматирование"); return; } void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); setDescriptionSaving(false); if (!response || !response.ok) { window.alert("Не удалось сохранить описание — попробуйте ещё раз"); return; } setDescription(html); setDescEditing(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
           </div>
         </>}
       </div> : null}
