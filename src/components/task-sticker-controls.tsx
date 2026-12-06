@@ -290,7 +290,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
         <Input value={declarationInput} onChange={(event) => changeDeclaration(event.target.value)} placeholder="10802040/021226/1110000" className="mt-1 h-9 font-mono text-sm" />
       </label>
       <label className="block text-xs font-medium text-slate-600">Товаров
-        <Input ref={goodsInput} inputMode="numeric" value={goodsInputValue} onChange={(event) => setGoodsInputValue(event.target.value.replace(/\D/g, ""))} placeholder="999" className="mt-1 h-9 font-mono text-sm" />
+        <Input ref={goodsInput} inputMode="numeric" value={goodsInputValue} onChange={(event) => setGoodsInputValue(event.target.value)} placeholder="999" className="mt-1 h-9 font-mono text-sm" />
       </label>
     </div>
     <div className="mb-3 grid grid-cols-[110px_auto_minmax(0,1fr)] items-center gap-x-3 border-t border-slate-200 pt-3 text-sm">
