@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
+import { ChevronDown, Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
 import { ChatListPanel, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
@@ -28,7 +28,7 @@ import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type De
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
 import { initials } from "@/lib/utils";
-import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup, type CustomsDeclaration } from "@/lib/types";
+import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup, type CustomsDeclaration, normalizeCustomsDeclarations } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
 type StickerEditor = StickerEdit | { settingsGroup: string; trigger: HTMLButtonElement | null };
@@ -132,6 +132,14 @@ export default function ProjectBoardPage() {
   const [transferRules, setTransferRules] = useState<TaskTransferRule[]>([]);
   const [stickerEditor, setStickerEditor] = useState<StickerEditor | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [openArchiveColumns, setOpenArchiveColumns] = useState<Set<string>>(new Set());
+  function toggleArchiveColumn(columnId: string) {
+    setOpenArchiveColumns((current) => {
+      const next = new Set(current);
+      if (next.has(columnId)) next.delete(columnId); else next.add(columnId);
+      return next;
+    });
+  }
   const [movingTask, setMovingTask] = useState<Task | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
@@ -362,7 +370,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclaration: CustomsDeclaration | null }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[] }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -372,7 +380,7 @@ export default function ProjectBoardPage() {
     const updated = "deadline" in patch ? {
       due_start_date: task.due_start_date, due_date: task.due_date, due_time: task.due_time,
       due_start_time: task.due_start_time, due_time_zone: task.due_time_zone, reminder_minutes: task.reminder_minutes,
-    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : "customsDeclaration" in patch ? { customs_declaration: task.customs_declaration } : { priority: task.priority };
+    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : "customsDeclarations" in patch ? { customs_declaration: task.customs_declaration } : { priority: task.priority };
     setTasks((current) => current.map((item) => item.id === taskId ? { ...item, ...updated } : item));
   }
 
@@ -797,6 +805,7 @@ export default function ProjectBoardPage() {
           <div className="flex min-h-[calc(100vh-12rem)] items-start gap-[5px] pb-6">
             {columns.map((column) => {
               const columnTasks = visibleTasks.filter((task) => task.column_id === column.id && !task.archived_at).sort((a, b) => a.position - b.position);
+              const columnArchived = visibleTasks.filter((task) => task.column_id === column.id && task.archived_at).sort((a, b) => new Date(b.archived_at!).getTime() - new Date(a.archived_at!).getTime());
               return (
                 <section
                   key={column.id}
@@ -990,10 +999,10 @@ export default function ProjectBoardPage() {
                                 groups={cardStickerGroups}
                                 hidden={hiddenStickerFilters}
                                 deadline={taskDeadline(task)}
-                                customsDeclaration={task.customs_declaration}
+                                customsDeclarations={normalizeCustomsDeclarations(task.customs_declaration)}
                                 completed={Boolean(task.completed_at)}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
-                                onCustomsDeclarationChange={(value) => patchTaskSticker(task.id, { customsDeclaration: value })}
+                                onCustomsDeclarationChange={(values) => patchTaskSticker(task.id, { customsDeclarations: values })}
                                 assignedIds={assignedStickerIds}
                                 onChange={(group, sticker, assigned) => {
                                   if (group.id === "assignee") {
@@ -1017,6 +1026,23 @@ export default function ProjectBoardPage() {
                       );
                     })}
                     {dropIndicator?.columnId === column.id && dropIndicator.beforeTaskId === null && <div className="pointer-events-none -my-0.5 h-1 rounded-full bg-blue-500 shadow-[0_0_0_1px_rgb(255_255_255/0.7)]" />}
+                    {columnArchived.length > 0 && (
+                      <div className="mt-1 border-t border-slate-300/60 pt-1">
+                        <button type="button" aria-expanded={openArchiveColumns.has(column.id)} onClick={() => toggleArchiveColumn(column.id)} className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700">
+                          <ChevronDown className={`size-3.5 transition-transform ${openArchiveColumns.has(column.id) ? "" : "-rotate-90"}`} />
+                          <Archive className="size-3.5" /> Архив ({columnArchived.length})
+                        </button>
+                        {openArchiveColumns.has(column.id) && columnArchived.map((task) => (
+                          <div key={task.id} className="mb-1 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-2 opacity-80">
+                            <div className="min-w-0 flex-1">
+                              <p className={`truncate text-xs font-medium text-slate-600 ${task.completed_at ? "line-through" : ""}`}>{task.title}</p>
+                              <p className="text-[10px] text-slate-400">архивирована {new Date(task.archived_at!).toLocaleDateString("ru-RU")}</p>
+                            </div>
+                            <button type="button" title="Восстановить" aria-label={`Восстановить задачу «${task.title}»`} onClick={(event) => { event.stopPropagation(); void restoreTask(task.id); }} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-500 hover:bg-white hover:text-blue-700"><RotateCcw className="size-3.5" /></button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                 </section>

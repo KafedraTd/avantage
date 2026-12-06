@@ -47,6 +47,7 @@ const updateSchema = z.object({
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
   customsDeclaration: customsDeclarationSchema.nullable().optional(),
+  customsDeclarations: z.array(customsDeclarationSchema).max(30).optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
@@ -156,6 +157,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
+    if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
 
     const targetProject = await prisma.project.findUnique({
       where: { id: targetProjectId },

@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Building2, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound } from "lucide-react";
+import { BarChart3, BookOpen, Building2, ChevronRight, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound } from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,11 @@ import { Input } from "@/components/ui/input";
 import type { Profile, Project, ProjectFolder } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
-function NavLink({ href, icon: Icon, children, active }: { href: string; icon: typeof UserRound; children: ReactNode; active?: boolean }) {
+function NavLink({ href, icon: Icon, children, active, collapsed }: { href: string; icon: typeof UserRound; children: ReactNode; active?: boolean; collapsed?: boolean }) {
   return (
-    <Link href={href} className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950", active && "bg-blue-50 text-blue-700")}>
+    <Link href={href} title={collapsed ? String(children) : undefined} className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950", active && "bg-blue-50 text-blue-700", collapsed && "justify-center px-2")}>
       <Icon className="h-4 w-4 shrink-0" />
-      <span className="truncate">{children}</span>
+      {!collapsed && <span className="truncate">{children}</span>}
     </Link>
   );
 }
@@ -104,6 +104,17 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
   const [creatingKind, setCreatingKind] = useState<"project" | "folder" | null>(null);
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCollapsed(window.localStorage.getItem("avantage-sidebar-collapsed") === "1"), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  function toggleCollapsed() {
+    setCollapsed((current) => {
+      window.localStorage.setItem("avantage-sidebar-collapsed", current ? "0" : "1");
+      return !current;
+    });
+  }
   const displayName = user?.full_name || user?.email || "Пользователь";
 
   useEffect(() => {
@@ -180,16 +191,17 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
       <Link
         key={project.id}
         href={`/projects/${project.id}`}
+        title={collapsed ? project.name : undefined}
         draggable
         onDragStart={(event) => {
           event.dataTransfer.setData("text/plain", project.id);
           event.dataTransfer.effectAllowed = "move";
         }}
         onDragEnd={() => setDropTarget(null)}
-        className={cn("ml-4 flex cursor-grab items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 active:cursor-grabbing", nested && "ml-9", activeProjectId === project.id && "bg-blue-50 text-blue-700")}
+        className={cn("ml-4 flex cursor-grab items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 active:cursor-grabbing", nested && !collapsed && "ml-9", activeProjectId === project.id && "bg-blue-50 text-blue-700", collapsed && "ml-0 justify-center px-2")}
       >
         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: project.color }} />
-        <span className="truncate">{project.name}</span>
+        {!collapsed && <span className="truncate">{project.name}</span>}
       </Link>
     );
   }
@@ -198,23 +210,26 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
 
   return (
     <div className="min-h-screen bg-[#f5f8fa]">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-slate-300 bg-white/95 text-slate-700 shadow-sm md:flex">
+      <aside className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-slate-300 bg-white/95 text-slate-700 shadow-sm transition-[width] duration-200 md:flex", collapsed ? "w-14" : "w-60")}>
+        <button type="button" aria-label={collapsed ? "Развернуть панель" : "Свернуть панель"} title={collapsed ? "Развернуть панель" : "Свернуть панель"} onClick={toggleCollapsed} className="absolute -right-3 top-16 z-10 grid size-6 place-items-center rounded-full border border-slate-300 bg-white text-slate-500 shadow-md transition-colors hover:text-blue-700">
+          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200", !collapsed && "rotate-180")} />
+        </button>
         <div className="border-b border-slate-200 p-4">
-          <Link href="/profile" className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-slate-100">
+          <Link href="/profile" title={collapsed ? `Мой профиль — ${displayName}` : undefined} className={cn("flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-slate-100", collapsed && "justify-center p-1")}>
             <Avatar className="h-9 w-9 bg-amber-500 text-slate-950">
               <AvatarFallback>{initials(displayName, user?.email)}</AvatarFallback>
             </Avatar>
-            <div className="min-w-0">
+            {!collapsed && <div className="min-w-0">
               <p className="truncate text-sm font-semibold">Мой профиль</p>
               <p className="truncate text-xs text-slate-500">{displayName}</p>
-            </div>
+            </div>}
           </Link>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          <NavLink href="/my-tasks" icon={ListTodo} active={pathname === "/my-tasks"}>Мои задачи</NavLink>
-          <NavLink href="/company" icon={Building2} active={pathname === "/company"}>Моя компания</NavLink>
-          <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Проекты</div>
+          <NavLink href="/my-tasks" icon={ListTodo} active={pathname === "/my-tasks"} collapsed={collapsed}>Мои задачи</NavLink>
+          <NavLink href="/company" icon={Building2} active={pathname === "/company"} collapsed={collapsed}>Моя компания</NavLink>
+          {!collapsed && <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Проекты</div>}
           <div
             className={cn("rounded-lg", dropTarget === "root" && "bg-blue-50 ring-1 ring-blue-300")}
             onDragOver={(event) => {
@@ -227,13 +242,13 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
             onDrop={(event) => dropProject(event, null)}
           >
             <div className="group flex items-center pr-1">
-              <div className="min-w-0 flex-1"><NavLink href="/dashboard" icon={FolderKanban} active={pathname === "/dashboard"}>Все проекты</NavLink></div>
+              <div className="min-w-0 flex-1"><NavLink href="/dashboard" icon={FolderKanban} active={pathname === "/dashboard"} collapsed={collapsed}>Все проекты</NavLink></div>
               <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                {!collapsed && <DropdownMenuTrigger asChild>
                   <button type="button" aria-label="Добавить проект или папку" className="rounded-md p-1 text-slate-500 opacity-0 transition hover:bg-slate-200 hover:text-slate-900 focus:opacity-100 focus:outline-none group-hover:opacity-100">
                     <Plus className="h-4 w-4" />
                   </button>
-                </DropdownMenuTrigger>
+                </DropdownMenuTrigger>}
                 <DropdownMenuContent align="start" className="w-52">
                   <DropdownMenuItem onSelect={() => setCreatingKind("project")}><FolderKanban className="mr-2 h-4 w-4" /> Проект с задачами</DropdownMenuItem>
                   <DropdownMenuItem disabled><BookOpen className="mr-2 h-4 w-4" /> База знаний <span className="ml-auto text-[10px] text-slate-400">скоро</span></DropdownMenuItem>
@@ -241,7 +256,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            {creatingKind && (
+            {creatingKind && !collapsed && (
               <InlineCreateInput
                 label={creatingKind === "project" ? "Название нового проекта" : "Название новой папки"}
                 placeholder={creatingKind === "project" ? "Название проекта" : "Название папки"}
@@ -264,11 +279,11 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
               }}
               onDrop={(event) => dropProject(event, folder.id)}
             >
-              {renamingFolderId === folder.id ? (
+              {renamingFolderId === folder.id && !collapsed ? (
                 <div className="ml-2 px-3 py-1">
                   <InlineRenameInput initialValue={folder.name} label={`Название папки ${folder.name}`} onSave={(name) => renameFolder(folder.id, name)} onClose={() => setRenamingFolderId(null)} />
                 </div>
-              ) : (
+              ) : collapsed ? null : (
                 <div className="group/folder ml-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600">
                   <Folder className="h-4 w-4 shrink-0" />
                   <span className="truncate">{folder.name}</span>
@@ -283,15 +298,15 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
         </nav>
 
         <div className="space-y-1 border-t border-slate-200 p-3 text-slate-500">
-          <div className="flex items-center gap-3 px-3 py-2 text-sm"><MessageSquare className="h-4 w-4" /> Мессенджер <span className="ml-auto text-[10px]">скоро</span></div>
-          <div className="flex items-center gap-3 px-3 py-2 text-sm"><Newspaper className="h-4 w-4" /> Лента событий <span className="ml-auto text-[10px]">скоро</span></div>
-          <div className="flex items-center gap-3 px-3 py-2 text-sm"><BarChart3 className="h-4 w-4" /> Отчёты <span className="ml-auto text-[10px]">скоро</span></div>
-          <Button variant="ghost" className="mt-2 w-full justify-start text-slate-600 hover:bg-slate-100 hover:text-slate-950" onClick={signOut}>
-            <LogOut className="h-4 w-4" /> Выйти
+          <div title={collapsed ? "Мессенджер — скоро" : undefined} className={cn("flex items-center gap-3 px-3 py-2 text-sm", collapsed && "justify-center px-2")}><MessageSquare className="h-4 w-4" />{!collapsed && <>Мессенджер <span className="ml-auto text-[10px]">скоро</span></>}</div>
+          <div title={collapsed ? "Лента событий — скоро" : undefined} className={cn("flex items-center gap-3 px-3 py-2 text-sm", collapsed && "justify-center px-2")}><Newspaper className="h-4 w-4" />{!collapsed && <>Лента событий <span className="ml-auto text-[10px]">скоро</span></>}</div>
+          <div title={collapsed ? "Отчёты — скоро" : undefined} className={cn("flex items-center gap-3 px-3 py-2 text-sm", collapsed && "justify-center px-2")}><BarChart3 className="h-4 w-4" />{!collapsed && <>Отчёты <span className="ml-auto text-[10px]">скоро</span></>}</div>
+          <Button variant="ghost" title={collapsed ? "Выйти" : undefined} className={cn("mt-2 w-full justify-start text-slate-600 hover:bg-slate-100 hover:text-slate-950", collapsed && "justify-center px-2")} onClick={signOut}>
+            <LogOut className="h-4 w-4" />{!collapsed && "Выйти"}
           </Button>
         </div>
       </aside>
-      <div className="min-h-screen md:pl-60">{children}</div>
+      <div className={cn("min-h-screen transition-[padding] duration-200", collapsed ? "md:pl-14" : "md:pl-60")}>{children}</div>
       {user && <DeadlineReminders key={user.id} />}
     </div>
   );

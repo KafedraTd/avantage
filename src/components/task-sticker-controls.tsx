@@ -358,16 +358,16 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   );
 }
 
-type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs" };
+type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number };
 
-export function TaskStickerControls({ groups, hidden, deadline, customsDeclaration, completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
-  customsDeclaration?: CustomsDeclaration | null;
+  customsDeclarations?: CustomsDeclaration[];
   completed?: boolean;
   onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
-  onCustomsDeclarationChange: (value: CustomsDeclaration | null) => Promise<void>;
+  onCustomsDeclarationChange: (values: CustomsDeclaration[]) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -384,6 +384,18 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   const assignedAssignees = assigneeGroup?.options.filter((sticker) => assignedIds.includes(sticker.id)) ?? [];
   const attachedGroups = groups.filter((group) => group.id !== "assignee");
   const directory = { members, profilesById, onManageMembers };
+
+  async function saveDeclarationAt(index: number | null, value: CustomsDeclaration | null) {
+    if (index === null) {
+      if (!value) return;
+      await onCustomsDeclarationChange([...customsDeclarations, value]);
+      return;
+    }
+    const next = value === null
+      ? customsDeclarations.filter((_, itemIndex) => itemIndex !== index)
+      : customsDeclarations.map((item, itemIndex) => itemIndex === index ? value : item);
+    await onCustomsDeclarationChange(next);
+  }
 
   async function changeSticker(group: CardStickerGroup, sticker: Sticker, assigned: boolean) {
     await onChange(group, sticker, assigned);
@@ -448,20 +460,20 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
-      {customsDeclaration && (
-        <Popover.Root open={menu?.kind === "customs"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs" } : current?.kind === "customs" ? null : current)}>
-          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(customsDeclaration)}`} className={`-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
-            {customsDeclaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
+      {customsDeclarations.map((declaration, declarationIndex) => (
+        <Popover.Root key={`${declaration.officeCode}/${declaration.date}/${declaration.number}-${declarationIndex}`} open={menu?.kind === "customs" && menu.index === declarationIndex} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs", index: declarationIndex } : current?.kind === "customs" && current.index === declarationIndex ? null : current)}>
+          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(declaration)}`} className={`-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
+            {declaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
             <span className="inline-flex h-4 items-center rounded bg-amber-300 px-0.5 text-[10px] font-bold leading-none text-slate-950">ДТ</span>
-            <span className="truncate">{declarationText(customsDeclaration)}</span>
+            <span className="truncate">{declarationText(declaration)}</span>
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Номер ДТ»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
-              <CustomsDeclarationEditor value={customsDeclaration} onSave={onCustomsDeclarationChange} onClose={() => setMenu((current) => current?.kind === "customs" ? null : current)} />
+              <CustomsDeclarationEditor value={declaration} onSave={(value) => saveDeclarationAt(declarationIndex, value)} onClose={() => setMenu((current) => current?.kind === "customs" ? null : current)} />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
-      )}
+      ))}
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
           <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>
@@ -513,7 +525,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
             }}
           >
             {newCustoms ? (
-              <CustomsDeclarationEditor value={customsDeclaration ?? null} onSave={onCustomsDeclarationChange} onClose={() => setMenu((current) => current?.kind === "add" && current.customs ? null : current)} />
+              <CustomsDeclarationEditor value={null} onSave={(value) => saveDeclarationAt(null, value)} onClose={() => setMenu((current) => current?.kind === "add" && current.customs ? null : current)} />
             ) : newDeadline ? (
               <DeadlinePanel deadline={deadline} onSave={onDeadlineChange} onClose={() => setMenu((current) => current?.kind === "add" && current.deadline ? null : current)} />
             ) : addGroup ? groupActions(addGroup) : (

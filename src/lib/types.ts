@@ -107,6 +107,13 @@ export type BoardColumn = {
 
 export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number; conditionalRelease?: boolean };
 
+export function normalizeCustomsDeclarations(value: unknown): CustomsDeclaration[] {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.filter((item) => item && typeof item === "object" && "number" in item) as CustomsDeclaration[];
+  if (typeof value === "object" && "number" in (value as Record<string, unknown>)) return [value as CustomsDeclaration];
+  return [];
+}
+
 export type Task = {
   id: string;
   project_id: string;
