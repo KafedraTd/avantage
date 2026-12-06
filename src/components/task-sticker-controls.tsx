@@ -275,7 +275,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       const firstOffice = offices[0];
-      if (event.target.placeholder === "Код или название" && firstOffice && !declarationInput.trim().startsWith(firstOffice.code)) {
+      if (event.target.placeholder === "Код или название" && event.target.value.trim() && firstOffice && !declarationInput.trim().startsWith(firstOffice.code)) {
         chooseOffice(firstOffice.code, firstOffice.name);
         return;
       }
