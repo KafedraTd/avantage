@@ -476,7 +476,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       ];
 
   return (
-    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
+    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,translate,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-start gap-3">
           {onBack && <button type="button" aria-label="К списку всех чатов" title="К списку всех чатов" onClick={onBack} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-5" /></button>}
