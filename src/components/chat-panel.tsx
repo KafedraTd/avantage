@@ -200,6 +200,7 @@ function sanitizeDescriptionHtml(html: string): string {
     return escaped.replace(/\n/g, "<br>");
   }
   const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, iframe, object, embed, form, input, textarea, select, button, noscript, template").forEach((el) => el.remove());
   const walk = (node: Element | ChildNode) => {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === Node.ELEMENT_NODE) {
@@ -229,6 +230,13 @@ function sanitizeDescriptionHtml(html: string): string {
   return doc.body.innerHTML;
 }
 
+function FragmentRow({ name, reason }: { name: string; reason: string }) {
+  return <>
+    <span className="truncate text-slate-700">{name}</span>
+    <span className="text-slate-500">{reason}</span>
+  </>;
+}
+
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, jumpMessageId, onJumpHandled, onClose }: ChatPanelProps) {
   const chatKey = target ? (target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`) : (endpoint ?? "default");
   const [messages, setMessages] = useState<TaskComment[]>([]);
@@ -253,6 +261,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [descDraft, setDescDraft] = useState<string | null>(null);
   const descEditorRef = useRef<HTMLDivElement | null>(null);
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
+  const [logFilter, setLogFilter] = useState<string>("all");
+  const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null } | null>(null);
+  const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
@@ -531,6 +543,30 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         .then(async (response) => response.ok ? await response.json() as { events?: typeof logEvents } : {})
         .then((data) => { if (active) setLogEvents(data.events ?? []); })
         .catch(() => undefined);
+      if (target?.kind === "task") {
+        fetch(`/api/tasks/${target.taskId}`, { cache: "no-store" })
+          .then(async (response) => response.ok ? await response.json() as { task?: Record<string, unknown> } : {})
+          .then((data) => {
+            if (!active || !data.task) return;
+            const raw = data.task as Record<string, unknown>;
+            const assigneeIds = Array.isArray(raw.assignee_ids) ? raw.assignee_ids as string[] : Array.isArray(raw.assignees) ? (raw.assignees as { user_id?: string }[]).map((a) => a.user_id ?? "").filter(Boolean) : [];
+            setTaskInfo({ ...data.task, assignee_ids: assigneeIds });
+            const projectId = (raw.project_id as string) ?? target.projectId ?? localProjectId;
+            if (projectId) fetch(`/api/projects/${projectId}/members`, { cache: "no-store" })
+              .then(async (response) => response.ok ? await response.json() as { members?: { user_id?: string; id?: string; role?: string }[] } : {})
+              .then((membersData) => {
+                if (!active) return;
+                const list = (membersData.members ?? []).map((member) => {
+                  const uid = member.user_id ?? member.id ?? "";
+                  const profile = profilesById.get(uid);
+                  return { id: uid, name: profile?.full_name ?? profile?.email ?? "Участник", role: member.role ?? "member" };
+                }).filter((member) => member.id);
+                setViewers(list);
+              })
+              .catch(() => undefined);
+          })
+          .catch(() => undefined);
+      }
     }
     return () => { active = false; };
   }, [open, chatKey, panelTab, descriptionLoaded]);
@@ -805,14 +841,71 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           </div>
         </>}
       </div> : null}
-      {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-4">
-        {logEvents.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Событий пока нет. Здесь появятся создание задачи, переносы между колонками, архивация и переименования.</p> : <div className="space-y-2">
-          {logEvents.map((event) => <div key={event.id} className="rounded-xl border border-slate-100 bg-white/80 px-3 py-2 text-sm shadow-sm">
-            <span className="font-medium text-slate-800">{event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
-            <span className="text-slate-600">{event.detail || event.action}</span>
-            <span className="mt-0.5 block text-xs text-slate-400">{new Date(event.created_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
-          </div>)}
-        </div>}
+      {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-3">
+        {target?.kind === "task" ? <>
+          <div className="mb-2 rounded-xl border border-slate-200 bg-white/90 shadow-sm">
+            <button type="button" aria-expanded={logSections.info} onClick={() => setLogSections((current) => ({ ...current, info: !current.info }))} className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-sm font-semibold text-slate-800">
+              Информация по задаче
+              <ChevronDown className={cn("size-4 text-slate-400 transition-transform", !logSections.info && "-rotate-90")} />
+            </button>
+            {logSections.info ? <div className="space-y-2 px-3 pb-3 text-sm">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Автор и исполнители</p>
+              {taskInfo?.created_at ? <p className="text-slate-700">Создано: <span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></p> : null}
+              <p className="text-slate-700">Исполнители: <span className="text-slate-500">{taskInfo?.assignee_ids?.length ? taskInfo.assignee_ids.map((id) => id === currentUserId ? "Вы" : profilesById.get(id)?.full_name ?? profilesById.get(id)?.email ?? "Участник").join(", ") : "—"}</span></p>
+              <p className="text-slate-700">Ответственный: <span className="text-slate-500">{taskInfo?.responsible_id ? (taskInfo.responsible_id === currentUserId ? "Вы" : profilesById.get(taskInfo.responsible_id)?.full_name ?? profilesById.get(taskInfo.responsible_id)?.email ?? "Участник") : "—"}</span></p>
+              {taskInfo?.priority ? <p className="text-slate-700">Приоритет: <span className="text-slate-500">{{ low: "Низкий", medium: "Средний", high: "Высокий", urgent: "Срочный" }[taskInfo.priority] ?? taskInfo.priority}</span></p> : null}
+            </div> : null}
+          </div>
+          <div className="mb-2 rounded-xl border border-slate-200 bg-white/90 shadow-sm">
+            <button type="button" aria-expanded={logSections.viewers} onClick={() => setLogSections((current) => ({ ...current, viewers: !current.viewers }))} className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-sm font-semibold text-slate-800">
+              Кто видит задачу
+              <ChevronDown className={cn("size-4 text-slate-400 transition-transform", !logSections.viewers && "-rotate-90")} />
+            </button>
+            {logSections.viewers ? <div className="px-3 pb-3">
+              <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
+                <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Имя пользователя</span>
+                <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Причина</span>
+                {viewers.map((viewer) => <FragmentRow key={viewer.id} name={viewer.id === currentUserId ? `Вы (${viewer.name})` : viewer.name} reason={{ owner: "Владелец", manager: "Менеджер", admin: "Администратор", member: "Участник" }[viewer.role] ?? "Участник"} />)}
+                {viewers.length === 0 ? <span className="col-span-2 text-sm text-slate-400">Участники проекта</span> : null}
+              </div>
+            </div> : null}
+          </div>
+        </> : null}
+        <div className="rounded-xl border border-slate-200 bg-white/90 shadow-sm">
+          <button type="button" aria-expanded={logSections.log} onClick={() => setLogSections((current) => ({ ...current, log: !current.log }))} className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-sm font-semibold text-slate-800">
+            Лог событий{target?.kind === "task" ? " по задаче" : ""}
+            <ChevronDown className={cn("size-4 text-slate-400 transition-transform", !logSections.log && "-rotate-90")} />
+          </button>
+          {logSections.log ? <div className="px-3 pb-3">
+            <div className="mb-2 flex items-center gap-2">
+              <select aria-label="Фильтр по действиям" value={logFilter} onChange={(event) => setLogFilter(event.target.value)} className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
+                <option value="all">Все действия</option>
+                {Array.from(new Set(logEvents.map((event) => event.action))).map((action) => <option key={action} value={action}>{{ create: "Создание", move: "Перенос", archive: "Архивация", restore: "Восстановление", rename: "Переименование", priority: "Приоритет", responsible: "Ответственный", deadline: "Дедлайн", assignees: "Исполнители", complete: "Выполнение", reopen: "Возврат в работу", pin: "Закрепление", unpin: "Открепление", comment: "Комментарии" }[action] ?? action}</option>)}
+              </select>
+            </div>
+            {(() => {
+              const filtered = logEvents.filter((event) => logFilter === "all" || event.action === logFilter);
+              if (!filtered.length) return <p className="py-6 text-center text-sm text-slate-500">Событий пока нет.</p>;
+              const groups = new Map<string, typeof filtered>();
+              for (const event of filtered) {
+                const day = new Date(event.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+                const list = groups.get(day) ?? [];
+                list.push(event);
+                groups.set(day, list);
+              }
+              return Array.from(groups.entries()).map(([day, events]) => <div key={day} className="mb-2">
+                <p className="mb-1 mt-2 text-center text-xs font-medium text-slate-400">{day}</p>
+                <div className="space-y-1.5">
+                  {events.map((event) => <div key={event.id} className="rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm shadow-sm">
+                    <span className="font-medium text-slate-800">{event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
+                    <span className="text-slate-600">{event.detail || event.action}</span>
+                    <span className="mt-0.5 block text-xs text-slate-400">{new Date(event.created_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>)}
+                </div>
+              </div>);
+            })()}
+          </div> : null}
+        </div>
       </div> : null}
       <form onSubmit={send} className={cn("border-t border-slate-200 p-4", panelTab !== "messages" && "hidden")}>
         {notice && <p className="mb-2 rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">{notice}</p>}
