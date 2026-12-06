@@ -135,6 +135,7 @@ export default function ProjectBoardPage() {
   const [movingTask, setMovingTask] = useState<Task | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
+  const [lastChatTarget, setLastChatTarget] = useState<ChatTarget | null>(null);
   const [chatListOpen, setChatListOpen] = useState(false);
   const [chatProjects, setChatProjects] = useState<Project[]>([]);
   const [dropIndicator, setDropIndicator] = useState<{ columnId: string; beforeTaskId: string | null } | null>(null);
@@ -175,7 +176,9 @@ export default function ProjectBoardPage() {
     );
   }, [tasks, stickerFilters, hiddenStickerFilters, stickerSelection, deadlineRange]);
   const archivedTasks = useMemo(() => tasks.filter((task) => task.archived_at), [tasks]);
-  const chatTask = chatTarget?.kind === "task" ? tasks.find((task) => task.id === chatTarget.taskId) ?? null : null;
+  if (chatTarget && chatTarget !== lastChatTarget) setLastChatTarget(chatTarget);
+  const renderedChatTarget = chatTarget ?? lastChatTarget;
+  const chatTask = renderedChatTarget?.kind === "task" ? tasks.find((task) => task.id === renderedChatTarget.taskId) ?? null : null;
 
   useEffect(() => {
     if (!user) return;
@@ -1132,21 +1135,21 @@ export default function ProjectBoardPage() {
         {chatTarget || chatListOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
       </button>
 
-      {chatTarget ? (() => {
-        const targetProjectId = chatTarget.kind === "project" ? chatTarget.projectId : chatTarget.kind === "task" ? chatTarget.projectId ?? projectId : projectId;
+      {renderedChatTarget ? (() => {
+        const targetProjectId = renderedChatTarget.kind === "project" ? renderedChatTarget.projectId : renderedChatTarget.kind === "task" ? renderedChatTarget.projectId ?? projectId : projectId;
         const targetProject = (targetProjectId === projectId ? project : null) ?? chatProjects.find((item) => item.id === targetProjectId);
         return <ChatPanel
-          key={chatTarget.kind === "task" ? `task-${chatTarget.taskId}` : chatTarget.kind === "project" ? `project-${chatTarget.projectId}` : chatTarget.kind}
+          key={renderedChatTarget.kind === "task" ? `task-${renderedChatTarget.taskId}` : renderedChatTarget.kind === "project" ? `project-${renderedChatTarget.projectId}` : renderedChatTarget.kind}
           open={Boolean(chatTarget)}
-          endpoint={chatTarget.kind === "task" ? `/api/tasks/${chatTarget.taskId}/comments` : chatTarget.kind === "project" ? `/api/projects/${chatTarget.projectId}/chat` : chatTarget.kind === "company" ? "/api/company/chat" : "/api/chats/notes"}
-          title={chatTarget.kind === "task" ? chatTask?.title ?? `Чат задачи #${chatTarget.taskId.slice(0, 8)}` : chatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : chatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
-          subtitle={chatTarget.kind === "task" ? `Чат задачи · #${chatTarget.taskId.slice(0, 8)}` : chatTarget.kind === "project" ? "Чат проекта" : chatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
-          emptyText={chatTarget.kind === "personal" ? "Здесь пока пусто. Напишите заметку для себя" : "Здесь пока пусто. Напишите сообщение в чат"}
+          endpoint={renderedChatTarget.kind === "task" ? `/api/tasks/${renderedChatTarget.taskId}/comments` : renderedChatTarget.kind === "project" ? `/api/projects/${renderedChatTarget.projectId}/chat` : renderedChatTarget.kind === "company" ? "/api/company/chat" : "/api/chats/notes"}
+          title={renderedChatTarget.kind === "task" ? chatTask?.title ?? `Чат задачи #${renderedChatTarget.taskId.slice(0, 8)}` : renderedChatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : renderedChatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
+          subtitle={renderedChatTarget.kind === "task" ? `Чат задачи · #${renderedChatTarget.taskId.slice(0, 8)}` : renderedChatTarget.kind === "project" ? "Чат проекта" : renderedChatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
+          emptyText={renderedChatTarget.kind === "personal" ? "Здесь пока пусто. Напишите заметку для себя" : "Здесь пока пусто. Напишите сообщение в чат"}
           profilesById={profilesById}
           currentUserId={user?.id}
           realtimeTick={realtimeTick}
           localProjectId={projectId}
-          target={chatTarget}
+          target={renderedChatTarget}
           defaultTaskColumnId={columns[0]?.id}
           localProjectName={project?.name}
           requiredStickerGroups={requiredStickerGroups}
@@ -1162,14 +1165,15 @@ export default function ProjectBoardPage() {
           onBack={() => { setChatTarget(null); setChatListOpen(true); }}
           onClose={() => { setChatTarget(null); setChatListOpen(false); }}
         />;
-      })() : <ChatListPanel
+      })() : null}
+      <ChatListPanel
         open={chatListOpen}
         projects={chatProjects.length ? chatProjects : project ? [project] : []}
         activeProjectId={projectId}
         tasks={tasks}
         onSelect={(target) => { setChatTarget(target); setChatListOpen(false); }}
         onClose={() => setChatListOpen(false)}
-      />}
+      />
 
       <MoveTaskDialog
         task={movingTask}
