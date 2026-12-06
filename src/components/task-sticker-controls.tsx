@@ -274,6 +274,11 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   return <div className="w-[350px] p-3" aria-busy={pending} onKeyDown={(event) => {
     if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
+      const firstOffice = offices[0];
+      if (event.target.placeholder === "Код или название" && firstOffice && !declarationInput.trim().startsWith(firstOffice.code)) {
+        chooseOffice(firstOffice.code, firstOffice.name);
+        return;
+      }
       void save();
     }
   }}>
