@@ -168,7 +168,7 @@ function serializeEditor(root: HTMLElement) {
   }).join("").replace(/\n+$/g, "");
 }
 
-function PinLabelEditor({ value, options, onChange, onSave, onCancel }: { value: string; options: string[]; onChange: (value: string) => void; onSave: () => void; onCancel: () => void }) {
+function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: { value: string; options: string[]; openUp: boolean; onChange: (value: string) => void; onSave: () => void; onCancel: () => void }) {
   const [optionsOpen, setOptionsOpen] = useState(true);
   return <div className="relative mt-2">
     <div className="flex h-7 items-center rounded border border-slate-300 bg-white text-slate-900 focus-within:border-blue-500">
@@ -176,7 +176,7 @@ function PinLabelEditor({ value, options, onChange, onSave, onCancel }: { value:
       <input autoFocus value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onSave(); } if (event.key === "Escape") { event.preventDefault(); onCancel(); } }} placeholder="Название закрепа" className="h-full min-w-0 flex-1 bg-transparent px-1 text-xs outline-none" />
       <button type="button" aria-label="Отменить закрепление" title="Отменить" onClick={onCancel} className="flex h-full cursor-pointer items-center px-1.5 text-slate-400 hover:text-red-600"><X className="size-3.5" /></button>
     </div>
-    {optionsOpen && options.length ? <div className="absolute bottom-full left-0 z-30 mb-1 max-h-44 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-slate-800 shadow-xl">
+    {optionsOpen && options.length ? <div className={cn("absolute left-0 z-30 max-h-44 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-slate-800 shadow-xl", openUp ? "bottom-full mb-1" : "top-full mt-1")}>
       {options.map((option) => <button key={option} type="button" onClick={() => onChange(option)} className="block w-full cursor-pointer truncate px-3 py-1.5 text-left text-xs hover:bg-blue-50">{option}</button>)}
     </div> : null}
   </div>;
@@ -212,6 +212,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [editText, setEditText] = useState("");
   const [pinningId, setPinningId] = useState<string | null>(null);
   const [pinLabel, setPinLabel] = useState("");
+  const [pinMenuUp, setPinMenuUp] = useState(true);
   const [forwardMessage, setForwardMessage] = useState<TaskComment | null>(null);
   const [forwardTarget, setForwardTarget] = useState("");
   const [taskMessage, setTaskMessage] = useState<TaskComment | null>(null);
@@ -396,6 +397,21 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     } catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось изменить сообщение"); }
   }
 
+  function startPinning(message: TaskComment, anchor: HTMLElement) {
+    const bubble = anchor.closest('[id^="chat-message-"]');
+    const scrollArea = anchor.closest(".overflow-y-auto");
+    if (bubble && scrollArea) {
+      const bubbleRect = bubble.getBoundingClientRect();
+      const scrollRect = scrollArea.getBoundingClientRect();
+      const menuHeight = Math.min(Math.max(pinLabelOptions.length, 1), 6) * 30 + 12;
+      const spaceAbove = bubbleRect.top - scrollRect.top;
+      const spaceBelow = scrollRect.bottom - bubbleRect.bottom - 36;
+      setPinMenuUp(spaceAbove >= menuHeight || spaceAbove >= spaceBelow);
+    }
+    setPinningId(message.id);
+    setPinLabel("");
+  }
+
   async function savePin(message: TaskComment) {
     try {
       await patchMessage(message.id, { action: "pin", label: pinLabel.trim() });
@@ -529,12 +545,12 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
                 {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-pointer"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
                 {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
-                {pinningId === message.id ? <PinLabelEditor value={pinLabel} options={pinLabelOptions} onChange={setPinLabel} onSave={() => void savePin(message)} onCancel={() => { setPinningId(null); setPinLabel(""); }} /> : null}
+                {pinningId === message.id ? <PinLabelEditor value={pinLabel} options={pinLabelOptions} openUp={pinMenuUp} onChange={setPinLabel} onSave={() => void savePin(message)} onCancel={() => { setPinningId(null); setPinLabel(""); }} /> : null}
                 <div className={cn("absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100", pinningId === message.id && "opacity-100")}>
                   <button type="button" aria-label="Реакция" title="Реакция" onClick={() => { setReactionPickerFor(reactionPickerFor === message.id ? null : message.id); setMenuFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><SmilePlus className="size-3.5" /></button>
                   <button type="button" aria-label="Ответить" title="Ответить" onClick={() => { setReplyTarget(message); textRef.current?.focus(); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Reply className="size-3.5" /></button>
                   {own ? <button type="button" aria-label="Редактировать" title="Редактировать" onClick={() => { setEditingId(message.id); setEditText(message.content); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Pencil className="size-3.5" /></button> : null}
-                  {pinningId === message.id ? <button type="button" aria-label="Подтвердить закрепление" title="Подтвердить закрепление" disabled={!pinLabel.trim()} onClick={() => void savePin(message)} className="cursor-pointer rounded-full p-1 text-blue-700 hover:bg-blue-50 disabled:text-slate-300"><Check className="size-3.5" /></button> : message.pinned_label ? <button type="button" aria-label="Открепить" title="Открепить" onClick={() => void unpinMessage(message)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><PinOff className="size-3.5" /></button> : <button type="button" aria-label="Закрепить" title="Закрепить" onClick={() => { setPinningId(message.id); setPinLabel(""); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Pin className="size-3.5" /></button>}
+                  {pinningId === message.id ? <button type="button" aria-label="Подтвердить закрепление" title="Подтвердить закрепление" disabled={!pinLabel.trim()} onClick={() => void savePin(message)} className="cursor-pointer rounded-full p-1 text-blue-700 hover:bg-blue-50 disabled:text-slate-300"><Check className="size-3.5" /></button> : message.pinned_label ? <button type="button" aria-label="Открепить" title="Открепить" onClick={() => void unpinMessage(message)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><PinOff className="size-3.5" /></button> : <button type="button" aria-label="Закрепить" title="Закрепить" onClick={(event) => startPinning(message, event.currentTarget)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Pin className="size-3.5" /></button>}
                   <button type="button" aria-label="Меню сообщения" title="Меню сообщения" onClick={() => { setMenuFor(menuFor === message.id ? null : message.id); setReactionPickerFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><MoreVertical className="size-3.5" /></button>
                 </div>
                 {reactionPickerFor === message.id ? <div className="absolute bottom-7 right-0 z-20 flex rounded-full border border-slate-200 bg-white p-1 text-base shadow-xl">{["👍","❤️","😂","😮","😢","🎉"].map((emoji) => <button key={emoji} type="button" onClick={() => void toggleReaction(message, emoji)} className="cursor-pointer rounded-full p-1 hover:bg-slate-100">{emoji}</button>)}</div> : null}
