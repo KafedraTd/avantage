@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
+import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
@@ -122,22 +122,29 @@ function FileAttachment({ file, background, dark }: { file: ChatAttachment; back
 }
 
 
-function renderInline(text: string, keyPrefix = ""): ReactNode[] {
-  return text.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|<u>[^\n]+?<\/u>)/g).map((part, index) => {
+const windowsPathSplit = String.raw`"(?:[A-Za-z]:\\|\\\\)[^"\n]+"|(?:[A-Za-z]:\\|\\\\)(?:[^\s\\/:*?"<>|()\[\]"'*,;]+\\)*[^\s\\/:*?"<>|()\[\]"'*,;]+`;
+const windowsPathTest = new RegExp(`^(?:${windowsPathSplit})$`);
+
+function renderInline(text: string, keyPrefix = "", onWindowsPath?: (path: string, element: HTMLElement) => void): ReactNode[] {
+  return text.split(new RegExp(`(\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\)|${windowsPathSplit}|\\*\\*[^*\\n]+\\*\\*|\\*[^*\\n]+\\*|~~[^~\\n]+~~|<u>[^\\n]+?<\\/u>)`, "g")).map((part, index) => {
     const key = `${keyPrefix}${index}`;
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
     if (link) return <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="underline">{link[1]}</a>;
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</strong>;
-    if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`)}</em>;
-    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`)}</s>;
-    if (part.startsWith("<u>") && part.endsWith("</u>")) return <u key={key}>{renderInline(part.slice(3, -4), `${key}-`)}</u>;
+    if (windowsPathTest.test(part)) {
+      const path = part.replace(/^"|"$/g, "");
+      return <button key={key} type="button" title={`Открыть папку: ${path}`} onClick={(event) => onWindowsPath?.(path, event.currentTarget)} className="inline-flex cursor-pointer items-center gap-0.5 break-all rounded px-0.5 font-medium underline decoration-dotted underline-offset-2 hover:bg-black/10"><FolderOpen className="inline size-3.5 shrink-0" />{path}</button>;
+    }
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={key}>{renderInline(part.slice(2, -2), `${key}-`, onWindowsPath)}</strong>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={key}>{renderInline(part.slice(1, -1), `${key}-`, onWindowsPath)}</em>;
+    if (part.startsWith("~~") && part.endsWith("~~")) return <s key={key}>{renderInline(part.slice(2, -2), `${key}-`, onWindowsPath)}</s>;
+    if (part.startsWith("<u>") && part.endsWith("</u>")) return <u key={key}>{renderInline(part.slice(3, -4), `${key}-`, onWindowsPath)}</u>;
     return part;
   });
 }
 
-function renderFormatted(content: string) {
+function renderFormatted(content: string, onWindowsPath?: (path: string, element: HTMLElement) => void) {
   return content.split("\n").map((line, lineIndex, lines) => <span key={lineIndex}>
-    {line.startsWith("- ") || line.startsWith("• ") ? <span className="flex gap-1"><span className="font-bold">•</span><span>{renderInline(line.slice(2))}</span></span> : renderInline(line)}
+    {line.startsWith("- ") || line.startsWith("• ") ? <span className="flex gap-1"><span className="font-bold">•</span><span>{renderInline(line.slice(2), "", onWindowsPath)}</span></span> : renderInline(line, "", onWindowsPath)}
     {lineIndex < lines.length - 1 ? "\n" : ""}
   </span>);
 }
@@ -189,6 +196,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -427,11 +435,46 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     try { await patchMessage(message.id, { action: "unpin" }); } catch { setError("Не удалось открепить сообщение"); }
   }
 
+  function flashBubble(bubble: HTMLElement, color: string) {
+    bubble.style.setProperty("--flash-color", color);
+    bubble.classList.remove("pin-contour-flash");
+    void bubble.offsetWidth;
+    bubble.classList.add("pin-contour-flash");
+    window.setTimeout(() => bubble.classList.remove("pin-contour-flash"), 1500);
+  }
+
   function jumpToMessage(id: string) {
-    const element = document.getElementById(`chat-message-${id}`);
-    element?.scrollIntoView({ behavior: "smooth", block: "center" });
-    element?.classList.add("ring-2", "ring-blue-400");
-    window.setTimeout(() => element?.classList.remove("ring-2", "ring-blue-400"), 1400);
+    const row = document.getElementById(`chat-message-${id}`);
+    row?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const bubble = row?.querySelector<HTMLElement>("[data-bubble]");
+    if (bubble) flashBubble(bubble, getComputedStyle(bubble).borderColor);
+  }
+
+  function showNotice(message: string) {
+    setNotice(message);
+    window.setTimeout(() => setNotice((current) => current === message ? "" : current), 6000);
+  }
+
+  function openWindowsPath(path: string, element: HTMLElement) {
+    void navigator.clipboard?.writeText(path).catch(() => undefined);
+    const bubble = element.closest<HTMLElement>("[data-bubble]");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 1800);
+    fetch(`http://127.0.0.1:17531/open?path=${encodeURIComponent(path)}`, { signal: controller.signal })
+      .then(async (response) => {
+        window.clearTimeout(timeout);
+        const data = await response.json().catch(() => ({})) as { opened?: boolean };
+        if (data.opened) {
+          showNotice(`Папка открыта: ${path}`);
+        } else {
+          if (bubble) flashBubble(bubble, "#fca5a5");
+          showNotice("Такой папки на этом компьютере нет");
+        }
+      })
+      .catch(() => {
+        window.clearTimeout(timeout);
+        showNotice("Путь скопирован в буфер обмена — вставьте его в адресную строку Проводника. Для автоматического открытия папок запустите помощник Avantage Folder Helper");
+      });
   }
 
   async function forwardSelected() {
@@ -584,7 +627,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             const bubbleMeta = own ? theme.ownMeta : theme.otherMeta;
             const bubbleBorder = !theme.isDark && accentForeground && !appearance.background ? alphaColor(accentForeground, 0.28) : own ? theme.ownBorder : theme.otherBorder;
             return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 rounded-xl transition-shadow", own && "flex-row-reverse")}>
-              <div style={{ backgroundColor: bubbleBg, color: bubbleText, border: `1px solid ${bubbleBorder}`, boxShadow: theme.isDark ? "0 2px 10px rgba(2, 6, 23, 0.35)" : "0 1px 4px rgba(15, 23, 42, 0.08)" }} className={cn("relative w-[326px] max-w-full rounded-2xl px-3 py-2", own ? "rounded-tr-sm" : "rounded-tl-sm")}>
+              <div style={{ backgroundColor: bubbleBg, color: bubbleText, border: `1px solid ${bubbleBorder}`, boxShadow: theme.isDark ? "0 2px 10px rgba(2, 6, 23, 0.35)" : "0 1px 4px rgba(15, 23, 42, 0.08)" }} data-bubble className={cn("relative w-[326px] max-w-full rounded-2xl px-3 py-2", own ? "rounded-tr-sm" : "rounded-tl-sm")}>
                 <div style={{ color: bubbleMeta }} className="mb-1 flex items-center gap-2 text-[11px]">
                   <span className="font-medium" style={{ color: bubbleText }}>{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
@@ -592,7 +635,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   {message.pinned_label ? <span className="flex items-center gap-0.5"><Pin className="size-3" />{message.pinned_label}</span> : null}
                 </div>
                 {message.reply_to ? <div style={{ backgroundColor: own ? theme.ownReplyBg : theme.otherReplyBg, borderLeftColor: own ? theme.ownReplyBorder : theme.otherReplyBorder, color: bubbleMeta }} className="mb-1 rounded-lg border-l-2 px-2 py-1 text-xs"><span className="font-medium" style={{ color: bubbleText }}>{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
-                {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
+                {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content, openWindowsPath)}</p> : null}
                 {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-pointer"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} background={own ? theme.ownAttachmentBg : theme.otherAttachmentBg} dark={theme.isDark} />)}
                 {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : theme.isDark ? "border-slate-600 bg-slate-800/80 text-slate-200" : "border-slate-300/70 bg-white/80 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
                 {pinningId === message.id ? <PinLabelEditor value={pinLabel} options={pinLabelOptions} openUp={pinMenuUp} onChange={setPinLabel} onSave={() => void savePin(message)} onCancel={() => { setPinningId(null); setPinLabel(""); }} /> : null}
@@ -617,6 +660,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         <div ref={bottomRef} />
       </div>
       <form onSubmit={send} className="border-t border-slate-200 p-4">
+        {notice && <p className="mb-2 rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">{notice}</p>}
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
         {replyTarget && <div className="mb-2 flex items-start gap-2 rounded-lg border-l-2 border-blue-500 bg-blue-50 px-3 py-2 text-xs text-slate-600"><Reply className="mt-0.5 size-3.5 shrink-0" /><div className="min-w-0 flex-1"><p className="font-medium text-blue-700">Ответ: {profilesById.get(replyTarget.user_id)?.full_name || profilesById.get(replyTarget.user_id)?.email || "Участник"}</p><p className="line-clamp-2 whitespace-pre-wrap">{visiblePlainText(replyTarget.content)}</p></div><button type="button" aria-label="Отменить ответ" onClick={() => setReplyTarget(null)} className="cursor-pointer rounded p-0.5 hover:bg-blue-100"><X className="size-3.5" /></button></div>}

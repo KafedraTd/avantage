@@ -122,3 +122,13 @@ body {
   color: rgb(37 99 235);
   text-decoration: underline;
 }
+
+@keyframes pin-contour-flash {
+  0% { box-shadow: 0 0 0 0 transparent; }
+  25% { box-shadow: 0 0 0 3px var(--flash-color), 0 0 16px 4px var(--flash-color); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.pin-contour-flash {
+  animation: pin-contour-flash 1.5s ease-out 1;
+}
