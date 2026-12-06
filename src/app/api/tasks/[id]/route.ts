@@ -4,6 +4,7 @@ import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
 import { publishProjectEvent } from "@/server/events";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { completionAutomation } from "@/server/board-settings";
@@ -249,6 +250,17 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);
     if (movingProject) publishProjectEvent(targetProjectId);
+    const actorName = (user as { name?: string }).name ?? "";
+    if (input.columnId && input.columnId !== task.columnId) {
+      const targetColumn = await prisma.boardColumn.findUnique({ where: { id: input.columnId }, select: { title: true } });
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "move", `перенёс задачу в колонку «${targetColumn?.title ?? "?"}»`);
+    }
+    if (input.archived !== undefined && Boolean(task.archivedAt) !== input.archived) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, input.archived ? "archive" : "restore", input.archived ? "отправил задачу в архив" : "восстановил задачу из архива");
+    }
+    if (input.title && input.title !== task.title) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "rename", `переименовал задачу в «${input.title}»`);
+    }
     return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить задачу");

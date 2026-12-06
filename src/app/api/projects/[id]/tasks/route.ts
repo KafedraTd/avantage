@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { applyStickerAutomation, lockProjectStickers } from "@/server/sticker-filters";
@@ -95,6 +96,7 @@ export async function POST(request: Request, { params }: Context) {
     });
     if (isResponse(task)) return task;
     publishProjectEvent(projectId);
+    await logActivity(`task:${task.id}`, { id: user.id, name: (user as { name?: string }).name ?? "" }, "create", `создал задачу «${task.title}»`);
     return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: task.stickers.map((sticker) => sticker.stickerId) } }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось создать задачу");

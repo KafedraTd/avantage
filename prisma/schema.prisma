@@ -447,3 +447,25 @@ model TaskSticker {
   @@index([stickerId])
   @@map("task_stickers")
 }
+
+model ChatMeta {
+  chatKey     String   @id @map("chat_key")
+  description String   @default("") @db.Text
+  editorId    String?  @map("editor_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("chat_meta")
+}
+
+model ActivityEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  chatKey   String   @map("chat_key")
+  actorId   String?  @map("actor_id") @db.Uuid
+  actorName String   @default("") @map("actor_name")
+  action    String
+  detail    String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([chatKey, createdAt])
+  @@map("activity_events")
+}

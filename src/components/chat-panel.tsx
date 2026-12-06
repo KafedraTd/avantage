@@ -209,6 +209,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [search, setSearch] = useState("");
   const [filesOnly, setFilesOnly] = useState(false);
   const [aroundId, setAroundId] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<"messages" | "description" | "log">("messages");
+  const [description, setDescription] = useState("");
+  const [descriptionLoaded, setDescriptionLoaded] = useState(false);
+  const [descriptionSaving, setDescriptionSaving] = useState(false);
+  const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
@@ -467,6 +472,31 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- прыжок выполняется один раз при загрузке целевого сообщения
   }, [jumpMessageId, messages]);
 
+  useEffect(() => {
+    if (!open || !chatKey || panelTab === "messages") return;
+    let active = true;
+    if (panelTab === "description" && !descriptionLoaded) {
+      fetch(`/api/chats/meta?key=${encodeURIComponent(chatKey)}`, { cache: "no-store" })
+        .then(async (response) => response.ok ? await response.json() as { description?: string } : {})
+        .then((data) => { if (active) { setDescription(data.description ?? ""); setDescriptionLoaded(true); } })
+        .catch(() => undefined);
+    }
+    if (panelTab === "log") {
+      fetch(`/api/chats/activity?key=${encodeURIComponent(chatKey)}`, { cache: "no-store" })
+        .then(async (response) => response.ok ? await response.json() as { events?: typeof logEvents } : {})
+        .then((data) => { if (active) setLogEvents(data.events ?? []); })
+        .catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, [open, chatKey, panelTab, descriptionLoaded]);
+
+  async function saveDescription() {
+    if (!chatKey || descriptionSaving) return;
+    setDescriptionSaving(true);
+    await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description }) }).catch(() => undefined);
+    setDescriptionSaving(false);
+  }
+
   function flashBubble(bubble: HTMLElement, color: string) {
     bubble.style.setProperty("--flash-color", color);
     bubble.classList.remove("pin-contour-flash");
@@ -652,8 +682,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           </div>
         </div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
+        <div className="mt-3 flex gap-1 border-t border-slate-100 pt-2">
+          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => setPanelTab(id)} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
+        </div>
       </div>
-      <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className="flex-1 overflow-y-auto p-4">
+      <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className={cn("flex-1 overflow-y-auto p-4", panelTab !== "messages" && "hidden")}>
         {loading && messages.length === 0 ? <div className="flex justify-center py-8"><span className={cn("inline-flex items-center rounded-full px-3.5 py-1.5 text-sm shadow-sm", darkCanvas ? "bg-slate-900/80 text-slate-100" : "bg-white/85 text-slate-700")}><Loader2 className="mr-2 size-4 animate-spin" />Загружаем сообщения...</span></div> : null}
         {!loading && messages.length === 0 ? <div className="flex justify-center py-8"><p className={cn("rounded-full px-3.5 py-1.5 text-center text-sm shadow-sm", darkCanvas ? "bg-slate-900/80 text-slate-100" : "bg-white/85 text-slate-700")}>{emptyText}</p></div> : null}
         <div className="space-y-3">
@@ -697,7 +730,22 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div>
         <div ref={bottomRef} />
       </div>
-      <form onSubmit={send} className="border-t border-slate-200 p-4">
+      {panelTab === "description" ? <div className="flex-1 overflow-y-auto p-4">
+        <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Описание чата: цели, договорённости, важные ссылки..." className="h-[60vh] w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400" />
+        <div className="mt-2 flex items-center justify-end gap-2">
+          <button type="button" disabled={descriptionSaving} onClick={() => void saveDescription()} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
+        </div>
+      </div> : null}
+      {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-4">
+        {logEvents.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Событий пока нет. Здесь появятся создание задачи, переносы между колонками, архивация и переименования.</p> : <div className="space-y-2">
+          {logEvents.map((event) => <div key={event.id} className="rounded-xl border border-slate-100 bg-white/80 px-3 py-2 text-sm shadow-sm">
+            <span className="font-medium text-slate-800">{event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
+            <span className="text-slate-600">{event.detail || event.action}</span>
+            <span className="mt-0.5 block text-xs text-slate-400">{new Date(event.created_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+          </div>)}
+        </div>}
+      </div> : null}
+      <form onSubmit={send} className={cn("border-t border-slate-200 p-4", panelTab !== "messages" && "hidden")}>
         {notice && <p className="mb-2 rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">{notice}</p>}
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
