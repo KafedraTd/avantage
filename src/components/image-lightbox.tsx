@@ -7,20 +7,25 @@ import { createPortal } from "react-dom";
 
 export function ImageLightbox({ src, alt, downloadName, onClose }: { src: string | null; alt?: string; downloadName?: string; onClose: () => void }) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const closeCallback = useRef(onClose);
+
+  useEffect(() => {
+    closeCallback.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!src) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeButton.current?.focus();
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closeCallback.current();
     }
     window.addEventListener("keydown", closeOnEscape);
     return () => {
       window.removeEventListener("keydown", closeOnEscape);
       previousFocus?.focus();
     };
-  }, [src, onClose]);
+  }, [src]);
 
   function trapFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab") return;
