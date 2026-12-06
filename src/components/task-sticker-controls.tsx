@@ -203,7 +203,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const normalized = officeQuery.trim().toLowerCase();
-  const offices = customsOffices.filter((office) => !normalized || `${office.code} ${office.name}`.toLowerCase().includes(normalized)).slice(0, 24);
+  const offices = customsOffices.filter((office) => !normalized || `${office.code} — ${office.name}`.toLowerCase().includes(normalized) || `${office.code} ${office.name}`.toLowerCase().includes(normalized)).slice(0, 24);
   const parsed = parseDeclarationInput(declarationInput);
 
   function chooseOffice(code: string, name: string) {
