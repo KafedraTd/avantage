@@ -886,7 +886,7 @@ export default function ProjectBoardPage() {
                           style={{ backgroundColor: task.color }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
-                          {task.cover_url && <div className="group/cover relative cursor-zoom-in" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }}>
+                          {task.cover_url && <div role="button" tabIndex={0} aria-label="Открыть обложку в полном размере" className="group/cover relative cursor-zoom-in focus-visible:outline-2 focus-visible:outline-blue-600" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setCoverPreview(task.cover_url ?? null); } }}>
                             {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                             <img src={task.cover_url} alt="" draggable={false} className="h-28 w-full object-cover" />
                             <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition group-hover/cover:bg-slate-950/25 group-hover/cover:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span>
