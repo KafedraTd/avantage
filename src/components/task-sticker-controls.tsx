@@ -209,8 +209,13 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   function chooseOffice(code: string, name: string) {
     setOfficeQuery(`${code} — ${name}`);
     setDeclarationInput((current) => {
-      const rest = current.trim().match(/^\d{8}(.*)$/)?.[1] ?? "";
-      return `${code}${rest}`;
+      const input = current.trim();
+      const withOffice = input.match(/^(?:\d{0,8}\s*)?\/\s*(\d{6})\s*\/\s*(\d{1,7})\s*-\s*(\d{1,3})$/);
+      if (withOffice) return `${code}/${withOffice[1]}/${withOffice[2]} - ${withOffice[3]}`;
+      const withoutOffice = input.match(/^(\d{6})\s*\/\s*(\d{1,7})\s*-\s*(\d{1,3})$/);
+      if (withoutOffice) return `${code}/${withoutOffice[1]}/${withoutOffice[2]} - ${withoutOffice[3]}`;
+      if (!input) return code;
+      return `${code}/${input.replace(/^\/+/, "")}`;
     });
   }
 
