@@ -96,7 +96,7 @@ export async function POST(request: Request, { params }: Context) {
     });
     if (isResponse(task)) return task;
     publishProjectEvent(projectId);
-    await logActivity(`task:${task.id}`, { id: user.id, name: (user as { name?: string }).name ?? "" }, "create", `создал задачу «${task.title}»`);
+    await logActivity(`task:${task.id}`, { id: user.id, name: (user as { fullName?: string | null }).fullName ?? "" }, "create", `создал задачу «${task.title}»`);
     return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: task.stickers.map((sticker) => sticker.stickerId) } }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось создать задачу");

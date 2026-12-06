@@ -473,6 +473,12 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   }, [jumpMessageId, messages]);
 
   useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => setDescriptionLoaded(false), 0);
+    return () => window.clearTimeout(timer);
+  }, [open, chatKey]);
+
+  useEffect(() => {
     if (!open || !chatKey || panelTab === "messages") return;
     let active = true;
     if (panelTab === "description" && !descriptionLoaded) {
@@ -493,7 +499,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   async function saveDescription() {
     if (!chatKey || descriptionSaving) return;
     setDescriptionSaving(true);
-    await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description }) }).catch(() => undefined);
+    const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description }) }).catch(() => null);
+    if (!response || !response.ok) setNotice("Не удалось сохранить описание — попробуйте ещё раз");
     setDescriptionSaving(false);
   }
 
@@ -506,6 +513,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   }
 
   function jumpToMessage(id: string) {
+    setPanelTab("messages");
     const row = document.getElementById(`chat-message-${id}`);
     row?.scrollIntoView({ behavior: "smooth", block: "center" });
     const bubble = row?.querySelector<HTMLElement>("[data-bubble]");
@@ -646,7 +654,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           </div>
           <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
           <button type="button" aria-label="Оформление чата" title="Оформление чата" onClick={() => setAppearanceOpen((v) => !v)} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100", appearanceOpen && "bg-blue-50 text-blue-700")}><Palette className="size-4" /></button>
-          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
+          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => { setPanelTab("messages"); setFilesOnly((v) => !v); }} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
           <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
           <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
           <button type="button" aria-label="Закрыть чат" onClick={onClose} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
@@ -731,7 +739,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         <div ref={bottomRef} />
       </div>
       {panelTab === "description" ? <div className="flex-1 overflow-y-auto p-4">
-        <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Описание чата: цели, договорённости, важные ссылки..." className="h-[60vh] w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400" />
+        <textarea maxLength={10000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Описание чата: цели, договорённости, важные ссылки..." className="h-[60vh] w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400" />
         <div className="mt-2 flex items-center justify-end gap-2">
           <button type="button" disabled={descriptionSaving} onClick={() => void saveDescription()} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
         </div>

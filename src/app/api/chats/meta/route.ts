@@ -15,7 +15,8 @@ export async function GET(request: Request) {
     if (isResponse(user)) return user;
     const key = new URL(request.url).searchParams.get("key") ?? "";
     if (!key || !(await chatKeyAccess(key, user.id))) return badRequest("Нет доступа к чату", 403);
-    const meta = await prisma.chatMeta.findUnique({ where: { chatKey: key } });
+    const storageKey = key === "personal" ? `personal:${user.id}` : key;
+    const meta = await prisma.chatMeta.findUnique({ where: { chatKey: storageKey } });
     return NextResponse.json({ description: meta?.description ?? "" });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить описание чата");
@@ -32,7 +33,8 @@ export async function PUT(request: Request) {
     if (!parsed.success) return badRequest("Некорректные данные", 400);
     const { key, description } = parsed.data;
     if (!(await chatKeyAccess(key, user.id))) return badRequest("Нет доступа к чату", 403);
-    await prisma.chatMeta.upsert({ where: { chatKey: key }, create: { chatKey: key, description, editorId: user.id }, update: { description, editorId: user.id } });
+    const storageKey = key === "personal" ? `personal:${user.id}` : key;
+    await prisma.chatMeta.upsert({ where: { chatKey: storageKey }, create: { chatKey: storageKey, description, editorId: user.id }, update: { description, editorId: user.id } });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, "Не удалось сохранить описание чата");

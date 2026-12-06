@@ -250,13 +250,13 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);
     if (movingProject) publishProjectEvent(targetProjectId);
-    const actorName = (user as { name?: string }).name ?? "";
-    if (input.columnId && input.columnId !== task.columnId) {
-      const targetColumn = await prisma.boardColumn.findUnique({ where: { id: input.columnId }, select: { title: true } });
+    const actorName = (user as { fullName?: string | null }).fullName ?? "";
+    if (updated.columnId !== task.columnId) {
+      const targetColumn = await prisma.boardColumn.findUnique({ where: { id: updated.columnId }, select: { title: true } });
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "move", `перенёс задачу в колонку «${targetColumn?.title ?? "?"}»`);
     }
-    if (input.archived !== undefined && Boolean(task.archivedAt) !== input.archived) {
-      await logActivity(`task:${id}`, { id: user.id, name: actorName }, input.archived ? "archive" : "restore", input.archived ? "отправил задачу в архив" : "восстановил задачу из архива");
+    if (Boolean(updated.archivedAt) !== Boolean(task.archivedAt)) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, updated.archivedAt ? "archive" : "restore", updated.archivedAt ? "отправил задачу в архив" : "восстановил задачу из архива");
     }
     if (input.title && input.title !== task.title) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "rename", `переименовал задачу в «${input.title}»`);
