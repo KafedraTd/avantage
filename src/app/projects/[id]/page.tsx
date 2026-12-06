@@ -370,7 +370,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[] }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[]; customsDeclarationsBase: CustomsDeclaration[] }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1002,7 +1002,7 @@ export default function ProjectBoardPage() {
                                 customsDeclarations={normalizeCustomsDeclarations(task.customs_declaration)}
                                 completed={Boolean(task.completed_at)}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
-                                onCustomsDeclarationChange={(values) => patchTaskSticker(task.id, { customsDeclarations: values })}
+                                onCustomsDeclarationChange={(values, base) => patchTaskSticker(task.id, { customsDeclarations: values, customsDeclarationsBase: base })}
                                 assignedIds={assignedStickerIds}
                                 onChange={(group, sticker, assigned) => {
                                   if (group.id === "assignee") {

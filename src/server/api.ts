@@ -5,7 +5,9 @@ import { prisma } from "@/server/prisma";
 
 export function errorResponse(error: unknown, fallback = "Внутренняя ошибка сервера") {
   console.error(error);
-  return NextResponse.json({ error: fallback }, { status: 500 });
+  const statusCode = typeof error === "object" && error !== null && "statusCode" in error && typeof (error as { statusCode: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : 500;
+  const message = statusCode !== 500 && error instanceof Error ? error.message : fallback;
+  return NextResponse.json({ error: message }, { status: statusCode });
 }
 
 export function badRequest(message: string, status = 400) {

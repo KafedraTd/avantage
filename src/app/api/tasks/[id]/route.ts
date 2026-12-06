@@ -48,6 +48,7 @@ const updateSchema = z.object({
   position: z.number().int().min(0).optional(),
   customsDeclaration: customsDeclarationSchema.nullable().optional(),
   customsDeclarations: z.array(customsDeclarationSchema).max(30).optional(),
+  customsDeclarationsBase: z.array(customsDeclarationSchema).max(30).optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
@@ -171,13 +172,25 @@ export async function PATCH(request: Request, { params }: Context) {
 
     const movingProject = targetProjectId !== task.projectId;
     const updated = await prisma.$transaction(async (tx) => {
-      const lockTask = movingProject || data.remindAt !== undefined || requestedAssigneeIds !== undefined;
+      const lockTask = movingProject || data.remindAt !== undefined || requestedAssigneeIds !== undefined || input.customsDeclarationsBase !== undefined;
       const [current] = lockTask ? await tx.$queryRaw<ReminderSchedule[]>`
         SELECT remind_at AS "remindAt", due_date AS "dueDate", due_time AS "dueTime",
           due_time_zone AS "dueTimeZone", reminder_minutes AS "reminderMinutes" FROM tasks
         WHERE id = ${id}::uuid AND project_id = ${task.projectId}::uuid FOR UPDATE
       ` : [];
       if (lockTask && !current) return null;
+      if (input.customsDeclarationsBase !== undefined) {
+        const [row] = await tx.$queryRaw<{ customsDeclaration: unknown }[]>`
+          SELECT customs_declaration AS "customsDeclaration" FROM tasks WHERE id = ${id}::uuid FOR UPDATE
+        `;
+        const stored = row?.customsDeclaration;
+        const storedList = !stored ? [] : Array.isArray(stored) ? stored : [stored];
+        const baseJson = JSON.stringify(input.customsDeclarationsBase);
+        const storedJson = JSON.stringify(storedList);
+        if (storedJson !== baseJson && JSON.stringify(input.customsDeclarations ?? []) !== storedJson) {
+          throw Object.assign(new Error("Номера ДТ были изменены другим участником — обновите доску и повторите"), { statusCode: 409 });
+        }
+      }
       const currentAssignees = lockTask
         ? (await tx.taskAssignee.findMany({ where: { taskId: id }, select: { userId: true }, orderBy: { createdAt: "asc" } })).map((assignee) => assignee.userId)
         : [];

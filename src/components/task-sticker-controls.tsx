@@ -367,7 +367,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   customsDeclarations?: CustomsDeclaration[];
   completed?: boolean;
   onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
-  onCustomsDeclarationChange: (values: CustomsDeclaration[]) => Promise<void>;
+  onCustomsDeclarationChange: (values: CustomsDeclaration[], base: CustomsDeclaration[]) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -386,15 +386,16 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   const directory = { members, profilesById, onManageMembers };
 
   async function saveDeclarationAt(index: number | null, value: CustomsDeclaration | null) {
+    const base = customsDeclarations;
     if (index === null) {
       if (!value) return;
-      await onCustomsDeclarationChange([...customsDeclarations, value]);
+      await onCustomsDeclarationChange([...base, value], base);
       return;
     }
     const next = value === null
-      ? customsDeclarations.filter((_, itemIndex) => itemIndex !== index)
-      : customsDeclarations.map((item, itemIndex) => itemIndex === index ? value : item);
-    await onCustomsDeclarationChange(next);
+      ? base.filter((_, itemIndex) => itemIndex !== index)
+      : base.map((item, itemIndex) => itemIndex === index ? value : item);
+    await onCustomsDeclarationChange(next, base);
   }
 
   async function changeSticker(group: CardStickerGroup, sticker: Sticker, assigned: boolean) {
