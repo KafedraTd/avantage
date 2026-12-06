@@ -76,7 +76,23 @@ function attachmentFormat(file: ChatAttachment) {
   return { label: extension ? extension.slice(0, 4).toUpperCase() : "FILE", tone: "border-slate-200 bg-slate-50 text-slate-700" };
 }
 
+function downloadAttachment(file: ChatAttachment) {
+  const link = document.createElement("a");
+  link.href = file.dataUrl;
+  link.download = file.name;
+  link.click();
+}
+
+function opensInlineSafely(file: ChatAttachment) {
+  const type = file.type.toLowerCase();
+  return type === "application/pdf" || type === "application/json" || type.startsWith("text/plain") || (type.startsWith("image/") && type !== "image/svg+xml");
+}
+
 function openAttachment(file: ChatAttachment) {
+  if (!opensInlineSafely(file)) {
+    downloadAttachment(file);
+    return;
+  }
   try {
     const [meta, data] = file.dataUrl.split(",", 2);
     const mime = meta.match(/data:([^;]+)/)?.[1] ?? file.type;
