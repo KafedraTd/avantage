@@ -34,9 +34,9 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    const storedFavorites = await prisma.chatFavorite.findMany({ where: { userId: user.id }, include: { project: { select: { name: true } }, task: { select: { title: true, projectId: true } } }, orderBy: { createdAt: "asc" } });
+    const storedFavorites = await prisma.chatFavorite.findMany({ where: { userId: user.id }, include: { project: { select: { name: true } }, task: { select: { title: true, projectId: true, project: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } });
     const favorites = (await Promise.all(storedFavorites.map(async (favorite) => await validateTarget(favorite.scope, user.id, favorite.projectId ?? undefined, favorite.taskId ?? undefined) ? favorite : null))).filter((favorite) => favorite !== null);
-    return NextResponse.json({ favorites: favorites.map((favorite) => ({ chat_key: favorite.chatKey, scope: favorite.scope, project_id: favorite.projectId ?? favorite.task?.projectId ?? null, task_id: favorite.taskId, project_name: favorite.project?.name ?? null, task_title: favorite.task?.title ?? null })) });
+    return NextResponse.json({ favorites: favorites.map((favorite) => ({ chat_key: favorite.chatKey, scope: favorite.scope, project_id: favorite.scope === "task" ? favorite.task?.projectId ?? null : favorite.projectId, task_id: favorite.taskId, project_name: favorite.scope === "task" ? favorite.task?.project?.name ?? null : favorite.project?.name ?? null, task_title: favorite.task?.title ?? null })) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить избранное");
   }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (chatKey !== parsed.data.chatKey || !(await validateTarget(scope, user.id, projectId, taskId))) return badRequest("Нет доступа к чату", 403);
     await prisma.chatFavorite.upsert({
       where: { userId_chatKey: { userId: user.id, chatKey } },
-      create: { userId: user.id, chatKey, scope, projectId, taskId },
+      create: { userId: user.id, chatKey, scope, projectId: scope === "task" ? null : projectId, taskId },
       update: {},
     });
     return NextResponse.json({ favorite: { chat_key: chatKey, scope, project_id: projectId ?? null, task_id: taskId ?? null } }, { status: 201 });
