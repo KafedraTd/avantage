@@ -74,6 +74,7 @@ export type Project = {
   general_settings: BoardGeneralSettings;
   department_options?: string[];
   position_options?: string[];
+  pin_label_options?: string[];
   public_settings?: BoardPublicSettings;
   created_at: string;
 };

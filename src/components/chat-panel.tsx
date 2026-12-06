@@ -51,6 +51,7 @@ type ChatPanelProps = {
   requiredStickerGroups?: [string, Sticker[]][];
   requiredSystemGroups?: SystemStickerGroup[];
   cardStickerGroups?: CardStickerGroup[];
+  pinLabelOptions?: string[];
 };
 
 async function apiJson<T>(response: Response, fallback: string): Promise<T> {
@@ -165,7 +166,7 @@ function serializeEditor(root: HTMLElement) {
   }).join("").replace(/\n+$/g, "");
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -512,7 +513,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
                 {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-zoom-in"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
                 {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
-                {pinningId === message.id ? <div className="mt-2 flex gap-1"><input autoFocus value={pinLabel} onChange={(event) => setPinLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void savePin(message); } }} placeholder="Название закрепа" className="h-7 min-w-0 flex-1 rounded border border-slate-300 px-2 text-xs text-slate-900" /><button type="button" onClick={() => void savePin(message)} disabled={!pinLabel.trim()} className="cursor-pointer rounded bg-blue-600 px-2 text-xs text-white disabled:opacity-50">Закрепить</button></div> : null}
+                {pinningId === message.id ? <div className="mt-2 flex gap-1"><input autoFocus value={pinLabel} onChange={(event) => setPinLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void savePin(message); } }} placeholder="Название закрепа" list="chat-pin-label-options" className="h-7 min-w-0 flex-1 rounded border border-slate-300 px-2 text-xs text-slate-900" /><button type="button" onClick={() => void savePin(message)} disabled={!pinLabel.trim()} className="cursor-pointer rounded bg-blue-600 px-2 text-xs text-white disabled:opacity-50">Закрепить</button></div> : null}
                 <div className="absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100">
                   <button type="button" aria-label="Реакция" title="Реакция" onClick={() => { setReactionPickerFor(reactionPickerFor === message.id ? null : message.id); setMenuFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><SmilePlus className="size-3.5" /></button>
                   <button type="button" aria-label="Ответить" title="Ответить" onClick={() => { setReplyTarget(message); textRef.current?.focus(); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Reply className="size-3.5" /></button>
@@ -533,6 +534,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div>
         <div ref={bottomRef} />
       </div>
+      <datalist id="chat-pin-label-options">{pinLabelOptions.map((option) => <option key={option} value={option} />)}</datalist>
       <form onSubmit={send} className="border-t border-slate-200 p-4">
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}

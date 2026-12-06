@@ -304,6 +304,16 @@ export default function ProjectBoardPage() {
   }
 
 
+  async function savePinLabelOptions(pinLabelOptions: string[]) {
+    const response = await fetch(`/api/projects/${projectId}/directories`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinLabelOptions }),
+    });
+    const data = await apiJson<{ pinLabelOptions: string[] }>(response, "Не удалось сохранить справочники доски");
+    setProject((current) => current ? { ...current, pin_label_options: data.pinLabelOptions } : current);
+  }
+
   async function saveBoardBackground(url: string | null, forAll: boolean) {
     if (!projectId) return;
     const response = await fetch(`/api/projects/${projectId}/appearance`, {
@@ -774,6 +784,8 @@ export default function ProjectBoardPage() {
           onTemplateDeleted={(templateId) => setTemplates((current) => current.filter((item) => item.id !== templateId))}
           onTransferRuleSaved={(rule) => setTransferRules((current) => [...current.filter((item) => item.id !== rule.id), rule].sort((a, b) => a.created_at.localeCompare(b.created_at)))}
           onTransferRuleDeleted={(ruleId) => setTransferRules((current) => current.filter((item) => item.id !== ruleId))}
+          pinLabelOptions={project.pin_label_options ?? []}
+          onPinLabelOptions={savePinLabelOptions}
         />}
 
         {dataLoading ? (
@@ -1115,7 +1127,7 @@ export default function ProjectBoardPage() {
           } else setChatListOpen(true);
         }}
         style={{ right: chatTarget || chatListOpen ? "min(28rem, 100vw)" : 0 }}
-        className="fixed top-1/2 z-30 flex h-20 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg hover:text-blue-700"
+        className="fixed top-1/2 z-30 flex h-20 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg transition-[right] duration-200 hover:text-blue-700"
       >
         {chatTarget || chatListOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
       </button>
@@ -1140,6 +1152,7 @@ export default function ProjectBoardPage() {
           requiredStickerGroups={requiredStickerGroups}
           requiredSystemGroups={requiredSystemGroups}
           cardStickerGroups={cardStickerGroups}
+          pinLabelOptions={targetProject?.pin_label_options ?? []}
           forwardTargets={[
             { key: "company", label: "Общий чат компании", endpoint: "/api/company/chat" },
             { key: "notes", label: "Заметки", endpoint: "/api/chats/notes" },

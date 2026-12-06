@@ -86,6 +86,7 @@ export function serializeProject(project: Project) {
     general_settings: serializeGeneralSettings(project),
     department_options: project.departmentOptions,
     position_options: project.positionOptions,
+    pin_label_options: project.pinLabelOptions,
     public_settings: serializePublicSettings(project),
     created_at: project.createdAt.toISOString(),
   };

@@ -102,6 +102,7 @@ model Project {
   publicBackgroundUrl String? @map("public_background_url") @db.Text
   departmentOptions String[] @default([]) @map("department_options")
   positionOptions String[] @default([]) @map("position_options")
+  pinLabelOptions String[] @default(["Путь", "Расчет ТП", "Остатки", "ДТ"]) @map("pin_label_options")
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)

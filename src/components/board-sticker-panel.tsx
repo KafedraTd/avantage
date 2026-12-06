@@ -52,6 +52,8 @@ type PanelProps = {
   onTemplateDeleted: (templateId: string) => void;
   onTransferRuleSaved: (rule: TaskTransferRule) => void;
   onTransferRuleDeleted: (ruleId: string) => void;
+  pinLabelOptions: string[];
+  onPinLabelOptions: (options: string[]) => Promise<void>;
 };
 
 export type BackgroundResult = { id: string; title: string; url: string; thumbnail: string; creator: string; license: string };
@@ -515,9 +517,56 @@ function GeneralBoardSettings({ columns, settings, onSave }: { columns: BoardCol
   );
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onManageMembers, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted }: PanelProps) {
+
+function PinLabelDirectorySettings({ options, onSave }: { options: string[]; onSave: (options: string[]) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function persist(next: string[]) {
+    setPending(true);
+    setError("");
+    try {
+      await onSave(next);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить справочник");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    const value = name.trim();
+    if (!value || pending) return;
+    if (options.some((option) => option.toLowerCase() === value.toLowerCase())) return setError("Такое название уже есть в справочнике");
+    setName("");
+    await persist([...options, value].sort((left, right) => left.localeCompare(right, "ru")));
+  }
+
+  return <div className="max-w-2xl space-y-4">
+    <div>
+      <h3 className="text-sm font-semibold">Названия закрепления сообщений</h3>
+      <p className="mt-1 text-sm text-slate-500">Эти варианты предлагаются в выпадающем списке при закреплении сообщения. Пользователь по-прежнему может ввести своё название.</p>
+    </div>
+    <form onSubmit={(event) => void add(event)} className="flex gap-2">
+      <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Новое название закрепа" maxLength={80} className="h-9" />
+      <Button type="submit" size="sm" disabled={pending || !name.trim()} className="h-9"><Plus className="size-4" /> Добавить</Button>
+    </form>
+    {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      {options.map((option) => <span key={option} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm">
+        {option}
+        <button type="button" aria-label={`Удалить название ${option}`} disabled={pending} onClick={() => void persist(options.filter((item) => item !== option))} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-200 disabled:opacity-50"><X className="size-3.5" /></button>
+      </span>)}
+      {!options.length && <p className="text-sm text-slate-500">Справочник пуст. Пользователю доступен только свободный ввод.</p>}
+    </div>
+  </div>;
+}
+
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onManageMembers, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted, pinLabelOptions, onPinLabelOptions }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [section, setSection] = useState<"general" | "appearance" | "stickers" | "link" | "templates" | "transfer">(canManage ? "stickers" : "appearance");
+  const [section, setSection] = useState<"general" | "appearance" | "stickers" | "directories" | "link" | "templates" | "transfer">(canManage ? "stickers" : "appearance");
   const [details, setDetails] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<string | null>(null);
@@ -588,11 +637,12 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
               ["general", "Основные", canManage],
               ["appearance", "Внешний вид", true],
               ["stickers", "Стикеры", canManage],
+              ["directories", "Справочники", canManage],
               ["link", "Доступ по ссылке", canManage],
               ["transfer", "Передача задач", canManage],
               ["templates", "Шаблоны задач", canManage],
             ].map(([id, label, enabled]) => (
-              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "appearance" || id === "stickers" || id === "templates" || id === "transfer" || id === "link") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
+              <button key={id as string} type="button" disabled={!enabled} onClick={() => { if (id === "general" || id === "appearance" || id === "stickers" || id === "directories" || id === "templates" || id === "transfer" || id === "link") setSection(id); if (id === "stickers") setDetails(null); }} className={cn("mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium", (section === id || (id === "stickers" && section === "stickers")) ? "bg-slate-100" : "text-slate-600 hover:bg-slate-50", !enabled && "cursor-not-allowed opacity-45")}>
                 <Tag className="size-4 text-slate-500" /> <span className="flex-1">{label as string}</span>{!enabled && <span className="text-[10px] text-slate-400">скоро</span>}
               </button>
             ))}
@@ -603,6 +653,8 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
               <GeneralBoardSettings columns={columns} settings={generalSettings} onSave={onGeneralSettings} />
             ) : section === "appearance" ? (
               <AppearanceBoardSettings backgroundUrl={backgroundUrl} canShare={canManage} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
+            ) : section === "directories" ? (
+              <PinLabelDirectorySettings key={pinLabelOptions.join("\u001f")} options={pinLabelOptions} onSave={onPinLabelOptions} />
             ) : section === "link" ? (
               <PublicLinkSettings projectId={projectId} columns={columns} />
             ) : section === "transfer" ? (
