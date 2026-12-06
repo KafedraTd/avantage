@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { alphaColor, softBackground, yougileColorRows } from "@/lib/color";
+import { alphaColor, readableForeground, softBackground, yougileColorRows } from "@/lib/color";
 import { normalizeGeneralSettings } from "@/lib/board-settings";
 import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
@@ -899,7 +899,7 @@ export default function ProjectBoardPage() {
                             if (draggedTaskId !== task.id) void reorderTask(draggedTaskId, column, beforeTaskId);
                           }}
                           onClick={() => { setChatTarget({ kind: "task", taskId: task.id }); setChatListOpen(false); }}
-                          style={{ backgroundColor: task.color, ...(isChatTaskOpen ? { borderColor: alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.7), boxShadow: `0 0 0 3px ${alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.18)}, 0 10px 28px ${alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.28)}` } : {}) }}
+                          style={{ backgroundColor: task.color, ...(isChatTaskOpen ? { borderColor: alphaColor(readableForeground(task.color), 0.7), boxShadow: `0 0 0 3px ${alphaColor(readableForeground(task.color), 0.18)}, 0 10px 28px ${alphaColor(readableForeground(task.color), 0.28)}` } : {}) }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
                           {task.cover_url && <div role="button" tabIndex={0} aria-label="Открыть обложку в полном размере" className="group/cover relative cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setCoverPreview(task.cover_url ?? null); } }}>

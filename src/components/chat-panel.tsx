@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
-import { alphaColor, softBackground } from "@/lib/color";
+import { alphaColor, readableForeground, softBackground } from "@/lib/color";
 
 
 type EmojiItem = { emoji: string; name: string };
@@ -492,7 +492,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       ];
 
   return (
-    <aside style={accentColor ? { backgroundColor: softBackground(accentColor), borderColor: alphaColor(accentColor, 0.35), boxShadow: `-12px 0 32px ${alphaColor(accentColor, 0.18)}` } : undefined} className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,translate,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
+    <aside style={accentColor ? { backgroundColor: softBackground(accentColor), borderColor: alphaColor(readableForeground(accentColor), 0.35), boxShadow: `-12px 0 32px ${alphaColor(readableForeground(accentColor), 0.18)}` } : undefined} className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,translate,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-start gap-3">
           {onBack && <button type="button" aria-label="К списку всех чатов" title="К списку всех чатов" onClick={onBack} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-5" /></button>}
