@@ -199,7 +199,7 @@ function hasCompleteDeclarationNumber(input: string) {
 }
 
 function parseGoodsCount(input: string) {
-  if (!/^\d{1,3}$/.test(input)) return null;
+  if (!/^\d{1,3}$/.test(input.trim())) return null;
   const value = Number(input);
   return value >= 1 && value <= 999 ? value : null;
 }
