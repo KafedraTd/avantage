@@ -16,7 +16,8 @@ export async function GET(request: Request) {
     const key = new URL(request.url).searchParams.get("key") ?? "";
     if (!key || !(await chatKeyAccess(key, user.id))) return badRequest("Нет доступа к чату", 403);
     const storageKey = key === "personal" ? `personal:${user.id}` : key;
-    const meta = await prisma.chatMeta.findUnique({ where: { chatKey: storageKey } });
+    let meta = await prisma.chatMeta.findUnique({ where: { chatKey: storageKey } });
+    if (!meta && storageKey !== key) meta = await prisma.chatMeta.findUnique({ where: { chatKey: key } });
     return NextResponse.json({ description: meta?.description ?? "" });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить описание чата");
