@@ -11,8 +11,7 @@ const schema = z.object({ keys: z.array(z.string().trim().regex(keyPattern)).max
 const authorSelect = { select: { fullName: true, email: true } } as const;
 
 async function findLastComment(chatKey: string, userId: string) {
-  const userInclude = { user: authorSelect };
-  const base = { orderBy: { createdAt: "desc" as const }, include: userInclude };
+  const base = { orderBy: { createdAt: "desc" as const }, select: { userId: true, content: true, attachmentCount: true, createdAt: true, user: authorSelect } };
   if (chatKey === "company") {
     if (!(await requireCompanyMembership(userId))) return null;
     return prisma.comment.findFirst({ where: { scope: "company" }, ...base });
