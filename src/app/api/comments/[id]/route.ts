@@ -4,6 +4,7 @@ import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireU
 import { chatSearchText } from "@/server/chat";
 import { loadAccessibleComment } from "@/server/comments";
 import { publishProjectEvent } from "@/server/events";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -45,6 +46,14 @@ export async function PATCH(request: Request, { params }: Context) {
         : { pinnedLabel: null, pinnedAt: null };
     const comment = await prisma.comment.update({ where: { id }, data });
     void publish(comment.projectId, comment.taskId);
+    try {
+      const pinChatKey = comment.scope === "task" && comment.taskId ? `task:${comment.taskId}` : comment.scope === "project" && comment.projectId ? `project:${comment.projectId}` : comment.scope === "company" ? "company" : null;
+      const action = (parsed.data as { action?: string }).action;
+      if (pinChatKey && (action === "pin" || action === "unpin")) {
+        const actorName = (user as { fullName?: string | null }).fullName ?? "";
+        await logActivity(pinChatKey, { id: user.id, name: actorName }, action, action === "pin" ? `закрепил сообщение с меткой «${(parsed.data as { label?: string }).label ?? ""}»` : "открепил сообщение");
+      }
+    } catch { /* журнал не должен ломать действие */ }
     return NextResponse.json({ comment: serializeComment(comment) });
   } catch (error) {
     return errorResponse(error, "Не удалось изменить сообщение");

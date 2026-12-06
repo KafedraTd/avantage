@@ -261,6 +261,29 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.title && input.title !== task.title) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "rename", `переименовал задачу в «${input.title}»`);
     }
+    const projectChatKey = `project:${task.projectId}`;
+    if (updated.columnId !== task.columnId) {
+      const targetColumnName = (await prisma.boardColumn.findUnique({ where: { id: updated.columnId }, select: { title: true } }))?.title ?? "?";
+      await logActivity(projectChatKey, { id: user.id, name: actorName }, "move", `перенёс задачу «${updated.title}» в колонку «${targetColumnName}»`);
+    }
+    if (input.priority !== undefined && input.priority !== task.priority) {
+      const labels: Record<string, string> = { low: "Низкий", medium: "Средний", high: "Высокий", urgent: "Срочный" };
+      const text = input.priority ? `установил приоритет «${labels[input.priority] ?? input.priority}»` : "снял приоритет";
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "priority", text);
+    }
+    if (input.responsibleId !== undefined && input.responsibleId !== task.responsibleId) {
+      const person = input.responsibleId ? await prisma.user.findUnique({ where: { id: input.responsibleId }, select: { fullName: true } }) : null;
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "responsible", person ? `назначил ответственным ${person.fullName ?? "участника"}` : "снял ответственного");
+    }
+    if (input.deadline !== undefined) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "deadline", input.deadline ? "изменил дедлайн задачи" : "убрал дедлайн задачи");
+    }
+    if ((input.assigneeIds !== undefined || input.assigneeId !== undefined)) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "assignees", "изменил исполнителей задачи");
+    }
+    if (input.completed !== undefined && Boolean(input.completed) !== Boolean(task.completedAt)) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, input.completed ? "complete" : "reopen", input.completed ? "отметил задачу выполненной" : "вернул задачу в работу");
+    }
     return NextResponse.json({ task: { ...serializeTask(updated), sticker_ids: updated.stickers.map((item) => item.stickerId) } });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить задачу");

@@ -4,6 +4,7 @@ import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireM
 import { publishProjectEvent } from "@/server/events";
 import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -47,6 +48,11 @@ export async function POST(request: Request, { params }: Context) {
     if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
     const comment = await prisma.comment.create({ data: { scope: "project", projectId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
     publishProjectEvent(id, "comment");
+    try {
+      const snippet = (comment.content ?? "").replace(/\s+/g, " ").slice(0, 80);
+      const actorName = (user as { fullName?: string | null }).fullName ?? "";
+      await logActivity(`project:${id}`, { id: user.id, name: actorName }, "comment", snippet ? `написал: ${snippet}` : "отправил файл");
+    } catch { /* журнал не должен ломать отправку */ }
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось отправить сообщение");

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
 import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -42,6 +43,11 @@ export async function POST(request: Request) {
     const replyTo = parsed.data.replyTo ? await resolveReplyTo(parsed.data.replyTo.id, user.id, { scope: "company" }) : undefined;
     if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
     const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
+    try {
+      const snippet = (comment.content ?? "").replace(/\s+/g, " ").slice(0, 80);
+      const actorName = (user as { fullName?: string | null }).fullName ?? "";
+      await logActivity("company", { id: user.id, name: actorName }, "comment", snippet ? `написал: ${snippet}` : "отправил файл");
+    } catch { /* журнал не должен ломать отправку */ }
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось отправить сообщение");
