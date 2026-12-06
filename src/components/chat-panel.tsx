@@ -53,6 +53,8 @@ type ChatPanelProps = {
   requiredSystemGroups?: SystemStickerGroup[];
   cardStickerGroups?: CardStickerGroup[];
   pinLabelOptions?: string[];
+  jumpMessageId?: string | null;
+  onJumpHandled?: () => void;
   accentColor?: string;
 };
 
@@ -191,7 +193,7 @@ function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: 
   </div>;
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, jumpMessageId, onJumpHandled, onClose }: ChatPanelProps) {
   const chatKey = target ? (target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`) : (endpoint ?? "default");
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
@@ -436,6 +438,19 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   async function unpinMessage(message: TaskComment) {
     try { await patchMessage(message.id, { action: "unpin" }); } catch { setError("Не удалось открепить сообщение"); }
   }
+
+  const jumpHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jumpMessageId || !messages.length || jumpHandledRef.current === jumpMessageId) return;
+    if (!document.getElementById(`chat-message-${jumpMessageId}`)) return;
+    jumpHandledRef.current = jumpMessageId;
+    const timer = window.setTimeout(() => {
+      jumpToMessage(jumpMessageId);
+      onJumpHandled?.();
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- прыжок выполняется один раз при загрузке целевого сообщения
+  }, [jumpMessageId, messages]);
 
   function flashBubble(bubble: HTMLElement, color: string) {
     bubble.style.setProperty("--flash-color", color);

@@ -143,6 +143,7 @@ export default function ProjectBoardPage() {
   const [movingTask, setMovingTask] = useState<Task | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
+  const [chatJumpMessageId, setChatJumpMessageId] = useState<string | null>(null);
   const [lastChatTarget, setLastChatTarget] = useState<ChatTarget | null>(null);
   const [chatListOpen, setChatListOpen] = useState(false);
   const [chatProjects, setChatProjects] = useState<Project[]>([]);
@@ -1177,6 +1178,8 @@ export default function ProjectBoardPage() {
           realtimeTick={realtimeTick}
           localProjectId={projectId}
           target={renderedChatTarget}
+          jumpMessageId={chatTarget ? chatJumpMessageId : null}
+          onJumpHandled={() => setChatJumpMessageId(null)}
           defaultTaskColumnId={columns[0]?.id}
           localProjectName={project?.name}
           requiredStickerGroups={requiredStickerGroups}
@@ -1199,7 +1202,7 @@ export default function ProjectBoardPage() {
         projects={chatProjects.length ? chatProjects : project ? [project] : []}
         activeProjectId={projectId}
         tasks={tasks}
-        onSelect={(target) => { setChatTarget(target); setChatListOpen(false); }}
+        onSelect={(target, jumpMessageId) => { setChatTarget(target); setChatJumpMessageId(jumpMessageId ?? null); setChatListOpen(false); }}
         onClose={() => setChatListOpen(false)}
       />
 
