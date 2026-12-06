@@ -1,9 +1,10 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, ClipboardList, Copy, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Power, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X } from "lucide-react";
+import { ArrowLeft, Bold, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Power, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
+import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
@@ -56,6 +57,49 @@ async function apiJson<T>(response: Response, fallback: string): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? fallback);
   return data as T;
+}
+
+function attachmentDisplayName(name: string) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+function attachmentFormat(file: ChatAttachment) {
+  const extension = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
+  if (file.type.includes("pdf") || extension === "pdf") return { label: "PDF", tone: "border-red-200 bg-red-50 text-red-700" };
+  if (["doc", "docx"].includes(extension)) return { label: "DOC", tone: "border-blue-200 bg-blue-50 text-blue-700" };
+  if (["xls", "xlsx", "csv"].includes(extension)) return { label: extension === "csv" ? "CSV" : "XLS", tone: "border-green-200 bg-green-50 text-green-700" };
+  if (extension === "xml") return { label: "XML", tone: "border-orange-200 bg-orange-50 text-orange-700" };
+  if (["ppt", "pptx"].includes(extension)) return { label: "PPT", tone: "border-orange-200 bg-orange-50 text-orange-700" };
+  if (["zip", "rar", "7z"].includes(extension)) return { label: extension.toUpperCase(), tone: "border-purple-200 bg-purple-50 text-purple-700" };
+  if (["txt", "md"].includes(extension)) return { label: "TXT", tone: "border-slate-200 bg-slate-50 text-slate-700" };
+  return { label: extension ? extension.slice(0, 4).toUpperCase() : "FILE", tone: "border-slate-200 bg-slate-50 text-slate-700" };
+}
+
+function openAttachment(file: ChatAttachment) {
+  try {
+    const [meta, data] = file.dataUrl.split(",", 2);
+    const mime = meta.match(/data:([^;]+)/)?.[1] ?? file.type;
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    window.open(file.dataUrl, "_blank", "noopener,noreferrer");
+  }
+}
+
+function FileAttachment({ file, own }: { file: ChatAttachment; own: boolean }) {
+  const format = attachmentFormat(file);
+  return <div className={cn("mt-2 flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs", own ? "bg-blue-500 text-white" : "bg-slate-100 text-slate-700")}>
+    <a href={file.dataUrl} download={file.name} aria-label={`Скачать ${file.name}`} title={`Скачать ${file.name}`} className="group/download relative block size-8 shrink-0 cursor-pointer">
+      <span className={cn("flex size-8 items-center justify-center rounded-md border text-[9px] font-bold transition group-hover/download:opacity-0", format.tone)}>{format.label}</span>
+      <Download aria-hidden className="absolute inset-0 m-auto size-4 opacity-0 transition group-hover/download:opacity-100" />
+    </a>
+    <button type="button" title={file.name} onClick={() => openAttachment(file)} className="min-w-0 max-w-[170px] cursor-pointer truncate text-left underline-offset-2 hover:underline">{attachmentDisplayName(file.name)}</button>
+  </div>;
 }
 
 
@@ -123,6 +167,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [linkText, setLinkText] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [emojiQuery, setEmojiQuery] = useState("");
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try { return JSON.parse(window.localStorage.getItem("avantage-recent-emojis") ?? "[]"); } catch { return []; }
@@ -449,7 +494,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 </div>
                 {message.reply_to ? <div className={cn("mb-1 rounded-lg border-l-2 px-2 py-1 text-xs", own ? "border-blue-200 bg-blue-500/60 text-blue-50" : "border-blue-500 bg-blue-50 text-slate-600")}><span className="font-medium">{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
                 {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
-                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className="mt-2 block"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /></a> : <a key={`${file.name}-${index}`} href={file.dataUrl} download={file.name} className={cn("mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs underline", own ? "bg-blue-500 text-white" : "bg-slate-100 text-slate-700")}><FileIcon className="size-4" />{file.name}</a>)}
+                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage(file.dataUrl)} className="group/image relative mt-2 block cursor-zoom-in"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
                 {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
                 {pinningId === message.id ? <div className="mt-2 flex gap-1"><input autoFocus value={pinLabel} onChange={(event) => setPinLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void savePin(message); } }} placeholder="Название закрепа" className="h-7 min-w-0 flex-1 rounded border border-slate-300 px-2 text-xs text-slate-900" /><button type="button" onClick={() => void savePin(message)} disabled={!pinLabel.trim()} className="cursor-pointer rounded bg-blue-600 px-2 text-xs text-white disabled:opacity-50">Закрепить</button></div> : null}
                 <div className="absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100">
@@ -517,6 +562,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         })}
         {taskError ? <p role="alert" className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{taskError}</p> : null}
         <div className="flex justify-end gap-2"><button type="button" onClick={() => setTaskMessage(null)} className="cursor-pointer rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Отмена</button><button type="button" disabled={!taskTitle.trim() || !defaultTaskColumnId || !requiredTaskSelectionsComplete} onClick={() => void createTaskFromMessage()} className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Создать</button></div></div></div> : null}
+    <ImageLightbox src={previewImage} alt="Вложение сообщения" onClose={() => setPreviewImage(null)} />
     </aside>
   );
 }

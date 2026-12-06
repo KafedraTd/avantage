@@ -4,12 +4,13 @@ import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
 import { ChatListPanel, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
+import { ImageLightbox } from "@/components/image-lightbox";
 import { LoadingScreen } from "@/components/loading-screen";
 import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
 import { AssigneeAvatar, TaskStickerControls, type CardStickerGroup } from "@/components/task-sticker-controls";
@@ -121,6 +122,7 @@ export default function ProjectBoardPage() {
   const openedLinkedTask = useRef(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [stickerSelection, setStickerSelection] = useState<string[]>([]);
   const [deadlineRange, setDeadlineRange] = useState<DateRange | null>(null);
   const [stickerAutomations, setStickerAutomations] = useState<StickerAutomation[]>([]);
@@ -884,8 +886,11 @@ export default function ProjectBoardPage() {
                           style={{ backgroundColor: task.color }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
-                          {task.cover_url && <img src={task.cover_url} alt="" className="h-28 w-full object-cover" />}
+                          {task.cover_url && <div className="group/cover relative cursor-zoom-in" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
+                            <img src={task.cover_url} alt="" draggable={false} className="h-28 w-full object-cover" />
+                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition group-hover/cover:bg-slate-950/25 group-hover/cover:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span>
+                          </div>}
                           <div className="p-3">
                             <div className="mb-2 flex items-start gap-2">
                               <button
@@ -1010,6 +1015,7 @@ export default function ProjectBoardPage() {
         )}
       </main>
 
+      <ImageLightbox src={coverPreview} alt="Обложка задачи" onClose={() => setCoverPreview(null)} />
       <input ref={coverInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => void onCoverSelected(event)} />
 
       <Dialog open={inviteOpen} onOpenChange={(open) => {
@@ -1108,8 +1114,8 @@ export default function ProjectBoardPage() {
             setChatListOpen(false);
           } else setChatListOpen(true);
         }}
-        style={{ right: chatTarget || chatListOpen ? "calc(min(28rem, 100vw) - 1.75rem)" : 0 }}
-        className="fixed top-1/2 z-[60] flex h-20 w-7 -translate-y-1/2 items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg hover:text-blue-700"
+        style={{ right: chatTarget || chatListOpen ? "min(28rem, 100vw)" : 0 }}
+        className="fixed top-1/2 z-30 flex h-20 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-xl border border-r-0 border-slate-200 bg-white text-slate-500 shadow-lg hover:text-blue-700"
       >
         {chatTarget || chatListOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
       </button>
