@@ -18,6 +18,20 @@ function invitationOrigin(request: Request) {
   return request.headers.get("origin") ?? new URL(request.url).origin;
 }
 
+export async function GET(request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Проект не найден или нет доступа", 404);
+    const members = await prisma.projectMember.findMany({ where: { projectId: id }, include: { user: { select: { id: true, fullName: true, email: true, avatarUrl: true } } }, orderBy: { createdAt: "asc" } });
+    return NextResponse.json({ members: members.map((member) => ({ ...serializeMember(member), full_name: member.user.fullName, email: member.user.email, avatar_url: member.user.avatarUrl })) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить участников проекта");
+  }
+}
+
 export async function POST(request: Request, { params }: Context) {
   try {
     const crossSiteResponse = rejectCrossSiteRequest(request);

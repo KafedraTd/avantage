@@ -263,7 +263,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
   const [logFilter, setLogFilter] = useState<string>("all");
   const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
@@ -559,7 +559,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 const list = (membersData.members ?? []).map((member) => {
                   const uid = member.user_id ?? member.id ?? "";
                   const profile = profilesById.get(uid);
-                  return { id: uid, name: profile?.full_name ?? profile?.email ?? "Участник", role: member.role ?? "member" };
+                  return { id: uid, name: (member as { full_name?: string | null }).full_name ?? (member as { email?: string | null }).email ?? profile?.full_name ?? profile?.email ?? "Участник", role: member.role ?? "member" };
                 }).filter((member) => member.id);
                 setViewers(list);
               })
@@ -850,9 +850,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             </button>
             {logSections.info ? <div className="space-y-2 px-3 pb-3 text-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Автор и исполнители</p>
+              {taskInfo?.created_by ? <p className="text-slate-700">Автор: <span className="text-slate-500">{taskInfo.created_by === currentUserId ? "Вы" : profilesById.get(taskInfo.created_by)?.full_name ?? viewers.find((v) => v.id === taskInfo.created_by)?.name ?? "Участник"}</span></p> : null}
               {taskInfo?.created_at ? <p className="text-slate-700">Создано: <span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></p> : null}
-              <p className="text-slate-700">Исполнители: <span className="text-slate-500">{taskInfo?.assignee_ids?.length ? taskInfo.assignee_ids.map((id) => id === currentUserId ? "Вы" : profilesById.get(id)?.full_name ?? profilesById.get(id)?.email ?? "Участник").join(", ") : "—"}</span></p>
-              <p className="text-slate-700">Ответственный: <span className="text-slate-500">{taskInfo?.responsible_id ? (taskInfo.responsible_id === currentUserId ? "Вы" : profilesById.get(taskInfo.responsible_id)?.full_name ?? profilesById.get(taskInfo.responsible_id)?.email ?? "Участник") : "—"}</span></p>
+              <p className="text-slate-700">Исполнители: <span className="text-slate-500">{taskInfo?.assignee_ids?.length ? taskInfo.assignee_ids.map((id) => id === currentUserId ? "Вы" : profilesById.get(id)?.full_name ?? viewers.find((v) => v.id === id)?.name ?? "Участник").join(", ") : "—"}</span></p>
+              <p className="text-slate-700">Ответственный: <span className="text-slate-500">{taskInfo?.responsible_id ? (taskInfo.responsible_id === currentUserId ? "Вы" : profilesById.get(taskInfo.responsible_id)?.full_name ?? viewers.find((v) => v.id === taskInfo.responsible_id)?.name ?? "Участник") : "—"}</span></p>
               {taskInfo?.priority ? <p className="text-slate-700">Приоритет: <span className="text-slate-500">{{ low: "Низкий", medium: "Средний", high: "Высокий", urgent: "Срочный" }[taskInfo.priority] ?? taskInfo.priority}</span></p> : null}
             </div> : null}
           </div>
@@ -888,7 +889,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
               if (!filtered.length) return <p className="py-6 text-center text-sm text-slate-500">Событий пока нет.</p>;
               const groups = new Map<string, typeof filtered>();
               for (const event of filtered) {
-                const day = new Date(event.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+                const day = new Date(event.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
                 const list = groups.get(day) ?? [];
                 list.push(event);
                 groups.set(day, list);
