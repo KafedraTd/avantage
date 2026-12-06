@@ -9,7 +9,7 @@ export type ChatTarget =
   | { kind: "company" }
   | { kind: "personal" }
   | { kind: "project"; projectId: string }
-  | { kind: "task"; taskId: string };
+  | { kind: "task"; taskId: string; projectId?: string };
 
 type Favorite = { chat_key: string; scope: string; project_id: string | null; task_id: string | null; project_name?: string | null; task_title?: string | null };
 type Entry = { key: string; target: ChatTarget; title: string; subtitle: string; section: "group" | "personal" | "task"; icon: typeof Building2 };
@@ -55,11 +55,11 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
       { key: "company", target: { kind: "company" }, title: "Общий чат компании", subtitle: "Чат компании", section: "group", icon: Building2 },
       ...uniqueProjects.map((project) => ({ key: `project:${project.id}`, target: { kind: "project", projectId: project.id } as ChatTarget, title: `Чат ${project.name}`, subtitle: project.id === activeProjectId ? "Чат текущего проекта" : "Чат проекта", section: "group" as const, icon: FolderKanban })),
       { key: "personal", target: { kind: "personal" }, title: "Заметки", subtitle: "Личные заметки для себя", section: "personal", icon: StickyNote },
-      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id } as ChatTarget, title: task.title, subtitle: `Чат задачи · #${task.id.slice(0, 8)}`, section: "task" as const, icon: ListTodo })),
+      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id, projectId: activeProjectId } as ChatTarget, title: task.title, subtitle: `Чат задачи · #${task.id.slice(0, 8)}`, section: "task" as const, icon: ListTodo })),
     ];
     const keys = new Set(baseEntries.map((entry) => entry.key));
     for (const favorite of favorites) {
-      if (favorite.scope === "task" && favorite.task_id && !keys.has(favorite.chat_key)) baseEntries.push({ key: favorite.chat_key, target: { kind: "task", taskId: favorite.task_id }, title: favorite.task_title || "Чат задачи", subtitle: favorite.project_name ? `Чат задачи · ${favorite.project_name}` : "Чат задачи", section: "task", icon: ListTodo });
+      if (favorite.scope === "task" && favorite.task_id && !keys.has(favorite.chat_key)) baseEntries.push({ key: favorite.chat_key, target: { kind: "task", taskId: favorite.task_id, projectId: favorite.project_id ?? undefined }, title: favorite.task_title || "Чат задачи", subtitle: favorite.project_name ? `Чат задачи · ${favorite.project_name}` : "Чат задачи", section: "task", icon: ListTodo });
       if (favorite.scope === "project" && favorite.project_id && !keys.has(favorite.chat_key)) baseEntries.push({ key: favorite.chat_key, target: { kind: "project", projectId: favorite.project_id }, title: `Чат ${favorite.project_name ?? "проекта"}`, subtitle: "Чат проекта", section: "group", icon: FolderKanban });
     }
     return baseEntries;
@@ -69,7 +69,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
   const visible = entries.filter((entry) => tab === "all" || (tab === "favorites" ? favoriteKeys.has(entry.key) : entry.section === tab));
 
   async function toggleFavorite(entry: Entry) {
-    const body = { chatKey: entry.key, scope: entry.target.kind, projectId: entry.target.kind === "project" ? entry.target.projectId : undefined, taskId: entry.target.kind === "task" ? entry.target.taskId : undefined };
+    const body = { chatKey: entry.key, scope: entry.target.kind, projectId: entry.target.kind === "project" || entry.target.kind === "task" ? entry.target.projectId : undefined, taskId: entry.target.kind === "task" ? entry.target.taskId : undefined };
     const favored = favoriteKeys.has(entry.key);
     const response = await fetch("/api/chats/favorites", { method: favored ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!response.ok) return;

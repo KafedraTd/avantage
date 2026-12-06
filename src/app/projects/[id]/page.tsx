@@ -1133,8 +1133,8 @@ export default function ProjectBoardPage() {
       </button>
 
       {chatTarget ? (() => {
-        const targetProjectId = chatTarget.kind === "project" ? chatTarget.projectId : projectId;
-        const targetProject = chatProjects.find((item) => item.id === targetProjectId) ?? (targetProjectId === projectId ? project : null);
+        const targetProjectId = chatTarget.kind === "project" ? chatTarget.projectId : chatTarget.kind === "task" ? chatTarget.projectId ?? projectId : projectId;
+        const targetProject = (targetProjectId === projectId ? project : null) ?? chatProjects.find((item) => item.id === targetProjectId);
         return <ChatPanel
           key={chatTarget.kind === "task" ? `task-${chatTarget.taskId}` : chatTarget.kind === "project" ? `project-${chatTarget.projectId}` : chatTarget.kind}
           open={Boolean(chatTarget)}
