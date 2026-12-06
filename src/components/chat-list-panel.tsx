@@ -13,6 +13,23 @@ export type ChatTarget =
 
 type Favorite = { chat_key: string; scope: string; project_id: string | null; task_id: string | null; project_name?: string | null; task_title?: string | null };
 type Entry = { key: string; target: ChatTarget; title: string; subtitle: string; section: "group" | "personal" | "task"; icon: typeof Building2 };
+type Preview = { author: string; own: boolean; content: string; attachmentCount: number; createdAt: string };
+
+function previewText(preview: Preview) {
+  const content = preview.content.trim();
+  if (!content && preview.attachmentCount > 0) return "Отправлены файлы";
+  const singleLink = content.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+  if (singleLink) return singleLink[1];
+  if (/^https?:\/\/\S+$/.test(content)) return content.replace(/^https?:\/\//, "");
+  const plain = content
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1")
+    .replace(/<\/?u>/g, "")
+    .replace(/[*~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (preview.attachmentCount > 0 && !plain) return "Отправлены файлы";
+  return plain.length > 90 ? `${plain.slice(0, 90)}…` : plain;
+}
 const tabs = [
   ["all", "Все"],
   ["group", "Групповые"],
@@ -38,6 +55,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
 }) {
   const [tab, setTab] = useState<(typeof tabs)[number][0]>("all");
   const [favorites, setFavorites] = useState<Favorite[]>([]);
+  const [previews, setPreviews] = useState<Record<string, Preview>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +73,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
       { key: "company", target: { kind: "company" }, title: "Общий чат компании", subtitle: "Чат компании", section: "group", icon: Building2 },
       ...uniqueProjects.map((project) => ({ key: `project:${project.id}`, target: { kind: "project", projectId: project.id } as ChatTarget, title: `Чат ${project.name}`, subtitle: project.id === activeProjectId ? "Чат текущего проекта" : "Чат проекта", section: "group" as const, icon: FolderKanban })),
       { key: "personal", target: { kind: "personal" }, title: "Заметки", subtitle: "Личные заметки для себя", section: "personal", icon: StickyNote },
-      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id, projectId: activeProjectId } as ChatTarget, title: task.title, subtitle: `Чат задачи · #${task.id.slice(0, 8)}`, section: "task" as const, icon: ListTodo })),
+      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id, projectId: activeProjectId } as ChatTarget, title: task.title, subtitle: "Чат задачи", section: "task" as const, icon: ListTodo })),
     ];
     const keys = new Set(baseEntries.map((entry) => entry.key));
     for (const favorite of favorites) {
@@ -67,6 +85,17 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
 
   const favoriteKeys = useMemo(() => new Set(favorites.map((favorite) => favorite.chat_key)), [favorites]);
   const visible = entries.filter((entry) => tab === "all" || (tab === "favorites" ? favoriteKeys.has(entry.key) : entry.section === tab));
+
+  const previewKeys = useMemo(() => entries.map((entry) => entry.key).join("|"), [entries]);
+  useEffect(() => {
+    if (!open || !previewKeys) return;
+    let active = true;
+    fetch("/api/chats/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: previewKeys.split("|") }) })
+      .then(async (response) => response.ok ? await response.json() as { previews?: Record<string, Preview> } : {})
+      .then((data) => { if (active) setPreviews(data.previews ?? {}); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open, previewKeys]);
 
   async function toggleFavorite(entry: Entry) {
     const body = { chatKey: entry.key, scope: entry.target.kind, projectId: entry.target.kind === "project" || entry.target.kind === "task" ? entry.target.projectId : undefined, taskId: entry.target.kind === "task" ? entry.target.taskId : undefined };
@@ -93,7 +122,10 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-700"><Icon className="size-4" /></span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
-              <span className="block truncate text-xs text-slate-500">{entry.subtitle}</span>
+              {previews[entry.key] ? <>
+                <span className="block truncate text-xs font-medium text-slate-600">{previews[entry.key].own ? "Вы" : previews[entry.key].author}</span>
+                <span className="block truncate text-xs text-slate-500">{previewText(previews[entry.key])}</span>
+              </> : <span className="block truncate text-xs text-slate-400">{entry.subtitle}</span>}
             </span>
           </button>
           <button type="button" aria-label={favored ? "Убрать из избранного" : "Добавить в избранное"} title={favored ? "Убрать из избранного" : "Добавить в избранное"} onClick={() => void toggleFavorite(entry)} className={cn("rounded-lg p-2 text-slate-400 opacity-100 hover:bg-yellow-50 hover:text-yellow-500 md:opacity-0 md:group-hover:opacity-100", favored && "text-yellow-500 opacity-100")}>

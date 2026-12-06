@@ -3,7 +3,6 @@
 
 import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
@@ -584,9 +583,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             const bubbleText = own ? theme.ownText : theme.otherText;
             const bubbleMeta = own ? theme.ownMeta : theme.otherMeta;
             const bubbleBorder = !theme.isDark && accentForeground && !appearance.background ? alphaColor(accentForeground, 0.28) : own ? theme.ownBorder : theme.otherBorder;
-            return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 gap-2 rounded-xl transition-shadow", own && "flex-row-reverse")}>
-              <AssigneeAvatar userId={message.user_id} profile={profile} className="mt-1 size-7 text-[10px]" />
-              <div style={{ backgroundColor: bubbleBg, color: bubbleText, border: `1px solid ${bubbleBorder}`, boxShadow: theme.isDark ? "0 2px 10px rgba(2, 6, 23, 0.35)" : "0 1px 4px rgba(15, 23, 42, 0.08)" }} className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2", own ? "rounded-tr-sm" : "rounded-tl-sm")}>
+            return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 rounded-xl transition-shadow", own && "flex-row-reverse")}>
+              <div style={{ backgroundColor: bubbleBg, color: bubbleText, border: `1px solid ${bubbleBorder}`, boxShadow: theme.isDark ? "0 2px 10px rgba(2, 6, 23, 0.35)" : "0 1px 4px rgba(15, 23, 42, 0.08)" }} className={cn("relative w-[326px] max-w-full rounded-2xl px-3 py-2", own ? "rounded-tr-sm" : "rounded-tl-sm")}>
                 <div style={{ color: bubbleMeta }} className="mb-1 flex items-center gap-2 text-[11px]">
                   <span className="font-medium" style={{ color: bubbleText }}>{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>

@@ -1143,8 +1143,8 @@ export default function ProjectBoardPage() {
           key={renderedChatTarget.kind === "task" ? `task-${renderedChatTarget.taskId}` : renderedChatTarget.kind === "project" ? `project-${renderedChatTarget.projectId}` : renderedChatTarget.kind}
           open={Boolean(chatTarget)}
           endpoint={renderedChatTarget.kind === "task" ? `/api/tasks/${renderedChatTarget.taskId}/comments` : renderedChatTarget.kind === "project" ? `/api/projects/${renderedChatTarget.projectId}/chat` : renderedChatTarget.kind === "company" ? "/api/company/chat" : "/api/chats/notes"}
-          title={renderedChatTarget.kind === "task" ? chatTask?.title ?? `Чат задачи #${renderedChatTarget.taskId.slice(0, 8)}` : renderedChatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : renderedChatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
-          subtitle={renderedChatTarget.kind === "task" ? `Чат задачи · #${renderedChatTarget.taskId.slice(0, 8)}` : renderedChatTarget.kind === "project" ? "Чат проекта" : renderedChatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
+          title={renderedChatTarget.kind === "task" ? chatTask?.title ?? "Чат задачи" : renderedChatTarget.kind === "project" ? `Чат ${targetProject?.name ?? "проекта"}` : renderedChatTarget.kind === "company" ? "Общий чат компании" : "Заметки"}
+          subtitle={renderedChatTarget.kind === "task" ? "Чат задачи" : renderedChatTarget.kind === "project" ? "Чат проекта" : renderedChatTarget.kind === "company" ? "Чат компании" : "Личные заметки для себя"}
           emptyText={renderedChatTarget.kind === "personal" ? "Здесь пока пусто. Напишите заметку для себя" : "Здесь пока пусто. Напишите сообщение в чат"}
           profilesById={profilesById}
           currentUserId={user?.id}
