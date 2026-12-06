@@ -503,6 +503,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const requiredTaskSelectionsComplete = taskStickerIds.length === requiredStickerGroups.length && requiredSystemGroups.every((group) => Boolean(taskSystemSelection[group]));
   const pinnedMessages = messages.filter((message) => message.pinned_label && message.pinned_at);
   const accentForeground = accentColor ? readableForeground(accentColor) : null;
+  const headerBg = accentColor ? softBackground(accentColor) : undefined;
   const theme = getChatTheme(appearance.theme);
   const canvasBackground = appearance.background ?? (theme.id === "light" && accentColor ? `color-mix(in srgb, ${accentColor} 68%, white)` : theme.canvasBg);
   const darkCanvas = appearance.background ? isDarkHex(appearance.background) : theme.isDark;
@@ -579,7 +580,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           {messages.filter((message) => (!filesOnly || message.attachments?.length)).map((message) => {
             const profile = profilesById.get(message.user_id);
             const own = message.user_id === currentUserId;
-            const bubbleBg = own ? theme.ownBg : theme.otherBg;
+            const bubbleBg = own ? (theme.id === "light" && headerBg ? headerBg : theme.ownBg) : theme.otherBg;
             const bubbleText = own ? theme.ownText : theme.otherText;
             const bubbleMeta = own ? theme.ownMeta : theme.otherMeta;
             const bubbleBorder = !theme.isDark && accentForeground && !appearance.background ? alphaColor(accentForeground, 0.28) : own ? theme.ownBorder : theme.otherBorder;
