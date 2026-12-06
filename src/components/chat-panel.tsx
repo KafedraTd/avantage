@@ -195,7 +195,7 @@ function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: 
 
 const DESC_ALLOWED_TAGS = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "UL", "OL", "LI", "A", "H2", "H3", "BLOCKQUOTE", "P", "BR", "DIV", "SPAN", "FONT"]);
 function sanitizeDescriptionHtml(html: string): string {
-  if (!/<[a-zA-Z]/.test(html)) {
+  if (!/<[a-zA-Z]/.test(html) && !/&(amp|lt|gt|quot|#\d+);/.test(html)) {
     const escaped = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return escaped.replace(/\n/g, "<br>");
   }
@@ -212,7 +212,7 @@ function sanitizeDescriptionHtml(html: string): string {
         }
         for (const attr of Array.from(el.attributes)) {
           const name = attr.name.toLowerCase();
-          const isHref = el.tagName === "A" && name === "href" && /^https?:\/\//i.test(attr.value);
+          const isHref = el.tagName === "A" && name === "href" && /^(https?:\/\/|mailto:|\/|#)/i.test(attr.value);
           if (!isHref) el.removeAttribute(attr.name);
         }
         if (el.tagName === "A") {
@@ -250,6 +250,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [descriptionLoaded, setDescriptionLoaded] = useState(false);
   const [descriptionSaving, setDescriptionSaving] = useState(false);
   const [descEditing, setDescEditing] = useState(false);
+  const [descDraft, setDescDraft] = useState<string | null>(null);
   const descEditorRef = useRef<HTMLDivElement | null>(null);
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
   const [subscribed, setSubscribed] = useState(true);
@@ -729,7 +730,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
         <div className="mt-3 flex gap-1 border-t border-slate-100 pt-2">
-          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => { if (panelTab === "description" && descEditing && descEditorRef.current) setDescription(descEditorRef.current.innerHTML); setPanelTab(id); }} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
+          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => { if (panelTab === "description" && descEditing && descEditorRef.current) setDescDraft(descEditorRef.current.innerHTML); setPanelTab(id); }} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
         </div>
       </div>
       <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className={cn("flex-1 overflow-y-auto p-4", panelTab !== "messages" && "hidden")}>
@@ -780,7 +781,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         {!descEditing ? <>
           {description.trim() ? <div className="prose-sm max-w-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 [&_h2]:text-base [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500" dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(description) }} /> : <p className="py-8 text-center text-sm text-slate-500">Описания пока нет — добавьте цели, договорённости и важные ссылки этого чата.</p>}
           <div className="mt-2 flex justify-end">
-            <button type="button" onClick={() => { if (!descriptionLoaded) return; setDescEditing(true); window.setTimeout(() => { if (descEditorRef.current) { descEditorRef.current.innerHTML = description; descEditorRef.current.focus(); } }, 0); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Редактировать описание</button>
+            <button type="button" onClick={() => { if (!descriptionLoaded) return; setDescEditing(true); window.setTimeout(() => { if (descEditorRef.current) { descEditorRef.current.innerHTML = descDraft ?? description; descEditorRef.current.focus(); } }, 0); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Редактировать описание</button>
           </div>
         </> : <>
           <div className="mb-2 flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1">
@@ -799,8 +800,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           </div>
           <div ref={descEditorRef} contentEditable role="textbox" aria-multiline="true" className="min-h-[50vh] w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline" onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); }} />
           <div className="mt-2 flex items-center justify-end gap-2">
-            <button type="button" onClick={() => setDescEditing(false)} className="cursor-pointer rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Отмена</button>
-            <button type="button" disabled={descriptionSaving} onClick={() => { const html = descEditorRef.current?.innerHTML ?? description; if (html.length > 9800) { window.alert("Описание слишком длинное — сократите текст и форматирование"); return; } void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); setDescriptionSaving(false); if (!response || !response.ok) { window.alert("Не удалось сохранить описание — попробуйте ещё раз"); return; } setDescription(html); setDescEditing(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
+            <button type="button" onClick={() => { setDescDraft(null); setDescEditing(false); }} className="cursor-pointer rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Отмена</button>
+            <button type="button" disabled={descriptionSaving} onClick={() => { const html = descEditorRef.current?.innerHTML ?? description; if (html.length > 9800) { window.alert("Описание слишком длинное — сократите текст и форматирование"); return; } void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); setDescriptionSaving(false); if (!response || !response.ok) { window.alert("Не удалось сохранить описание — попробуйте ещё раз"); return; } setDescription(html); setDescDraft(null); setDescEditing(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
           </div>
         </>}
       </div> : null}
