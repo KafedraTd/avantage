@@ -1,5 +1,3 @@
-import { hexToHsl } from "@/lib/color";
-
 export type ChatThemeId = "light" | "warm" | "dark";
 
 export type ChatAppearance = {
@@ -112,7 +110,11 @@ export function getChatTheme(id: ChatThemeId | undefined): ChatTheme {
 
 export function isDarkHex(hex: string | undefined): boolean {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
-  return hexToHsl(hex).l < 0.45;
+  const [r, g, b] = [1, 3, 5].map((index) => {
+    const channel = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18;
 }
 
 export function chatPatternDataUrl(darkCanvas: boolean): string {
