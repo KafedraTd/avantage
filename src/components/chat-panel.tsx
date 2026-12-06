@@ -122,7 +122,7 @@ function FileAttachment({ file, background, dark }: { file: ChatAttachment; back
 }
 
 
-const windowsPathSplit = String.raw`"(?:[A-Za-z]:\\|\\\\)[^"\n]+"|(?:[A-Za-z]:\\|\\\\)(?:[^\s\\/:*?"<>|()\[\]"'*,;]+\\)*[^\s\\/:*?"<>|()\[\]"'*,;]+`;
+const windowsPathSplit = String.raw`"(?:[A-Za-z]:\\|\\\\)[^"\n]*"|(?:[A-Za-z]:\\(?:[^\s\\/:*?"<>|()\[\]"'*,;]+\\)*[^\s\\/:*?"<>|()\[\]"'*,;]*|\\\\[^\s\\/:*?"<>|()\[\]"'*,;]+(?:\\[^\s\\/:*?"<>|()\[\]"'*,;]+)+)`;
 const windowsPathTest = new RegExp(`^(?:${windowsPathSplit})$`);
 
 function renderInline(text: string, keyPrefix = "", onWindowsPath?: (path: string, element: HTMLElement) => void): ReactNode[] {
@@ -455,12 +455,16 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     window.setTimeout(() => setNotice((current) => current === message ? "" : current), 6000);
   }
 
-  function openWindowsPath(path: string, element: HTMLElement) {
-    void navigator.clipboard?.writeText(path).catch(() => undefined);
+  async function openWindowsPath(path: string, element: HTMLElement) {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(path);
+      copied = true;
+    } catch { /* clipboard unavailable or denied */ }
     const bubble = element.closest<HTMLElement>("[data-bubble]");
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 1800);
-    fetch(`http://127.0.0.1:17531/open?path=${encodeURIComponent(path)}`, { signal: controller.signal })
+    fetch(`http://127.0.0.1:17531/open?path=${encodeURIComponent(path)}`, { signal: controller.signal, headers: { "X-Avantage-Helper": "1" } })
       .then(async (response) => {
         window.clearTimeout(timeout);
         const data = await response.json().catch(() => ({})) as { opened?: boolean };
@@ -473,7 +477,9 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       })
       .catch(() => {
         window.clearTimeout(timeout);
-        showNotice("Путь скопирован в буфер обмена — вставьте его в адресную строку Проводника. Для автоматического открытия папок запустите помощник Avantage Folder Helper");
+        showNotice(copied
+          ? "Путь скопирован в буфер обмена — вставьте его в адресную строку Проводника. Для автоматического открытия папок запустите помощник Avantage Folder Helper"
+          : "Помощник открытия папок не запущен, и путь не удалось скопировать — выделите его в сообщении и скопируйте вручную");
       });
   }
 
