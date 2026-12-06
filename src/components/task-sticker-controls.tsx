@@ -250,7 +250,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
     </div>
     <label className="mb-3 block text-xs font-medium text-slate-600">Номер ДТ
-      <Input inputMode="numeric" value={declarationInput} onChange={(event) => setDeclarationInput(event.target.value)} placeholder="10802040/021226/1110000 - 2" className="mt-1 h-9 font-mono text-sm" />
+      <Input value={declarationInput} onChange={(event) => setDeclarationInput(event.target.value)} placeholder="10802040/021226/1110000 - 2" className="mt-1 h-9 font-mono text-sm" />
     </label>
     <div className="mb-3 grid grid-cols-[110px_auto_minmax(0,1fr)] items-center gap-x-3 border-t border-slate-200 pt-3 text-sm">
       <span>Усл. выпуск</span><ToggleSwitch label="Усл. выпуск" checked={conditionalRelease} onChange={setConditionalRelease} /><div />
