@@ -49,9 +49,8 @@ export async function POST(request: Request, { params }: Context) {
     const comment = await prisma.comment.create({ data: { scope: "project", projectId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
     publishProjectEvent(id, "comment");
     try {
-      const snippet = (comment.content ?? "").replace(/\s+/g, " ").slice(0, 80);
       const actorName = (user as { fullName?: string | null }).fullName ?? "";
-      await logActivity(`project:${id}`, { id: user.id, name: actorName }, "comment", snippet ? `написал: ${snippet}` : "отправил файл");
+      await logActivity(`project:${id}`, { id: user.id, name: actorName }, "comment", comment.attachmentCount > 0 ? "отправил файл в чат" : "написал сообщение в чат");
     } catch { /* журнал не должен ломать отправку */ }
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {

@@ -44,9 +44,8 @@ export async function POST(request: Request) {
     if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
     const comment = await prisma.comment.create({ data: { scope: "company", userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
     try {
-      const snippet = (comment.content ?? "").replace(/\s+/g, " ").slice(0, 80);
       const actorName = (user as { fullName?: string | null }).fullName ?? "";
-      await logActivity("company", { id: user.id, name: actorName }, "comment", snippet ? `написал: ${snippet}` : "отправил файл");
+      await logActivity("company", { id: user.id, name: actorName }, "comment", comment.attachmentCount > 0 ? "отправил файл в чат" : "написал сообщение в чат");
     } catch { /* журнал не должен ломать отправку */ }
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {

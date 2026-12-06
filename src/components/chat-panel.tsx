@@ -195,7 +195,7 @@ function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: 
 
 const DESC_ALLOWED_TAGS = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "UL", "OL", "LI", "A", "H2", "H3", "BLOCKQUOTE", "P", "BR", "DIV", "SPAN", "FONT"]);
 function sanitizeDescriptionHtml(html: string): string {
-  if (!/<[a-zA-Z]/.test(html) && !/&(amp|lt|gt|quot|#\d+);/.test(html)) {
+  if (!/<[a-zA-Z]/.test(html) && !/&(amp|lt|gt|quot|nbsp|#\d+);/.test(html)) {
     const escaped = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return escaped.replace(/\n/g, "<br>");
   }

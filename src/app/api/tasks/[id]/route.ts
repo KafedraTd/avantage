@@ -262,7 +262,7 @@ export async function PATCH(request: Request, { params }: Context) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "rename", `переименовал задачу в «${input.title}»`);
     }
     const projectChatKey = `project:${task.projectId}`;
-    if (updated.columnId !== task.columnId) {
+    if (updated.columnId !== task.columnId && updated.projectId === task.projectId) {
       const targetColumnName = (await prisma.boardColumn.findUnique({ where: { id: updated.columnId }, select: { title: true } }))?.title ?? "?";
       await logActivity(projectChatKey, { id: user.id, name: actorName }, "move", `перенёс задачу «${updated.title}» в колонку «${targetColumnName}»`);
     }
