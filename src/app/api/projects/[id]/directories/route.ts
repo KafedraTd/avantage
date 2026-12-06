@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 
 const schema = z.object({
-  pinLabelOptions: z.array(z.string().trim().min(1).max(80)).max(50),
+  pinLabelOptions: z.array(z.string().trim().min(1).max(60)).max(50),
 });
 
 export async function PATCH(request: Request, { params }: Context) {

@@ -550,7 +550,7 @@ function PinLabelDirectorySettings({ options, onSave }: { options: string[]; onS
       <p className="mt-1 text-sm text-slate-500">Эти варианты предлагаются в выпадающем списке при закреплении сообщения. Пользователь по-прежнему может ввести своё название.</p>
     </div>
     <form onSubmit={(event) => void add(event)} className="flex gap-2">
-      <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Новое название закрепа" maxLength={80} className="h-9" />
+      <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Новое название закрепа" maxLength={60} className="h-9" />
       <Button type="submit" size="sm" disabled={pending || !name.trim()} className="h-9"><Plus className="size-4" /> Добавить</Button>
     </form>
     {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
