@@ -90,10 +90,13 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
   useEffect(() => {
     if (!open || !previewKeys) return;
     let active = true;
-    fetch("/api/chats/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: previewKeys.split("|") }) })
+    const keys = previewKeys.split("|");
+    const chunks = Array.from({ length: Math.ceil(keys.length / 100) }, (_, index) => keys.slice(index * 100, index * 100 + 100));
+    Promise.all(chunks.map((chunk) => fetch("/api/chats/previews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: chunk }) })
       .then(async (response) => response.ok ? await response.json() as { previews?: Record<string, Preview> } : {})
-      .then((data) => { if (active) setPreviews(data.previews ?? {}); })
-      .catch(() => undefined);
+      .then((data) => data.previews ?? {})
+      .catch(() => ({} as Record<string, Preview>))))
+      .then((parts) => { if (active) setPreviews(Object.assign({}, ...parts)); });
     return () => { active = false; };
   }, [open, previewKeys]);
 
