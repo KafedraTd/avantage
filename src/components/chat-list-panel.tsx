@@ -1,9 +1,10 @@
 "use client";
 
-import { Building2, ChevronDown, FolderKanban, ListTodo, MessageSquare, Pin, Star, StickyNote, X } from "lucide-react";
+import { Building2, FolderKanban, ListTodo, MessageSquare, Minus, Pin, Plus, Star, StickyNote, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Project, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { alphaColor, readableForeground } from "@/lib/color";
 
 export type ChatTarget =
   | { kind: "company" }
@@ -12,7 +13,7 @@ export type ChatTarget =
   | { kind: "task"; taskId: string; projectId?: string };
 
 type Favorite = { chat_key: string; scope: string; project_id: string | null; task_id: string | null; project_name?: string | null; task_title?: string | null };
-type Entry = { key: string; target: ChatTarget; title: string; subtitle: string; section: "group" | "personal" | "task"; icon: typeof Building2; projectId?: string | null };
+type Entry = { key: string; target: ChatTarget; title: string; subtitle: string; section: "group" | "personal" | "task"; icon: typeof Building2; projectId?: string | null; color?: string | null };
 type Preview = { author: string; own: boolean; content: string; attachmentCount: number; createdAt: string };
 type PinEntry = { messageId: string; chatKey: string; scope: string; projectId: string | null; taskId: string | null; label: string; taskTitle: string | null; projectName: string | null };
 
@@ -52,11 +53,12 @@ type TreeNode = {
   children: TreeNode[];
 };
 
-export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect, onClose }: {
+export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKey, onSelect, onClose }: {
   open: boolean;
   projects: Project[];
   activeProjectId: string;
   tasks: Task[];
+  activeKey?: string | null;
   onSelect: (target: ChatTarget, jumpMessageId?: string) => void;
   onClose: () => void;
 }) {
@@ -84,9 +86,9 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     const uniqueProjects = Array.from(new Map(projects.map((project) => [project.id, project])).values());
     const baseEntries: Entry[] = [
       { key: "company", target: { kind: "company" }, title: "Общий чат компании", subtitle: "Чат компании", section: "group", icon: Building2, projectId: null },
-      ...uniqueProjects.map((project) => ({ key: `project:${project.id}`, target: { kind: "project", projectId: project.id } as ChatTarget, title: `Чат ${project.name}`, subtitle: project.id === activeProjectId ? "Чат текущего проекта" : "Чат проекта", section: "group" as const, icon: FolderKanban, projectId: project.id })),
+      ...uniqueProjects.map((project) => ({ key: `project:${project.id}`, target: { kind: "project", projectId: project.id } as ChatTarget, title: `Чат ${project.name}`, subtitle: project.id === activeProjectId ? "Чат текущего проекта" : "Чат проекта", section: "group" as const, icon: FolderKanban, projectId: project.id, color: project.color })),
       { key: "personal", target: { kind: "personal" }, title: "Заметки", subtitle: "Личные заметки для себя", section: "personal", icon: StickyNote, projectId: null },
-      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id, projectId: task.project_id ?? activeProjectId } as ChatTarget, title: task.title, subtitle: "Чат задачи", section: "task" as const, icon: ListTodo, projectId: task.project_id ?? activeProjectId })),
+      ...tasks.filter((task) => !task.archived_at).map((task) => ({ key: `task:${task.id}`, target: { kind: "task", taskId: task.id, projectId: task.project_id ?? activeProjectId } as ChatTarget, title: task.title, subtitle: "Чат задачи", section: "task" as const, icon: ListTodo, projectId: task.project_id ?? activeProjectId, color: task.color })),
     ];
     const keys = new Set(baseEntries.map((entry) => entry.key));
     for (const favorite of favorites) {
@@ -138,6 +140,26 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     return roots;
   }, [entries, pins]);
 
+  const activePath = useMemo(() => {
+    const path = new Set<string>();
+    if (!activeKey) return path;
+    function walk(node: TreeNode, trail: string[]): boolean {
+      if (node.entry.key === activeKey) {
+        for (const key of trail) path.add(key);
+        path.add(node.entry.key);
+        return true;
+      }
+      for (const child of node.children) {
+        if (walk(child, [...trail, node.entry.key])) return true;
+      }
+      return false;
+    }
+    for (const root of tree) {
+      if (walk(root, [])) break;
+    }
+    return path;
+  }, [tree, activeKey]);
+
   const previewKeys = useMemo(() => entries.map((entry) => entry.key).join("|"), [entries]);
   useEffect(() => {
     if (!open || !previewKeys) return;
@@ -173,14 +195,39 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     return node.children.some(nodeVisible);
   }
 
-  function renderPin(pin: PinEntry, entry: Entry, depth: number) {
-    return <button key={pin.messageId} type="button" title={`Перейти к закрепу «${pin.label}» в чате «${entry.title}»`} onClick={() => onSelect(entry.target, pin.messageId)} className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg py-1.5 pl-1 pr-2 text-left text-xs text-amber-800 hover:bg-amber-50" style={{ marginLeft: depth * 14 + 26 }}>
-      <Pin className="size-3 shrink-0" />
-      <span className="truncate">{pin.label}</span>
-    </button>;
+  const LEVEL = 26;
+  const ICON_CENTER = 40;
+
+  function lineVerticals(depth: number, ancestorLast: boolean[], isLast: boolean) {
+    if (depth === 0) return null;
+    const parts: React.ReactNode[] = [];
+    for (let level = 0; level < depth - 1; level += 1) {
+      if (!ancestorLast[level]) parts.push(<span key={`v${level}`} className="pointer-events-none absolute bottom-0 top-0 w-px bg-slate-300" style={{ left: level * LEVEL + ICON_CENTER }} />);
+    }
+    const junctionX = (depth - 1) * LEVEL + ICON_CENTER;
+    parts.push(<span key="junc" className="pointer-events-none absolute top-0 h-1/2 w-px bg-slate-300" style={{ left: junctionX }} />);
+    if (!isLast) parts.push(<span key="cont" className="pointer-events-none absolute bottom-0 top-1/2 w-px bg-slate-300" style={{ left: junctionX }} />);
+    parts.push(<span key="horz" className="pointer-events-none absolute top-1/2 h-px bg-slate-300" style={{ left: junctionX, width: depth * LEVEL + 24 - junctionX }} />);
+    return parts;
   }
 
-  function renderNode(node: TreeNode, depth: number): React.ReactNode {
+  function iconStyle(color?: string | null) {
+    if (!color) return undefined;
+    return { backgroundColor: alphaColor(color, 0.3), color: readableForeground(color) };
+  }
+
+  function renderPin(pin: PinEntry, entry: Entry, depth: number, ancestorLast: boolean[], isLast: boolean) {
+    return <div key={pin.messageId} className="relative">
+      {lineVerticals(depth, ancestorLast, isLast)}
+      <button type="button" title={`Перейти к закрепу «${pin.label}» в чате «${entry.title}»`} onClick={() => onSelect(entry.target, pin.messageId)} className="flex w-full cursor-pointer items-center rounded-lg py-1 pr-2 text-left text-xs text-amber-800 hover:bg-amber-50" style={{ paddingLeft: depth * LEVEL }}>
+        <span className="flex size-5 shrink-0 items-center justify-center" />
+        <span className="flex size-8 shrink-0 items-center justify-center"><Pin className="size-3" /></span>
+        <span className="truncate">{pin.label}</span>
+      </button>
+    </div>;
+  }
+
+  function renderNode(node: TreeNode, depth: number, ancestorLast: boolean[], isLast: boolean): React.ReactNode {
     if (!nodeVisible(node)) return null;
     const entry = node.entry;
     const Icon = entry.icon;
@@ -189,29 +236,43 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     const visibleChildren = node.children.filter(nodeVisible);
     const expandable = visibleChildren.length > 0 || node.pins.length > 0;
     const collapsed = collapsedKeys.has(entry.key);
+    const isActive = activeKey === entry.key;
+    const onActivePath = activePath.has(entry.key);
     return <div key={entry.key}>
-      <div className={cn("group flex items-center gap-0.5 rounded-xl px-1 py-0.5", depth > 0 && "border-l border-slate-200 ml-[13px] pl-1", !selfVisible && "opacity-60")} style={depth > 0 ? { marginLeft: 13 + (depth - 1) * 14 } : undefined}>
-        {expandable ? <button type="button" aria-label={collapsed ? "Развернуть ветку" : "Свернуть ветку"} onClick={() => toggleCollapse(entry.key)} className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-          <ChevronDown className={cn("size-3.5 transition-transform", collapsed && "-rotate-90")} />
-        </button> : <span className="size-5 shrink-0" />}
-        <button type="button" onClick={() => onSelect(entry.target)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-1.5 text-left">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-700"><Icon className="size-4" /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
-            {previews[entry.key] ? <>
-              <span className="block truncate text-xs font-medium text-slate-600">{previews[entry.key].own ? "Вы" : previews[entry.key].author}</span>
-              <span className="block truncate text-xs text-slate-500">{previewText(previews[entry.key])}</span>
-            </> : <span className="block truncate text-xs text-slate-400">{entry.subtitle}</span>}
-          </span>
-        </button>
-        <button type="button" aria-label={favored ? "Убрать из избранного" : "Добавить в избранное"} title={favored ? "Убрать из избранного" : "Добавить в избранное"} onClick={() => void toggleFavorite(entry)} className={cn("rounded-lg p-2 text-slate-400 opacity-100 hover:bg-yellow-50 hover:text-yellow-500 md:opacity-0 md:group-hover:opacity-100", favored && "text-yellow-500 opacity-100")}>
-          <Star className="size-4" fill={favored ? "currentColor" : "none"} />
-        </button>
+      <div className={cn("group relative flex items-center rounded-lg py-0.5 pr-1", !selfVisible && "opacity-60", isActive ? "bg-blue-100" : onActivePath ? "bg-blue-50/80" : "hover:bg-slate-50")}>
+        {lineVerticals(depth, ancestorLast, isLast)}
+        {!collapsed && expandable && <span className="pointer-events-none absolute bottom-0 top-1/2 w-px bg-slate-300" style={{ left: depth * LEVEL + ICON_CENTER }} />}
+        <div className="flex min-w-0 flex-1 items-center" style={{ paddingLeft: depth * LEVEL }}>
+          {expandable ? <button type="button" aria-label={collapsed ? "Развернуть ветку" : "Свернуть ветку"} title={collapsed ? "Развернуть ветку" : "Свернуть ветку"} onClick={() => toggleCollapse(entry.key)} className="z-10 grid size-5 shrink-0 cursor-pointer place-items-center rounded border border-slate-300 bg-white text-slate-500 hover:border-slate-400 hover:text-slate-800">
+            {collapsed ? <Plus className="size-3" /> : <Minus className="size-3" />}
+          </button> : <span className="size-5 shrink-0" />}
+          <button type="button" onClick={() => onSelect(entry.target)} className="flex min-w-0 flex-1 items-center rounded-lg px-1 py-1 text-left">
+            <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></span>
+            <span className="ml-2 min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
+              {previews[entry.key] ? <>
+                <span className="block truncate text-xs font-medium text-slate-600">{previews[entry.key].own ? "Вы" : previews[entry.key].author}</span>
+                <span className="block truncate text-xs text-slate-500">{previewText(previews[entry.key])}</span>
+              </> : <span className="block truncate text-xs text-slate-400">{entry.subtitle}</span>}
+            </span>
+          </button>
+          <button type="button" aria-label={favored ? "Убрать из избранного" : "Добавить в избранное"} title={favored ? "Убрать из избранного" : "Добавить в избранное"} onClick={() => void toggleFavorite(entry)} className={cn("rounded-lg p-2 text-slate-400 opacity-100 hover:bg-yellow-50 hover:text-yellow-500 md:opacity-0 md:group-hover:opacity-100", favored && "text-yellow-500 opacity-100")}>
+            <Star className="size-4" fill={favored ? "currentColor" : "none"} />
+          </button>
+        </div>
       </div>
-      {!collapsed && <>
-        {node.pins.map((pin) => renderPin(pin, entry, depth))}
-        {visibleChildren.map((child) => renderNode(child, depth + 1))}
-      </>}
+      {!collapsed && (() => {
+        const items: React.ReactNode[] = [];
+        const total = node.pins.length + visibleChildren.length;
+        node.pins.forEach((pin, index) => {
+          items.push(renderPin(pin, entry, depth + 1, [...ancestorLast, isLast], index === total - 1));
+        });
+        visibleChildren.forEach((child, index) => {
+          const childIndex = node.pins.length + index;
+          items.push(renderNode(child, depth + 1, [...ancestorLast, isLast], childIndex === total - 1));
+        });
+        return items;
+      })()}
     </div>;
   }
 
@@ -226,7 +287,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
       {tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", tab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
     </div>
     <div className="flex-1 overflow-y-auto p-2">
-      {visibleRoots.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{tab === "favorites" ? "В избранном пока пусто." : "Чатов пока нет."}</p> : visibleRoots.map((node) => renderNode(node, 0))}
+      {visibleRoots.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{tab === "favorites" ? "В избранном пока пусто." : "Чатов пока нет."}</p> : visibleRoots.map((node, index) => renderNode(node, 0, [], index === visibleRoots.length - 1))}
     </div>
   </aside>;
 }

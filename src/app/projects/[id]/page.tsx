@@ -5,7 +5,7 @@ import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ChevronDown, Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
-import { ChatListPanel, type ChatTarget } from "@/components/chat-list-panel";
+import { ChatListPanel, chatKeyFor, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
 import { DeadlinePanel } from "@/components/deadline-picker";
@@ -1202,6 +1202,7 @@ export default function ProjectBoardPage() {
         projects={chatProjects.length ? chatProjects : project ? [project] : []}
         activeProjectId={projectId}
         tasks={tasks}
+        activeKey={chatTarget ? chatKeyFor(chatTarget) : null}
         onSelect={(target, jumpMessageId) => { setChatTarget(target); setChatJumpMessageId(jumpMessageId ?? null); setChatListOpen(false); }}
         onClose={() => setChatListOpen(false)}
       />
