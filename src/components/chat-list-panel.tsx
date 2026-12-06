@@ -245,7 +245,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
           {expandable ? <button type="button" aria-label={collapsed ? "Развернуть ветку" : "Свернуть ветку"} title={collapsed ? "Развернуть ветку" : "Свернуть ветку"} onClick={() => toggleCollapse(entry.key)} className={cn("group/icon relative z-10 my-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}>
             <Icon className="size-4 group-hover/icon:hidden" />
             {collapsed ? <Plus className="hidden size-4 group-hover/icon:block" /> : <Minus className="hidden size-4 group-hover/icon:block" />}
-          </button> : <span className={cn("relative z-10 my-1 flex size-8 shrink-0 items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></span>}
+          </button> : <button type="button" aria-label={`Открыть чат «${entry.title}»`} onClick={() => onSelect(entry.target)} className={cn("relative z-10 my-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></button>}
           <button type="button" onClick={() => onSelect(entry.target)} className="flex min-w-0 flex-1 items-center rounded-lg px-1 py-1 text-left">
             <span className="ml-1 min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
