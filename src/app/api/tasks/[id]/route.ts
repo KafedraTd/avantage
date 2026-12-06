@@ -20,6 +20,7 @@ const customsDeclarationSchema = z.object({
   date: z.string().regex(/^\d{6}$/),
   number: z.string().regex(/^\d{7}$/),
   goodsCount: z.number().int().min(1).max(999),
+  conditionalRelease: z.boolean().default(false),
 }).refine((value) => {
   const day = Number(value.date.slice(0, 2));
   const month = Number(value.date.slice(2, 4));

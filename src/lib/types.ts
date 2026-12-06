@@ -104,7 +104,7 @@ export type BoardColumn = {
   created_at: string;
 };
 
-export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number };
+export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number; conditionalRelease?: boolean };
 
 export type Task = {
   id: string;

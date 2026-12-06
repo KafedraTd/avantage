@@ -1,11 +1,12 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, ScrollText, Settings, Tag, UserCircle } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, ScrollText, Settings, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Input } from "@/components/ui/input";
+import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { fromZonedTime } from "date-fns-tz";
 import { currentTimeZone, formatDeadline, type DeadlineValue } from "@/lib/deadlines";
 import type { CustomsDeclaration, Profile, ProjectMember, Sticker } from "@/lib/types";
@@ -180,38 +181,45 @@ function declarationText(value: CustomsDeclaration) {
   return `${value.officeCode}/${value.date}/${value.number} - ${value.goodsCount}`;
 }
 
-function declarationDateToInput(date: string) {
-  return `20${date.slice(4, 6)}-${date.slice(2, 4)}-${date.slice(0, 2)}`;
-}
-
-function inputDateToDeclaration(date: string) {
-  return `${date.slice(8, 10)}${date.slice(5, 7)}${date.slice(2, 4)}`;
+function parseDeclarationInput(input: string): Omit<CustomsDeclaration, "conditionalRelease"> | null {
+  const match = input.trim().replace(/\s+/g, " ").match(/^(\d{8})\s*\/\s*(\d{6})\s*\/\s*(\d{1,7})\s*-\s*(\d{1,3})$/);
+  if (!match) return null;
+  const [, officeCode, date, number, goods] = match;
+  const day = Number(date.slice(0, 2));
+  const month = Number(date.slice(2, 4));
+  const year = 2000 + Number(date.slice(4, 6));
+  const actual = new Date(Date.UTC(year, month - 1, day));
+  const goodsCount = Number(goods);
+  if (actual.getUTCFullYear() !== year || actual.getUTCMonth() !== month - 1 || actual.getUTCDate() !== day) return null;
+  if (!customsOfficeByCode(officeCode) || goodsCount < 1 || goodsCount > 999) return null;
+  return { officeCode, date, number: number.padStart(7, "0"), goodsCount };
 }
 
 function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDeclaration | null; onSave: (value: CustomsDeclaration | null) => Promise<void>; onClose: () => void }) {
   const initialOffice = value ? customsOfficeByCode(value.officeCode) : undefined;
   const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
-  const [officeCode, setOfficeCode] = useState(value?.officeCode ?? "");
-  const [date, setDate] = useState(value ? declarationDateToInput(value.date) : "");
-  const [number, setNumber] = useState(value?.number ?? "");
-  const [goodsCount, setGoodsCount] = useState(value ? String(value.goodsCount) : "");
+  const [declarationInput, setDeclarationInput] = useState(value ? declarationText(value) : "");
+  const [conditionalRelease, setConditionalRelease] = useState(Boolean(value?.conditionalRelease));
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const normalized = officeQuery.trim().toLowerCase();
   const offices = customsOffices.filter((office) => !normalized || `${office.code} ${office.name}`.toLowerCase().includes(normalized)).slice(0, 24);
+  const parsed = parseDeclarationInput(declarationInput);
+
+  function chooseOffice(code: string, name: string) {
+    setOfficeQuery(`${code} — ${name}`);
+    setDeclarationInput((current) => {
+      const rest = current.trim().match(/^\d{8}(.*)$/)?.[1] ?? "";
+      return `${code}${rest}`;
+    });
+  }
 
   async function save() {
-    const digits = number.replace(/\D/g, "");
-    const count = Number(goodsCount);
-    const year = Number(date.slice(0, 4));
-    if (!officeCode || !date || !digits || !Number.isInteger(count)) return setError("Заполните все поля номера ДТ");
-    if (digits.length > 7) return setError("Номер декларации должен содержать не больше 7 цифр");
-    if (goodsCount.length > 3 || count < 1 || count > 999) return setError("Количество товаров должно быть от 1 до 999");
-    if (year < 2000 || year > 2099) return setError("Дата регистрации должна быть в пределах 2000–2099 годов");
+    if (!parsed) return setError("Введите номер в формате xxxxxxxx/ddmmyy/nnnnnnn - ccc. Порядковый номер можно указать без ведущих нулей.");
     setPending(true);
     setError("");
     try {
-      await onSave({ officeCode, date: inputDateToDeclaration(date), number: digits.padStart(7, "0"), goodsCount: count });
+      await onSave({ ...parsed, conditionalRelease });
       onClose();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось сохранить номер ДТ");
@@ -232,21 +240,22 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     }
   }
 
-  return <div className="w-[330px] p-3" aria-busy={pending}>
+  return <div className="w-[350px] p-3" aria-busy={pending}>
     <p className="mb-3 font-semibold">Номер ДТ</p>
-    <label className="mb-3 block text-xs font-medium text-slate-600">Таможенный орган
-      <Input value={officeQuery} onChange={(event) => { setOfficeQuery(event.target.value); setOfficeCode(""); }} placeholder="Код или название" className="mt-1 h-8" />
+    <label className="mb-2 block text-xs font-medium text-slate-600">Таможенный орган
+      <Input value={officeQuery} onChange={(event) => setOfficeQuery(event.target.value)} placeholder="Код или название" className="mt-1 h-8" />
     </label>
-    <div className="mb-3 max-h-36 overflow-y-auto rounded-lg border border-slate-200">
-      {offices.map((office) => <button key={office.code} type="button" onClick={() => { setOfficeCode(office.code); setOfficeQuery(`${office.code} — ${office.name}`); }} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs hover:bg-blue-50"><span className="font-mono font-semibold">{office.code}</span> <span>{office.name}</span></button>)}
+    <div className="mb-3 max-h-32 overflow-y-auto rounded-lg border border-slate-200">
+      {offices.map((office) => <button key={office.code} type="button" onClick={() => chooseOffice(office.code, office.name)} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs hover:bg-blue-50"><span className="font-mono font-semibold">{office.code}</span> <span>{office.name}</span></button>)}
       {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
     </div>
-    <div className="mb-3 grid grid-cols-3 gap-2">
-      <label className="text-xs font-medium text-slate-600">Дата<input type="date" value={date} min="2000-01-01" max="2099-12-31" onChange={(event) => setDate(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 text-sm" /></label>
-      <label className="text-xs font-medium text-slate-600">Номер<input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, ""))} placeholder="0000345" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
-      <label className="text-xs font-medium text-slate-600">Товаров<input inputMode="numeric" value={goodsCount} onChange={(event) => setGoodsCount(event.target.value.replace(/\D/g, ""))} placeholder="999" className="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 font-mono text-sm" /></label>
+    <label className="mb-3 block text-xs font-medium text-slate-600">Номер ДТ
+      <Input inputMode="numeric" value={declarationInput} onChange={(event) => setDeclarationInput(event.target.value)} placeholder="10802040/021226/1110000 - 2" className="mt-1 h-9 font-mono text-sm" />
+    </label>
+    <div className="mb-3 grid grid-cols-[110px_auto_minmax(0,1fr)] items-center gap-x-3 border-t border-slate-200 pt-3 text-sm">
+      <span>Усл. выпуск</span><ToggleSwitch label="Усл. выпуск" checked={conditionalRelease} onChange={setConditionalRelease} /><div />
     </div>
-    {officeCode && date && number && goodsCount && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{officeCode}/{inputDateToDeclaration(date)}/{number.padStart(7, "0")} - {goodsCount}</p>}
+    {parsed && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{declarationText(parsed)}</p>}
     {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}
     <div className="flex items-center justify-between gap-2">
       {value ? <button type="button" disabled={pending} onClick={() => void clear()} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Удалить номер</button> : <span />}
@@ -395,9 +404,9 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
     <div className="contents" onClick={(event) => event.stopPropagation()}>
       {customsDeclaration && (
         <Popover.Root open={menu?.kind === "customs"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs" } : current?.kind === "customs" ? null : current)}>
-          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(customsDeclaration)}`} className={`-order-1 mb-1 flex h-7 w-full basis-full items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 font-mono text-[11px] font-semibold text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
-            <ScrollText aria-hidden className="size-4 shrink-0 text-amber-300" />
-            <span className="rounded bg-amber-300 px-1 text-[10px] font-bold text-slate-950">ДТ</span>
+          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(customsDeclaration)}`} className={`-order-1 mb-1 flex h-7 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-1 font-mono text-[12px] font-semibold text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
+            {customsDeclaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <ScrollText aria-hidden className="size-4 shrink-0 text-amber-300" />}
+            <span className="rounded bg-amber-300 px-0.5 text-[10px] font-bold text-slate-950">ДТ</span>
             <span className="truncate">{declarationText(customsDeclaration)}</span>
           </Popover.Trigger>
           <Popover.Portal>
