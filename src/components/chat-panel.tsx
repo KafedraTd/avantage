@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
+import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { ImageLightbox } from "@/components/image-lightbox";
@@ -10,6 +10,7 @@ import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, Ta
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
 import { alphaColor, readableForeground, softBackground } from "@/lib/color";
+import { CHAT_BACKGROUND_PRESETS, CHAT_THEMES, chatPatternDataUrl, getChatTheme, isDarkHex, readChatAppearance, writeChatAppearance, type ChatAppearance, type ChatThemeId } from "@/lib/chat-themes";
 
 
 type EmojiItem = { emoji: string; name: string };
@@ -110,9 +111,9 @@ function openAttachment(file: ChatAttachment) {
   }
 }
 
-function FileAttachment({ file, own }: { file: ChatAttachment; own: boolean }) {
+function FileAttachment({ file, background, dark }: { file: ChatAttachment; background: string; dark: boolean }) {
   const format = attachmentFormat(file);
-  return <div className={cn("mt-2 flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs", own ? "bg-blue-500 text-white" : "bg-slate-100 text-slate-700")}>
+  return <div style={{ backgroundColor: background }} className={cn("mt-2 flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs", dark ? "text-slate-100" : "text-slate-800")}>
     <a href={file.dataUrl} download={file.name} aria-label={`Скачать ${file.name}`} title={`Скачать ${file.name}`} className="group/download relative block size-8 shrink-0 cursor-pointer">
       <span className={cn("flex size-8 items-center justify-center rounded-md border text-[9px] font-bold transition group-hover/download:opacity-0", format.tone)}>{format.label}</span>
       <Download aria-hidden className="absolute inset-0 m-auto size-4 opacity-0 transition group-hover/download:opacity-100" />
@@ -183,6 +184,7 @@ function PinLabelEditor({ value, options, openUp, onChange, onSave, onCancel }: 
 }
 
 export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, onClose }: ChatPanelProps) {
+  const chatKey = target ? (target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`) : (endpoint ?? "default");
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -191,6 +193,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [appearance, setAppearance] = useState<ChatAppearance>(() => readChatAppearance(currentUserId, chatKey));
   const [search, setSearch] = useState("");
   const [filesOnly, setFilesOnly] = useState(false);
   const [subscribed, setSubscribed] = useState(true);
@@ -499,7 +503,18 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const requiredTaskSelectionsComplete = taskStickerIds.length === requiredStickerGroups.length && requiredSystemGroups.every((group) => Boolean(taskSystemSelection[group]));
   const pinnedMessages = messages.filter((message) => message.pinned_label && message.pinned_at);
   const accentForeground = accentColor ? readableForeground(accentColor) : null;
-  const accentSurface = accentColor ? `color-mix(in srgb, ${accentColor} 68%, white)` : undefined;
+  const theme = getChatTheme(appearance.theme);
+  const canvasBackground = appearance.background ?? (theme.id === "light" && accentColor ? `color-mix(in srgb, ${accentColor} 68%, white)` : theme.canvasBg);
+  const darkCanvas = appearance.background ? isDarkHex(appearance.background) : theme.isDark;
+  const canvasPattern = chatPatternDataUrl(darkCanvas);
+
+  function updateAppearance(patch: Partial<ChatAppearance>) {
+    setAppearance((current) => {
+      const next: ChatAppearance = { ...current, ...patch };
+      writeChatAppearance(currentUserId, chatKey, next);
+      return next;
+    });
+  }
   const query = emojiQuery.trim().toLowerCase();
   const allEmojis = emojiGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })));
   const visibleEmojiGroups = query
@@ -518,35 +533,69 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <p className="text-xs text-slate-500">{subtitle}</p>
             <h2 className="truncate text-lg font-semibold">{title}</h2>
           </div>
-          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
-          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
-          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
-          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
-          <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
+          <button type="button" aria-label="Поиск по чату" title="Поиск" onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setSearch(""); }} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Search className="size-4" /></button>
+          <button type="button" aria-label="Оформление чата" title="Оформление чата" onClick={() => setAppearanceOpen((v) => !v)} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100", appearanceOpen && "bg-blue-50 text-blue-700")}><Palette className="size-4" /></button>
+          <button type="button" aria-label="Файлы чата" title="Файлы" onClick={() => setFilesOnly((v) => !v)} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",filesOnly&&"bg-blue-50 text-blue-700")}><Paperclip className="size-4" /></button>
+          <button type="button" aria-label="Избранное" title="Избранное" onClick={() => void toggleFavorite()} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",favorite&&"text-yellow-500")}><Star className="size-4" fill={favorite?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
+          <button type="button" aria-label="Закрыть чат" onClick={onClose} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
         </div>
         {pinnedMessages.length ? <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto">{pinnedMessages.map((message) => <button key={message.id} type="button" title={`Перейти к закрепу: ${message.pinned_label}`} onClick={() => jumpToMessage(message.id)} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800 hover:bg-amber-100"><Pin className="size-3" />{message.pinned_label}</button>)}</div> : null}
+        {appearanceOpen ? <div className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-700 shadow-sm">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="font-medium text-slate-800">Тема оформления</span>
+              {(appearance.theme !== "light" || appearance.background) ? <button type="button" onClick={() => updateAppearance({ theme: "light", background: undefined })} className="cursor-pointer text-[11px] text-blue-600 hover:underline">Сбросить</button> : null}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {CHAT_THEMES.map((item) => <button key={item.id} type="button" aria-pressed={appearance.theme === item.id} onClick={() => updateAppearance({ theme: item.id as ChatThemeId })} className={cn("flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-2 py-1.5 transition", appearance.theme === item.id ? "border-blue-600 bg-blue-50/70 text-blue-800" : "border-slate-200 bg-white hover:bg-slate-50")}>
+                <span className="flex h-4 w-full overflow-hidden rounded border border-slate-300/60">
+                  {item.preview.map((swatch, idx) => <span key={idx} className="flex-1" style={{ backgroundColor: swatch }} />)}
+                </span>
+                <span className="font-medium">{item.label}</span>
+              </button>)}
+            </div>
+          </div>
+          <div>
+            <span className="mb-1.5 block font-medium text-slate-800">Фон области сообщений</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {CHAT_BACKGROUND_PRESETS.map((preset) => {
+                const active = (appearance.background ?? "") === preset.value;
+                return <button key={preset.label} type="button" aria-label={`Фон: ${preset.label}`} title={preset.label} onClick={() => updateAppearance({ background: preset.value || undefined })} className={cn("flex size-6 cursor-pointer items-center justify-center rounded-full border transition", active ? "ring-2 ring-blue-600 ring-offset-1" : "border-slate-300 hover:scale-105")} style={{ backgroundColor: preset.value || (accentColor ? softBackground(accentColor) : theme.canvasBg) }}>{!preset.value ? <span className="text-[10px] font-semibold text-slate-600">А</span> : null}</button>;
+              })}
+              <label title="Выбрать свой цвет фона" className="relative flex size-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-dashed border-slate-400 bg-white text-[11px] font-semibold text-slate-600 hover:border-blue-500">
+                +
+                <input type="color" aria-label="Свой цвет фона" value={appearance.background ?? theme.canvasBg} onChange={(event) => updateAppearance({ background: event.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+              </label>
+            </div>
+          </div>
+        </div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
       </div>
-      <div style={accentSurface ? { backgroundColor: accentSurface } : undefined} className="flex-1 overflow-y-auto bg-slate-50 p-4">
-        {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
-        {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
+      <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className="flex-1 overflow-y-auto p-4">
+        {loading && messages.length === 0 ? <div className={cn("flex justify-center py-8", darkCanvas ? "text-slate-300" : "text-slate-500")}><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
+        {!loading && messages.length === 0 ? <p className={cn("py-8 text-center text-sm", darkCanvas ? "text-slate-300" : "text-slate-500")}>{emptyText}</p> : null}
         <div className="space-y-3">
           {messages.filter((message) => (!filesOnly || message.attachments?.length)).map((message) => {
             const profile = profilesById.get(message.user_id);
             const own = message.user_id === currentUserId;
+            const bubbleBg = own ? theme.ownBg : theme.otherBg;
+            const bubbleText = own ? theme.ownText : theme.otherText;
+            const bubbleMeta = own ? theme.ownMeta : theme.otherMeta;
+            const bubbleBorder = !theme.isDark && accentForeground && !appearance.background ? alphaColor(accentForeground, 0.28) : own ? theme.ownBorder : theme.otherBorder;
             return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 gap-2 rounded-xl transition-shadow", own && "flex-row-reverse")}>
               <AssigneeAvatar userId={message.user_id} profile={profile} className="mt-1 size-7 text-[10px]" />
-              <div style={accentForeground ? { border: `1px solid ${alphaColor(accentForeground, 0.3)}`, boxShadow: `0 2px 8px ${alphaColor(accentForeground, 0.16)}` } : undefined} className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2 shadow-sm", own ? "rounded-tr-sm bg-blue-600 text-white" : "rounded-tl-sm bg-white text-slate-900")}>
-                <div className={cn("mb-1 flex items-center gap-2 text-[11px]", own ? "text-blue-100" : "text-slate-500")}>
-                  <span className="font-medium">{profile?.full_name || profile?.email || "Участник"}</span>
+              <div style={{ backgroundColor: bubbleBg, color: bubbleText, border: `1px solid ${bubbleBorder}`, boxShadow: theme.isDark ? "0 2px 10px rgba(2, 6, 23, 0.35)" : "0 1px 4px rgba(15, 23, 42, 0.08)" }} className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2", own ? "rounded-tr-sm" : "rounded-tl-sm")}>
+                <div style={{ color: bubbleMeta }} className="mb-1 flex items-center gap-2 text-[11px]">
+                  <span className="font-medium" style={{ color: bubbleText }}>{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                   {message.edited_at ? <span>изменено</span> : null}
                   {message.pinned_label ? <span className="flex items-center gap-0.5"><Pin className="size-3" />{message.pinned_label}</span> : null}
                 </div>
-                {message.reply_to ? <div className={cn("mb-1 rounded-lg border-l-2 px-2 py-1 text-xs", own ? "border-blue-200 bg-blue-500/60 text-blue-50" : "border-blue-500 bg-blue-50 text-slate-600")}><span className="font-medium">{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
-                {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
-                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-pointer"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
-                {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
+                {message.reply_to ? <div style={{ backgroundColor: own ? theme.ownReplyBg : theme.otherReplyBg, borderLeftColor: own ? theme.ownReplyBorder : theme.otherReplyBorder, color: bubbleMeta }} className="mb-1 rounded-lg border-l-2 px-2 py-1 text-xs"><span className="font-medium" style={{ color: bubbleText }}>{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
+                {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
+                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-pointer"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} background={own ? theme.ownAttachmentBg : theme.otherAttachmentBg} dark={theme.isDark} />)}
+                {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : theme.isDark ? "border-slate-600 bg-slate-800/80 text-slate-200" : "border-slate-300/70 bg-white/80 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
                 {pinningId === message.id ? <PinLabelEditor value={pinLabel} options={pinLabelOptions} openUp={pinMenuUp} onChange={setPinLabel} onSave={() => void savePin(message)} onCancel={() => { setPinningId(null); setPinLabel(""); }} /> : null}
                 <div className={cn("absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100", pinningId === message.id && "opacity-100")}>
                   <button type="button" aria-label="Реакция" title="Реакция" onClick={() => { setReactionPickerFor(reactionPickerFor === message.id ? null : message.id); setMenuFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><SmilePlus className="size-3.5" /></button>
