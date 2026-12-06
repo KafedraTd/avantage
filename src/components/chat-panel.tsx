@@ -123,7 +123,7 @@ function FileAttachment({ file, background, dark }: { file: ChatAttachment; back
 
 
 const pathSegmentRe = String.raw`[^\s\\/:*?"<>|()\[\]"'*,;]+`;
-const windowsPathSplit = String.raw`"(?:[A-Za-z]:\\|\\\\)[^"\n]*"` + "|" + String.raw`(?:[A-Za-z]:\\|\\\\)(?:SEG(?:\\SEG| (?=\S*\\)SEG)*)?`.replaceAll("SEG", pathSegmentRe);
+const windowsPathSplit = String.raw`"(?:[A-Za-z]:\\|\\\\)[^"\n]*"` + "|" + String.raw`(?:[A-Za-z]:\\|\\\\)(?:SEG(?:\\SEG| (?![A-Za-z]:\\|\\\\)(?=\S*\\)SEG)*)?`.replaceAll("SEG", pathSegmentRe);
 const windowsPathTest = new RegExp(`^(?:${windowsPathSplit})$`);
 
 function renderInline(text: string, keyPrefix = "", onWindowsPath?: (path: string, element: HTMLElement) => void): ReactNode[] {
