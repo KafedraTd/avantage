@@ -132,3 +132,8 @@ body {
 .pin-contour-flash {
   animation: pin-contour-flash 1.5s ease-out 1;
 }
+
+/* Современное поведение курсора для всех интерактивных элементов */
+button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
