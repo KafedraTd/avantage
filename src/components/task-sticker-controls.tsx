@@ -224,7 +224,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     if (parseDeclarationInput(next) && hasCompleteDeclarationNumber(next)) {
       if (!movedFocus.current) {
         movedFocus.current = true;
-        requestAnimationFrame(() => goodsInput.current?.focus());
+        goodsInput.current?.focus();
       }
     } else {
       movedFocus.current = false;
