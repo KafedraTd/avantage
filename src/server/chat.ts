@@ -32,3 +32,18 @@ export function chatSearchWhere(q: string, filesOnly: boolean) {
     ...(q ? { searchText: { contains: escapeLike(q), mode: "insensitive" as const } } : {}),
   };
 }
+
+export function chatAroundParam(request: Request) {
+  const value = new URL(request.url).searchParams.get("around") ?? "";
+  return /^[0-9a-f-]{36}$/i.test(value) ? value : null;
+}
+
+export async function commentsAround(baseWhere: Record<string, unknown>, messageId: string, take = 120) {
+  const { prisma } = await import("@/server/prisma");
+  const target = await prisma.comment.findFirst({ where: { ...baseWhere, id: messageId } as never, select: { createdAt: true } });
+  if (!target) return null;
+  const half = Math.floor(take / 2);
+  const before = await prisma.comment.findMany({ where: { ...baseWhere, createdAt: { lte: target.createdAt } } as never, orderBy: { createdAt: "desc" }, take: take - half });
+  const after = await prisma.comment.findMany({ where: { ...baseWhere, createdAt: { gt: target.createdAt } } as never, orderBy: { createdAt: "asc" }, take: half });
+  return [...before.reverse(), ...after];
+}

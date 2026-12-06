@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
-import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
+import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
@@ -19,7 +19,10 @@ export async function GET(request: Request) {
     const membership = await requireCompanyMembership(user.id);
     if (!membership) return badRequest("Нет доступа к чату компании", 403);
     const { q, filesOnly } = chatQueryParams(request);
-    const comments = (await prisma.comment.findMany({ where: { scope: "company", ...chatSearchWhere(q, filesOnly) }, orderBy: { createdAt: "desc" }, take: q || filesOnly ? 200 : 500 })).reverse();
+    const around = chatAroundParam(request);
+    const baseWhere = { scope: "company", ...chatSearchWhere(q, filesOnly) };
+    const windowed = around && !q && !filesOnly ? await commentsAround(baseWhere, around) : null;
+    const comments = windowed ?? (await prisma.comment.findMany({ where: baseWhere, orderBy: { createdAt: "desc" }, take: q || filesOnly ? 200 : 500 })).reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить чат компании");

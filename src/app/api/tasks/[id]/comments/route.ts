@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
-import { chatQueryParams, chatSearchText, chatSearchWhere } from "@/server/chat";
+import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
@@ -31,7 +31,10 @@ export async function GET(request: Request, { params }: Context) {
     if (!task) return badRequest("Задача не найдена", 404);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
     const { q, filesOnly } = chatQueryParams(request);
-    const comments = await prisma.comment.findMany({ where: { scope: "task", taskId: id, ...chatSearchWhere(q, filesOnly) }, orderBy: { createdAt: q || filesOnly ? "desc" : "asc" }, take: q || filesOnly ? 200 : undefined });
+    const around = chatAroundParam(request);
+    const baseWhere = { scope: "task", taskId: id, ...chatSearchWhere(q, filesOnly) };
+    const windowed = around && !q && !filesOnly ? await commentsAround(baseWhere, around) : null;
+    const comments = windowed ?? await prisma.comment.findMany({ where: baseWhere, orderBy: { createdAt: q || filesOnly ? "desc" : "asc" }, take: q || filesOnly ? 200 : undefined });
     if (q || filesOnly) comments.reverse();
     return NextResponse.json({ comments: comments.map(serializeComment) });
   } catch (error) {

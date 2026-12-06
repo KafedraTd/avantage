@@ -208,6 +208,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [appearance, setAppearance] = useState<ChatAppearance>(() => readChatAppearance(currentUserId, chatKey));
   const [search, setSearch] = useState("");
   const [filesOnly, setFilesOnly] = useState(false);
+  const [aroundId, setAroundId] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
@@ -266,6 +267,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (filesOnly) params.set("files", "1");
+    if (aroundId) params.set("around", aroundId);
     const query = params.toString();
     fetch(`${endpoint}${query ? `${endpoint.includes("?") ? "&" : "?"}${query}` : ""}`, { cache: "no-store" })
       .then(async (response) => apiJson<{ comments: TaskComment[] }>(response, "Не удалось загрузить чат"))
@@ -273,7 +275,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       .catch((problem) => { if (active) setError(problem instanceof Error ? problem.message : "Не удалось загрузить чат"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [open, endpoint, realtimeTick, eventTick, search, filesOnly]);
+  }, [open, endpoint, realtimeTick, eventTick, search, filesOnly, aroundId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -442,7 +444,20 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const jumpHandledRef = useRef<string | null>(null);
   useEffect(() => {
     if (!jumpMessageId || !messages.length || jumpHandledRef.current === jumpMessageId) return;
-    if (!document.getElementById(`chat-message-${jumpMessageId}`)) return;
+    if (search || filesOnly) {
+      const resetTimer = window.setTimeout(() => {
+        setSearch("");
+        setFilesOnly(false);
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
+    }
+    if (!document.getElementById(`chat-message-${jumpMessageId}`)) {
+      if (aroundId !== jumpMessageId) {
+        const aroundTimer = window.setTimeout(() => setAroundId(jumpMessageId), 0);
+        return () => window.clearTimeout(aroundTimer);
+      }
+      return;
+    }
     jumpHandledRef.current = jumpMessageId;
     const timer = window.setTimeout(() => {
       jumpToMessage(jumpMessageId);

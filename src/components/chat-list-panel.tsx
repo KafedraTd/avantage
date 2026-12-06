@@ -90,8 +90,8 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     ];
     const keys = new Set(baseEntries.map((entry) => entry.key));
     for (const favorite of favorites) {
-      if (favorite.scope === "task" && favorite.task_id && !keys.has(favorite.chat_key)) baseEntries.push({ key: favorite.chat_key, target: { kind: "task", taskId: favorite.task_id, projectId: favorite.project_id ?? undefined }, title: favorite.task_title || "Чат задачи", subtitle: favorite.project_name ? `Чат задачи · ${favorite.project_name}` : "Чат задачи", section: "task", icon: ListTodo, projectId: favorite.project_id });
-      if (favorite.scope === "project" && favorite.project_id && !keys.has(favorite.chat_key)) baseEntries.push({ key: favorite.chat_key, target: { kind: "project", projectId: favorite.project_id }, title: `Чат ${favorite.project_name ?? "проекта"}`, subtitle: "Чат проекта", section: "group", icon: FolderKanban, projectId: favorite.project_id });
+      if (favorite.scope === "task" && favorite.task_id && !keys.has(favorite.chat_key)) { keys.add(favorite.chat_key); baseEntries.push({ key: favorite.chat_key, target: { kind: "task", taskId: favorite.task_id, projectId: favorite.project_id ?? undefined }, title: favorite.task_title || "Чат задачи", subtitle: favorite.project_name ? `Чат задачи · ${favorite.project_name}` : "Чат задачи", section: "task", icon: ListTodo, projectId: favorite.project_id }); }
+      if (favorite.scope === "project" && favorite.project_id && !keys.has(favorite.chat_key)) { keys.add(favorite.chat_key); baseEntries.push({ key: favorite.chat_key, target: { kind: "project", projectId: favorite.project_id }, title: `Чат ${favorite.project_name ?? "проекта"}`, subtitle: "Чат проекта", section: "group", icon: FolderKanban, projectId: favorite.project_id }); }
     }
     // Синтетические узлы для закреплённых чатов, которых ещё нет в списке
     for (const pin of pins) {
