@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
+import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
@@ -213,6 +213,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [description, setDescription] = useState("");
   const [descriptionLoaded, setDescriptionLoaded] = useState(false);
   const [descriptionSaving, setDescriptionSaving] = useState(false);
+  const [descEditing, setDescEditing] = useState(false);
+  const descEditorRef = useRef<HTMLDivElement | null>(null);
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
@@ -739,10 +741,32 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         <div ref={bottomRef} />
       </div>
       {panelTab === "description" ? <div className="flex-1 overflow-y-auto p-4">
-        <textarea maxLength={10000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Описание чата: цели, договорённости, важные ссылки..." className="h-[60vh] w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400" />
-        <div className="mt-2 flex items-center justify-end gap-2">
-          <button type="button" disabled={descriptionSaving} onClick={() => void saveDescription()} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
-        </div>
+        {!descEditing ? <>
+          {description.trim() ? <div className="prose-sm max-w-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 [&_h2]:text-base [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-slate-500" dangerouslySetInnerHTML={{ __html: description }} /> : <p className="py-8 text-center text-sm text-slate-500">Описания пока нет — добавьте цели, договорённости и важные ссылки этого чата.</p>}
+          <div className="mt-2 flex justify-end">
+            <button type="button" onClick={() => { setDescEditing(true); window.setTimeout(() => { if (descEditorRef.current) { descEditorRef.current.innerHTML = description; descEditorRef.current.focus(); } }, 0); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Редактировать описание</button>
+          </div>
+        </> : <>
+          <div className="mb-2 flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1">
+            {([["bold", Bold, "Жирный"], ["italic", Italic, "Курсив"], ["underline", Underline, "Подчёркнуть"], ["strikeThrough", Strikethrough, "Зачеркнуть"], ["insertUnorderedList", List, "Список"], ["insertOrderedList", ListOrdered, "Нумерованный список"], ["removeFormat", RemoveFormatting, "Очистить формат"]] as const).map(([cmd, IconCmp, label]) => <button key={cmd} type="button" aria-label={label} title={label} onMouseDown={(event) => { event.preventDefault(); document.execCommand(cmd); }} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><IconCmp className="size-4" /></button>)}
+            <button type="button" aria-label="Ссылка" title="Ссылка" onMouseDown={(event) => { event.preventDefault(); const url = window.prompt("Адрес ссылки (https://...)"); if (url) document.execCommand("createLink", false, url); }} className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><Link2 className="size-4" /></button>
+            <div className="group/descmore relative">
+              <button type="button" aria-label="Ещё инструменты" title="Ещё" className="cursor-pointer rounded p-1.5 text-slate-600 hover:bg-slate-100"><MoreHorizontal className="size-4" /></button>
+              <div className="invisible absolute right-0 top-full z-20 mt-1 flex w-40 flex-col rounded-lg border border-slate-200 bg-white p-1 opacity-0 shadow-lg transition group-hover/descmore:visible group-hover/descmore:opacity-100">
+                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "h2"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Heading2 className="size-3.5" />Заголовок</button>
+                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "blockquote"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Quote className="size-3.5" />Цитата</button>
+                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("formatBlock", false, "p"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><RemoveFormatting className="size-3.5" />Обычный текст</button>
+                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("undo"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Undo2 className="size-3.5" />Отменить</button>
+                <button type="button" onMouseDown={(event) => { event.preventDefault(); document.execCommand("redo"); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100"><Redo2 className="size-3.5" />Повторить</button>
+              </div>
+            </div>
+          </div>
+          <div ref={descEditorRef} contentEditable role="textbox" aria-multiline="true" className="min-h-[50vh] w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-400 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-blue-600 [&_a]:underline" onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); }} />
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <button type="button" onClick={() => setDescEditing(false)} className="cursor-pointer rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Отмена</button>
+            <button type="button" disabled={descriptionSaving} onClick={() => { const html = descEditorRef.current?.innerHTML ?? description; setDescription(html); setDescEditing(false); void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); if (!response || !response.ok) setNotice("Не удалось сохранить описание — попробуйте ещё раз"); setDescriptionSaving(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
+          </div>
+        </>}
       </div> : null}
       {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-4">
         {logEvents.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Событий пока нет. Здесь появятся создание задачи, переносы между колонками, архивация и переименования.</p> : <div className="space-y-2">
