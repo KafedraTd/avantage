@@ -54,6 +54,12 @@ const updateSchema = z.object({
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
 { path: ["dueStartDate"], message: "Проверьте даты и исполнителей задачи" });
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
 function sameMembers(left: string[], right: string[]) {
   return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
 }
@@ -185,9 +191,9 @@ export async function PATCH(request: Request, { params }: Context) {
         `;
         const stored = row?.customsDeclaration;
         const storedList = !stored ? [] : Array.isArray(stored) ? stored : [stored];
-        const baseJson = JSON.stringify(input.customsDeclarationsBase);
-        const storedJson = JSON.stringify(storedList);
-        if (storedJson !== baseJson && JSON.stringify(input.customsDeclarations ?? []) !== storedJson) {
+        const baseJson = canonicalJson(input.customsDeclarationsBase);
+        const storedJson = canonicalJson(storedList);
+        if (storedJson !== baseJson && canonicalJson(input.customsDeclarations ?? []) !== storedJson) {
           throw Object.assign(new Error("Номера ДТ были изменены другим участником — обновите доску и повторите"), { statusCode: 409 });
         }
       }
