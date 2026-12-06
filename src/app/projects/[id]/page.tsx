@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { softBackground, yougileColorRows } from "@/lib/color";
+import { alphaColor, softBackground, yougileColorRows } from "@/lib/color";
 import { normalizeGeneralSettings } from "@/lib/board-settings";
 import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
@@ -863,6 +863,7 @@ export default function ProjectBoardPage() {
                   <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
                     {columnTasks.map((task, taskIndex) => {
                       const availableTransferRules = transferRules.filter((rule) => rule.can_execute !== false && (rule.source_column_ids.length === 0 || rule.source_column_ids.includes(task.column_id)));
+                      const isChatTaskOpen = chatTarget?.kind === "task" && chatTarget.taskId === task.id;
                       const assignedStickerIds = [
                         ...(task.sticker_ids ?? []),
                         ...taskAssigneeIds(task).map((userId) => `assignee:${userId}`),
@@ -898,10 +899,10 @@ export default function ProjectBoardPage() {
                             if (draggedTaskId !== task.id) void reorderTask(draggedTaskId, column, beforeTaskId);
                           }}
                           onClick={() => { setChatTarget({ kind: "task", taskId: task.id }); setChatListOpen(false); }}
-                          style={{ backgroundColor: task.color }}
+                          style={{ backgroundColor: task.color, ...(isChatTaskOpen ? { borderColor: alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.7), boxShadow: `0 0 0 3px ${alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.18)}, 0 10px 28px ${alphaColor(task.color === "#ffffff" ? "#64748b" : task.color, 0.28)}` } : {}) }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
-                          {task.cover_url && <div role="button" tabIndex={0} aria-label="Открыть обложку в полном размере" className="group/cover relative cursor-zoom-in focus-visible:outline-2 focus-visible:outline-blue-600" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setCoverPreview(task.cover_url ?? null); } }}>
+                          {task.cover_url && <div role="button" tabIndex={0} aria-label="Открыть обложку в полном размере" className="group/cover relative cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setCoverPreview(task.cover_url ?? null); } }}>
                             {/* eslint-disable-next-line @next/next/no-img-element -- user covers are already compressed data URLs */}
                             <img src={task.cover_url} alt="" draggable={false} className="h-28 w-full object-cover" />
                             <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition group-hover/cover:bg-slate-950/25 group-hover/cover:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span>
@@ -1156,6 +1157,7 @@ export default function ProjectBoardPage() {
           requiredSystemGroups={requiredSystemGroups}
           cardStickerGroups={cardStickerGroups}
           pinLabelOptions={targetProject?.pin_label_options ?? []}
+          accentColor={renderedChatTarget.kind === "task" ? chatTask?.color : undefined}
           forwardTargets={[
             { key: "company", label: "Общий чат компании", endpoint: "/api/company/chat" },
             { key: "notes", label: "Заметки", endpoint: "/api/chats/notes" },

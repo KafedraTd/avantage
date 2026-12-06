@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, Check, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Power, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
+import { ArrowLeft, Bold, Check, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, Forward, Italic, Loader2, Link2, List, MoreVertical, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AssigneeAvatar } from "@/components/task-sticker-controls";
 import { ImageLightbox } from "@/components/image-lightbox";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
+import { alphaColor, softBackground } from "@/lib/color";
 
 
 type EmojiItem = { emoji: string; name: string };
@@ -52,6 +53,7 @@ type ChatPanelProps = {
   requiredSystemGroups?: SystemStickerGroup[];
   cardStickerGroups?: CardStickerGroup[];
   pinLabelOptions?: string[];
+  accentColor?: string;
 };
 
 async function apiJson<T>(response: Response, fallback: string): Promise<T> {
@@ -166,7 +168,21 @@ function serializeEditor(root: HTMLElement) {
   }).join("").replace(/\n+$/g, "");
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], onClose }: ChatPanelProps) {
+function PinLabelEditor({ value, options, onChange, onSave, onCancel }: { value: string; options: string[]; onChange: (value: string) => void; onSave: () => void; onCancel: () => void }) {
+  const [optionsOpen, setOptionsOpen] = useState(true);
+  return <div className="relative mt-2">
+    <div className="flex h-7 items-center rounded border border-slate-300 bg-white text-slate-900 focus-within:border-blue-500">
+      <button type="button" aria-label={optionsOpen ? "Скрыть варианты закрепа" : "Показать варианты закрепа"} title="Варианты закрепа" onClick={() => setOptionsOpen((current) => !current)} className="flex h-full cursor-pointer items-center px-1.5 text-slate-500 hover:text-blue-700"><ChevronDown className={cn("size-3.5 transition-transform", !optionsOpen && "-rotate-90")} /></button>
+      <input autoFocus value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onSave(); } if (event.key === "Escape") { event.preventDefault(); onCancel(); } }} placeholder="Название закрепа" className="h-full min-w-0 flex-1 bg-transparent px-1 text-xs outline-none" />
+      <button type="button" aria-label="Отменить закрепление" title="Отменить" onClick={onCancel} className="flex h-full cursor-pointer items-center px-1.5 text-slate-400 hover:text-red-600"><X className="size-3.5" /></button>
+    </div>
+    {optionsOpen && options.length ? <div className="absolute bottom-full left-0 z-30 mb-1 max-h-44 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-slate-800 shadow-xl">
+      {options.map((option) => <button key={option} type="button" onClick={() => onChange(option)} className="block w-full cursor-pointer truncate px-3 py-1.5 text-left text-xs hover:bg-blue-50">{option}</button>)}
+    </div> : null}
+  </div>;
+}
+
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -476,7 +492,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       ];
 
   return (
-    <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,translate,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
+    <aside style={accentColor ? { backgroundColor: softBackground(accentColor), borderColor: alphaColor(accentColor, 0.35), boxShadow: `-12px 0 32px ${alphaColor(accentColor, 0.18)}` } : undefined} className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,translate,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-start gap-3">
           {onBack && <button type="button" aria-label="К списку всех чатов" title="К списку всех чатов" onClick={onBack} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowLeft className="size-5" /></button>}
@@ -490,7 +506,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
           <button type="button" aria-label="Уведомления чата" title="Уведомления" onClick={() => void toggleSubscribed()} className={cn("rounded-lg p-2 text-slate-500 hover:bg-slate-100",!subscribed&&"text-slate-300")}><Bell className="size-4" fill={subscribed?"currentColor":"none"} /></button>
           <button type="button" aria-label="Закрыть чат" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
         </div>
-        {pinnedMessages.length ? <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto">{pinnedMessages.map((message) => <button key={message.id} type="button" title={`Перейти к закрепу: ${message.pinned_label}`} onClick={() => jumpToMessage(message.id)} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800 hover:bg-amber-100"><Power className="size-3" />{message.pinned_label}</button>)}</div> : null}
+        {pinnedMessages.length ? <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto">{pinnedMessages.map((message) => <button key={message.id} type="button" title={`Перейти к закрепу: ${message.pinned_label}`} onClick={() => jumpToMessage(message.id)} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800 hover:bg-amber-100"><Pin className="size-3" />{message.pinned_label}</button>)}</div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
       </div>
       <div className="flex-1 overflow-y-auto bg-slate-50 p-4">
@@ -507,13 +523,13 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   <span className="font-medium">{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                   {message.edited_at ? <span>изменено</span> : null}
-                  {message.pinned_label ? <span className="flex items-center gap-0.5"><Power className="size-3" />{message.pinned_label}</span> : null}
+                  {message.pinned_label ? <span className="flex items-center gap-0.5"><Pin className="size-3" />{message.pinned_label}</span> : null}
                 </div>
                 {message.reply_to ? <div className={cn("mb-1 rounded-lg border-l-2 px-2 py-1 text-xs", own ? "border-blue-200 bg-blue-500/60 text-blue-50" : "border-blue-500 bg-blue-50 text-slate-600")}><span className="font-medium">{message.reply_to.author}</span><p className="line-clamp-2 whitespace-pre-wrap">{message.reply_to.content}</p></div> : null}
                 {editingId === message.id ? <div className="space-y-1"><textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-20 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900" /><div className="flex justify-end gap-1"><button type="button" onClick={() => setEditingId(null)} className="cursor-pointer rounded px-2 py-1 text-xs hover:bg-slate-100 hover:text-slate-900">Отмена</button><button type="button" onClick={() => void saveEdit(message)} disabled={!editText.trim()} className="cursor-pointer rounded bg-blue-600 px-2 py-1 text-xs text-white disabled:opacity-50">Сохранить</button></div></div> : message.content ? <p className="whitespace-pre-wrap break-words text-sm leading-5">{renderFormatted(message.content)}</p> : null}
-                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-zoom-in"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
+                {message.attachments?.map((file, index) => file.type.startsWith("image/") ? <button key={`${file.name}-${index}`} type="button" aria-label={`Открыть изображение ${file.name}`} onClick={() => setPreviewImage({ src: file.dataUrl, name: file.name })} className="group/image relative mt-2 block cursor-pointer"><img src={file.dataUrl} alt={file.name} className="max-h-40 rounded-lg border border-white/30 object-contain" /><span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/0 opacity-0 transition group-hover/image:bg-slate-950/25 group-hover/image:opacity-100"><span className="rounded-full bg-white p-2 text-slate-800 shadow-lg"><ZoomIn aria-hidden className="size-5" /></span></span></button> : <FileAttachment key={`${file.name}-${index}`} file={file} own={own} />)}
                 {message.reactions?.length ? <div className="mt-1.5 flex flex-wrap gap-1">{message.reactions.map((reaction) => <button key={reaction.emoji} type="button" onClick={() => void toggleReaction(message, reaction.emoji)} className={cn("cursor-pointer rounded-full border px-1.5 py-0.5 text-xs", reaction.userIds.includes(currentUserId ?? "") ? "border-blue-400 bg-blue-100 text-slate-900" : own ? "border-blue-300 bg-blue-500 text-white" : "border-slate-200 bg-slate-50 text-slate-700")}>{reaction.emoji} {reaction.userIds.length}</button>)}</div> : null}
-                {pinningId === message.id ? <div className="mt-2 flex gap-1"><input autoFocus value={pinLabel} onChange={(event) => setPinLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void savePin(message); } }} placeholder="Название закрепа" list="chat-pin-label-options" className="h-7 min-w-0 flex-1 rounded border border-slate-300 px-2 text-xs text-slate-900" /></div> : null}
+                {pinningId === message.id ? <PinLabelEditor value={pinLabel} options={pinLabelOptions} onChange={setPinLabel} onSave={() => void savePin(message)} onCancel={() => { setPinningId(null); setPinLabel(""); }} /> : null}
                 <div className={cn("absolute -bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-slate-500 opacity-0 shadow-lg transition group-hover:opacity-100", pinningId === message.id && "opacity-100")}>
                   <button type="button" aria-label="Реакция" title="Реакция" onClick={() => { setReactionPickerFor(reactionPickerFor === message.id ? null : message.id); setMenuFor(null); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><SmilePlus className="size-3.5" /></button>
                   <button type="button" aria-label="Ответить" title="Ответить" onClick={() => { setReplyTarget(message); textRef.current?.focus(); }} className="cursor-pointer rounded-full p-1 hover:bg-slate-100"><Reply className="size-3.5" /></button>
@@ -534,7 +550,6 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div>
         <div ref={bottomRef} />
       </div>
-      <datalist id="chat-pin-label-options">{pinLabelOptions.map((option) => <option key={option} value={option} />)}</datalist>
       <form onSubmit={send} className="border-t border-slate-200 p-4">
         {error && <p role="alert" className="mb-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{error}</p>}
         {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{attachments.map((file, index) => <span key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs"><FileIcon className="size-3" />{file.name}<button type="button" aria-label={`Удалить файл ${file.name}`} onClick={() => setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="size-3" /></button></span>)}</div>}
