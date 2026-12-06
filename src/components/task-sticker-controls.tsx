@@ -447,7 +447,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         <Popover.Root open={menu?.kind === "customs"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs" } : current?.kind === "customs" ? null : current)}>
           <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(customsDeclaration)}`} className={`-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
             {customsDeclaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
-            <span className="rounded bg-amber-300 px-0.5 text-[10px] font-bold text-slate-950">ДТ</span>
+            <span className="inline-flex h-4 items-center rounded bg-amber-300 px-0.5 text-[10px] font-bold leading-none text-slate-950">ДТ</span>
             <span className="truncate">{declarationText(customsDeclaration)}</span>
           </Popover.Trigger>
           <Popover.Portal>
