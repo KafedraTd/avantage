@@ -76,7 +76,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, onSelect
     setFavorites((current) => favored ? current.filter((favorite) => favorite.chat_key !== entry.key) : [...current, { chat_key: entry.key, scope: entry.target.kind, project_id: body.projectId ?? null, task_id: body.taskId ?? null }]);
   }
 
-  return <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
+  return <aside className={cn("fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transition-[transform,visibility] duration-200", open ? "visible translate-x-0" : "invisible translate-x-full")} aria-hidden={!open}>
     <div className="flex items-center justify-between border-b border-slate-200 p-4">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><MessageSquare className="size-5" /> Чаты</h2>
       <button type="button" aria-label="Закрыть список чатов" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="size-5" /></button>
