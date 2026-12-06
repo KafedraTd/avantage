@@ -498,6 +498,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const taskStickerIds = requiredStickerGroups.map(([group]) => taskStickerSelection[group]).filter(Boolean);
   const requiredTaskSelectionsComplete = taskStickerIds.length === requiredStickerGroups.length && requiredSystemGroups.every((group) => Boolean(taskSystemSelection[group]));
   const pinnedMessages = messages.filter((message) => message.pinned_label && message.pinned_at);
+  const accentForeground = accentColor ? readableForeground(accentColor) : null;
+  const accentSurface = accentColor ? `color-mix(in srgb, ${accentColor} 68%, white)` : undefined;
   const query = emojiQuery.trim().toLowerCase();
   const allEmojis = emojiGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })));
   const visibleEmojiGroups = query
@@ -525,7 +527,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         {pinnedMessages.length ? <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto">{pinnedMessages.map((message) => <button key={message.id} type="button" title={`Перейти к закрепу: ${message.pinned_label}`} onClick={() => jumpToMessage(message.id)} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800 hover:bg-amber-100"><Pin className="size-3" />{message.pinned_label}</button>)}</div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
       </div>
-      <div className="flex-1 overflow-y-auto bg-slate-50 p-4">
+      <div style={accentSurface ? { backgroundColor: accentSurface } : undefined} className="flex-1 overflow-y-auto bg-slate-50 p-4">
         {loading && messages.length === 0 ? <div className="flex justify-center py-8 text-slate-500"><Loader2 className="mr-2 size-5 animate-spin" />Загружаем сообщения...</div> : null}
         {!loading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p> : null}
         <div className="space-y-3">
@@ -534,7 +536,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             const own = message.user_id === currentUserId;
             return <div id={`chat-message-${message.id}`} key={message.id} className={cn("group flex scroll-mt-24 gap-2 rounded-xl transition-shadow", own && "flex-row-reverse")}>
               <AssigneeAvatar userId={message.user_id} profile={profile} className="mt-1 size-7 text-[10px]" />
-              <div className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2 shadow-sm", own ? "rounded-tr-sm bg-blue-600 text-white" : "rounded-tl-sm bg-white text-slate-900")}>
+              <div style={accentForeground ? { border: `1px solid ${alphaColor(accentForeground, 0.3)}`, boxShadow: `0 2px 8px ${alphaColor(accentForeground, 0.16)}` } : undefined} className={cn("relative w-[290px] max-w-full rounded-2xl px-3 py-2 shadow-sm", own ? "rounded-tr-sm bg-blue-600 text-white" : "rounded-tl-sm bg-white text-slate-900")}>
                 <div className={cn("mb-1 flex items-center gap-2 text-[11px]", own ? "text-blue-100" : "text-slate-500")}>
                   <span className="font-medium">{profile?.full_name || profile?.email || "Участник"}</span>
                   <span>{new Date(message.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>

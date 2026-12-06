@@ -899,7 +899,7 @@ export default function ProjectBoardPage() {
                             if (draggedTaskId !== task.id) void reorderTask(draggedTaskId, column, beforeTaskId);
                           }}
                           onClick={() => { setChatTarget({ kind: "task", taskId: task.id }); setChatListOpen(false); }}
-                          style={{ backgroundColor: task.color, ...(isChatTaskOpen ? { borderColor: alphaColor(readableForeground(task.color), 0.7), boxShadow: `0 0 0 3px ${alphaColor(readableForeground(task.color), 0.18)}, 0 10px 28px ${alphaColor(readableForeground(task.color), 0.28)}` } : {}) }}
+                          style={{ backgroundColor: task.color, ...(isChatTaskOpen ? { borderColor: alphaColor(readableForeground(task.color), 0.7), boxShadow: `0 0 0 3px ${alphaColor(readableForeground(task.color), 0.36)}, 0 0 24px 5px ${alphaColor(readableForeground(task.color), 0.46)}` } : {}) }}
                           className={`group/card cursor-pointer shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md [&_button]:cursor-pointer ${task.completed_at ? "opacity-60 saturate-75" : ""}`}
                         >
                           {task.cover_url && <div role="button" tabIndex={0} aria-label="Открыть обложку в полном размере" className="group/cover relative cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600" onClick={(event) => { event.stopPropagation(); setCoverPreview(task.cover_url ?? null); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setCoverPreview(task.cover_url ?? null); } }}>
