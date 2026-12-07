@@ -27,7 +27,7 @@ type MemberDirectory = {
 
 export type CardStickerGroup = { id: string; name: string; groupName?: string; options: Sticker[] };
 
-const popupClass = "z-40 max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-20px)] overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm text-slate-900 shadow-lg";
+const popupClass = "z-[60] max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-20px)] overflow-y-auto rounded-lg border border-slate-200 bg-white py-2 text-sm text-slate-900 shadow-lg";
 const groupPopupClass = `${popupClass} w-[280px]`;
 const assigneePopupClass = `${popupClass} w-[304px] overflow-hidden`;
 const iconActionClass = "grid size-5 shrink-0 place-items-center rounded text-slate-500 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-50";
