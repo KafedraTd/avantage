@@ -1019,6 +1019,13 @@ export default function ProjectBoardPage() {
                                 members={members}
                                 profilesById={profilesById}
                                 onManageMembers={() => setMembersOpen(true)}
+                                assigneeRoles={(userId) => {
+                                  const roles: string[] = [];
+                                  if (taskAssigneeIds(task).includes(userId)) roles.push("Исполнитель");
+                                  if (task.responsible_id === userId) roles.push("Ответственный");
+                                  for (const item of task.role_assignments ?? []) if (item.userIds?.includes(userId)) roles.push(item.role);
+                                  return roles;
+                                }}
                               />
                             </div>
                           </div>

@@ -131,6 +131,7 @@ export type Task = {
   assignee_id: string | null;
   assignee_ids?: string[];
   responsible_id: string | null;
+  role_assignments?: { role: string; userIds: string[] }[];
   color: string;
   cover_url: string | null;
   completed_at: string | null;

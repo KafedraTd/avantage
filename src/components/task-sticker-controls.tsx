@@ -310,7 +310,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   </div>;
 }
 
-function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, members, profilesById, onManageMembers, celebrating, ...actions }: StickerActions & MemberDirectory & {
+function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettings, restoreFocus, members, profilesById, onManageMembers, celebrating, assigneeRoles, ...actions }: StickerActions & MemberDirectory & {
   group: CardStickerGroup;
   sticker: Sticker;
   options: Sticker[];
@@ -318,6 +318,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   onOpenChange: (open: boolean) => void;
   restoreFocus: () => void;
   celebrating?: boolean;
+  assigneeRoles?: (userId: string) => string[];
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const openingSettings = useRef(false);
@@ -335,7 +336,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger ref={trigger} type="button" title={`${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={assignee ? `relative inline-flex rounded-full hover:ring-2 hover:ring-blue-400 ${cardButtonFocus}` : `inline-flex max-w-full rounded-lg ${cardButtonFocus}`}>
+      <Popover.Trigger ref={trigger} type="button" title={assignee && assigneeRoles ? `${sticker.name}: ${assigneeRoles(userId).join(", ") || group.name}` : `${group.name}: ${sticker.name}`} aria-label={`Стикер «${sticker.name}»`} className={assignee ? `relative inline-flex rounded-full hover:ring-2 hover:ring-blue-400 ${cardButtonFocus}` : `inline-flex max-w-full rounded-lg ${cardButtonFocus}`}>
         {assignee ? <AssigneeAvatar userId={userId} profile={profilesById.get(userId)} /> : <span className={celebrating ? "sticker-celebrate" : "inline-flex max-w-full"}><StickerChip sticker={sticker} /></span>}
       </Popover.Trigger>
       <Popover.Portal>
@@ -360,7 +361,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
 
 type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number };
 
-export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
@@ -369,6 +370,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   onDeadlineChange: (deadline: DeadlineValue) => Promise<void>;
   onCustomsDeclarationChange: (values: CustomsDeclaration[], base: CustomsDeclaration[]) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
+  assigneeRoles?: (userId: string) => string[];
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [celebratingId, setCelebratingId] = useState<string | null>(null);
@@ -493,7 +495,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         </Popover.Root>
       )}
       {attachedGroups.flatMap((group) => group.options.filter((sticker) => assignedIds.includes(sticker.id)).map((sticker) => (
-        <AttachedSticker key={sticker.id} group={group} sticker={sticker} options={group.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(group, next, assigned)} onSettings={onSettings} {...directory}
+        <AttachedSticker key={sticker.id} group={group} sticker={sticker} options={group.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(group, next, assigned)} onSettings={onSettings} assigneeRoles={assigneeRoles} {...directory}
           open={menu?.kind === "attached" && menu.stickerId === sticker.id}
           onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
           restoreFocus={() => trigger.current?.focus()}

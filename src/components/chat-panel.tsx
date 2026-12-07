@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
-import { AssigneeAvatar } from "@/components/task-sticker-controls";
-import { StickerChip } from "@/components/sticker-icon";
+import { AssigneeAvatar, TaskStickerControls } from "@/components/task-sticker-controls";
+import { taskDeadline } from "@/lib/deadlines";
+import { normalizeCustomsDeclarations, type CustomsDeclaration, type ProjectMember, type Task } from "@/lib/types";
+import { initials } from "@/lib/utils";
 import { alphaColor, readableForeground, softBackground } from "@/lib/color";
 import { CHAT_BACKGROUND_PRESETS, CHAT_THEMES, chatPatternDataUrl, getChatTheme, isDarkHex, readChatAppearance, writeChatAppearance, type ChatAppearance, type ChatThemeId } from "@/lib/chat-themes";
 
@@ -268,12 +270,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string; actor_deleted?: boolean; actor_id?: string | null }[]>([]);
   const [logFilter, setLogFilter] = useState<string>("all");
   const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[] } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
-  const [infoStickers, setInfoStickers] = useState<{ id: string; name: string; color: string; icon?: string | null; group_name?: string }[]>([]);
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
   const [newRoleName, setNewRoleName] = useState("");
-  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
   const [infoProjectId, setInfoProjectId] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
@@ -573,10 +573,6 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 }).filter((member) => member.id);
                 setViewers(list);
                 setInfoProjectId(projectId);
-                fetch(`/api/projects/${projectId}/stickers`, { cache: "no-store" })
-                  .then(async (response) => response.ok ? await response.json() as { stickers?: typeof infoStickers } : {})
-                  .then((stickersData) => { if (active) setInfoStickers(stickersData.stickers ?? []); })
-                  .catch(() => undefined);
               })
               .catch(() => undefined);
           })
@@ -657,11 +653,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     await mutateRoles((roles) => roles.filter((item) => item.role !== role));
   }
 
-  async function toggleInfoSticker(stickerId: string) {
+  async function assignInfoSticker(stickerId: string, assigned: boolean) {
     if (target?.kind !== "task" || !taskInfo) return;
     const current = taskInfo.sticker_ids ?? [];
-    const assigned = !current.includes(stickerId);
-    const next = assigned ? [...current, stickerId] : current.filter((id) => id !== stickerId);
+    const next = assigned ? [...new Set([...current, stickerId])] : current.filter((id) => id !== stickerId);
     setTaskInfo({ ...taskInfo, sticker_ids: next });
     await fetch(`/api/tasks/${target.taskId}/stickers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stickerId, assigned }) }).catch(() => undefined);
   }
@@ -958,7 +953,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 return <div key={role} className="flex items-center gap-1.5">
                   <span className="shrink-0 text-slate-700">{role}:</span>
                   <span className="flex items-center">
-                    {userIds.length ? userIds.map((id, index) => <span key={id} title={viewers.find((v) => v.id === id)?.name ?? "Участник"} style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</span>) : <span className="text-slate-400">—</span>}
+                    {userIds.length ? userIds.map((id, index) => <button key={id} type="button" title={`${viewers.find((v) => v.id === id)?.name ?? "Участник"} — изменить`} aria-label={`Изменить назначение: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="cursor-pointer rounded-full hover:ring-2 hover:ring-blue-400" style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</button>) : <span className="text-slate-400">—</span>}
                   </span>
                   <span className="relative">
                     <button type="button" aria-label={`Назначить: ${role}`} title={`Назначить: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="grid size-5 cursor-pointer place-items-center rounded-full border border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600">
@@ -967,7 +962,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                     {rolePickerOpen === role ? <div className="absolute left-0 top-full z-30 mt-1 max-h-48 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
                       {userIds.filter((id) => !viewers.some((v) => v.id === id)).map((id) => {
                         const profile = profilesById.get(id);
-                        return <button key={id} type="button" onClick={() => void toggleRoleUser(role, id)} className="flex w-full cursor-pointer items-center gap-2 bg-blue-50 px-2.5 py-1.5 text-left text-xs text-blue-800 hover:bg-slate-100">
+                        return <button key={id} type="button" onClick={() => { void toggleRoleUser(role, id); setRolePickerOpen(null); }} className="flex w-full cursor-pointer items-center gap-2 bg-blue-50 px-2.5 py-1.5 text-left text-xs text-blue-800 hover:bg-slate-100">
                           {infoAvatar(id, "size-5 text-[8px]")}
                           <span className="min-w-0 flex-1 truncate">{profile?.full_name ?? profile?.email ?? "Участник вне проекта"}</span>
                           <Check className="size-3.5 shrink-0 text-blue-600" />
@@ -975,7 +970,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                       })}
                       {viewers.map((viewer) => {
                         const selected = userIds.includes(viewer.id);
-                        return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id); if (role === "Ответственный") setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
+                        return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id); setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
                           {infoAvatar(viewer.id, "size-5 text-[8px]")}
                           <span className="min-w-0 flex-1 truncate">{viewer.name}</span>
                           {selected ? <Check className="size-3.5 shrink-0 text-blue-600" /> : null}
@@ -991,33 +986,39 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 <input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(); } }} maxLength={60} placeholder="Новая роль (например, Контролёр)" className="h-6 w-44 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
                 <button type="button" disabled={!newRoleName.trim()} onClick={() => void addCustomRole()} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Plus className="size-3" />Добавить роль</button>
               </div>
-              <div className="pt-1">
+              <div className="group/card pt-1" data-testid="info-stickers">
                 <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Стикеры</p>
-                <div className="flex flex-wrap items-center gap-1">
-                  {(taskInfo?.sticker_ids ?? []).map((stickerId) => {
-                    const sticker = infoStickers.find((item) => item.id === stickerId);
-                    if (!sticker) return null;
-                    return <span key={stickerId} className="group/stk relative inline-flex">
-                      <StickerChip sticker={sticker as never} />
-                      <button type="button" aria-label={`Снять стикер`} title={`Снять стикер`} onClick={() => void toggleInfoSticker(stickerId)} className="absolute -right-1 -top-1 hidden size-3.5 cursor-pointer place-items-center rounded-full bg-slate-600 text-white group-hover/stk:grid"><X className="size-2" /></button>
-                    </span>;
-                  })}
-                  <span className="relative">
-                    <button type="button" aria-label="Добавить стикер" onClick={() => setStickerPickerOpen((v) => !v)} className="flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600">
-                      <Plus className="size-3" />Добавить стикер
-                    </button>
-                    {stickerPickerOpen ? <div className="absolute left-0 top-full z-30 mt-1 max-h-52 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                      {infoStickers.map((sticker) => {
-                        const selected = (taskInfo?.sticker_ids ?? []).includes(sticker.id);
-                        return <button key={sticker.id} type="button" onClick={() => void toggleInfoSticker(sticker.id)} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-slate-100", selected && "bg-blue-50")}>
-                          <StickerChip sticker={sticker as never} />
-                          {selected ? <Check className="ml-auto size-3.5 shrink-0 text-blue-600" /> : null}
-                        </button>;
-                      })}
-                      {infoStickers.length === 0 ? <p className="px-2.5 py-1.5 text-xs text-slate-400">Стикеров нет — создайте их в настройках доски</p> : null}
-                    </div> : null}
-                  </span>
-                </div>
+                {taskInfo ? <div className="flex flex-wrap items-center gap-1">
+                  <TaskStickerControls
+                    groups={cardStickerGroups}
+                    hidden={[]}
+                    deadline={taskDeadline(taskInfo as unknown as Task)}
+                    customsDeclarations={normalizeCustomsDeclarations(taskInfo.customs_declaration)}
+                    completed={Boolean(taskInfo.completed_at)}
+                    onDeadlineChange={async (deadline) => { await patchTaskInfo({ deadline }); }}
+                    onCustomsDeclarationChange={async (values: CustomsDeclaration[], base: CustomsDeclaration[]) => { await patchTaskInfo({ customsDeclarations: values, customsDeclarationsBase: base }); }}
+                    assignedIds={[...(taskInfo.sticker_ids ?? []), ...(taskInfo.assignee_ids ?? []).map((id) => `assignee:${id}`), ...(taskInfo.priority ? [`priority:${taskInfo.priority}`] : [])]}
+                    onChange={async (group, sticker, assigned) => {
+                      if (group.id === "assignee") {
+                        const userId = sticker.id.slice("assignee:".length);
+                        const current = taskInfo.assignee_ids ?? [];
+                        const next = assigned ? [...new Set([...current, userId])] : current.filter((id) => id !== userId);
+                        setTaskInfo((c) => c ? { ...c, assignee_ids: next } : c);
+                        await patchTaskInfo({ assigneeIds: next });
+                        return;
+                      }
+                      if (group.id === "priority") {
+                        const next = assigned ? sticker.id.slice("priority:".length) : null;
+                        setTaskInfo((c) => c ? { ...c, priority: next } : c);
+                        await patchTaskInfo({ priority: next });
+                        return;
+                      }
+                      await assignInfoSticker(sticker.id, assigned);
+                    }}
+                    members={viewers.map((v) => ({ project_id: infoProjectId ?? "", user_id: v.id, role: v.role as ProjectMember["role"], department: "", created_at: "" }))}
+                    profilesById={profilesById}
+                  />
+                </div> : null}
               </div>
             </div> : null}
           </div>
@@ -1062,7 +1063,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 <p className="mb-1 mt-2 text-center text-xs font-medium text-slate-400">{day}</p>
                 <div className="space-y-1.5">
                   {events.map((event) => <div key={event.id} className="rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm shadow-sm">
-                    {(event as { actor_deleted?: boolean }).actor_deleted ? <span className="mr-1 inline-grid size-5 place-items-center rounded-full bg-slate-300 align-[-4px] text-[8px] font-semibold text-white" title="Пользователь удалён">?</span> : event.actor_id ? <span className="mr-1 inline-flex align-[-4px]"><AssigneeAvatar userId={event.actor_id} profile={profilesById.get(event.actor_id)} className="size-5 text-[8px]" /></span> : null}
+                    {(event as { actor_deleted?: boolean }).actor_deleted ? <span className="mr-1 inline-grid size-5 place-items-center rounded-full border border-white bg-slate-400 align-[-4px] text-[8px] font-semibold text-white opacity-70 shadow-sm" title={`${event.actor} — пользователь удалён`}>{initials(event.actor, null) || "?"}</span> : event.actor_id ? <span className="mr-1 inline-flex align-[-4px]"><AssigneeAvatar userId={event.actor_id} profile={profilesById.get(event.actor_id)} className="size-5 text-[8px]" /></span> : null}
                     <span className="font-medium text-slate-800">{(event as { actor_deleted?: boolean }).actor_deleted ? "Удалённый участник" : event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
                     <span className="text-slate-600">{event.detail || event.action}</span>
                     <span className="mt-0.5 block text-xs text-slate-400">{new Date(event.created_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
