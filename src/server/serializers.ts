@@ -129,6 +129,7 @@ export function serializeTask(task: Task & { assignees?: { userId: string }[] })
     due_time_zone: task.dueTimeZone,
     reminder_minutes: task.reminderMinutes,
     customs_declaration: task.customsDeclaration,
+    role_assignments: Array.isArray(task.roleAssignments) ? task.roleAssignments : [],
     assignee_id: task.assigneeId,
     assignee_ids: task.assignees?.map((assignee) => assignee.userId) ?? (task.assigneeId ? [task.assigneeId] : []),
     responsible_id: task.responsibleId,

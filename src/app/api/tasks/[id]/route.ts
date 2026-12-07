@@ -49,6 +49,7 @@ const updateSchema = z.object({
   position: z.number().int().min(0).optional(),
   customsDeclaration: customsDeclarationSchema.nullable().optional(),
   customsDeclarations: z.array(customsDeclarationSchema).max(30).optional(),
+  roleAssignments: z.array(z.object({ role: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(30) })).max(20).optional(),
   customsDeclarationsBase: z.array(customsDeclarationSchema).max(30).optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
@@ -173,6 +174,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.color !== undefined) data.color = input.color;
     if (input.coverUrl !== undefined) data.coverUrl = input.coverUrl;
     if (input.completed !== undefined) data.completedAt = input.completed ? new Date() : null;
+    if (input.roleAssignments !== undefined) (data as { roleAssignments?: unknown }).roleAssignments = input.roleAssignments;
     if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
     if (input.columnId !== undefined) data.columnId = input.columnId;
     if (input.position !== undefined) data.position = input.position;
@@ -277,6 +279,9 @@ export async function PATCH(request: Request, { params }: Context) {
     }
     if (input.deadline !== undefined) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "deadline", input.deadline ? "изменил дедлайн задачи" : "убрал дедлайн задачи");
+    }
+    if (input.roleAssignments !== undefined) {
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "roles", "изменил роли и назначения в задаче");
     }
     if ((input.assigneeIds !== undefined || input.assigneeId !== undefined)) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "assignees", "изменил исполнителей задачи");

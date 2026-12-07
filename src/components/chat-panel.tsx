@@ -1,13 +1,15 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote} from "lucide-react";
+import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote, Plus, Check} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
+import { AssigneeAvatar } from "@/components/task-sticker-controls";
+import { StickerChip } from "@/components/sticker-icon";
 import { alphaColor, readableForeground, softBackground } from "@/lib/color";
 import { CHAT_BACKGROUND_PRESETS, CHAT_THEMES, chatPatternDataUrl, getChatTheme, isDarkHex, readChatAppearance, writeChatAppearance, type ChatAppearance, type ChatThemeId } from "@/lib/chat-themes";
 
@@ -230,9 +232,12 @@ function sanitizeDescriptionHtml(html: string): string {
   return doc.body.innerHTML;
 }
 
-function FragmentRow({ name, reason }: { name: string; reason: string }) {
+function FragmentRow({ name, reason, userId, profilesById }: { name: string; reason: string; userId?: string; profilesById?: Map<string, Profile> }) {
   return <>
-    <span className="truncate text-slate-700">{name}</span>
+    <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
+      {userId ? <AssigneeAvatar userId={userId} profile={profilesById?.get(userId)} className="size-5 text-[8px]" /> : null}
+      <span className="truncate">{name}</span>
+    </span>
     <span className="text-slate-500">{reason}</span>
   </>;
 }
@@ -260,11 +265,16 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [descEditing, setDescEditing] = useState(false);
   const [descDraft, setDescDraft] = useState<string | null>(null);
   const descEditorRef = useRef<HTMLDivElement | null>(null);
-  const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string }[]>([]);
+  const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string; actor_deleted?: boolean; actor_id?: string | null }[]>([]);
   const [logFilter, setLogFilter] = useState<string>("all");
   const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[] } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
+  const [infoStickers, setInfoStickers] = useState<{ id: string; name: string; color: string; icon?: string | null; group_name?: string }[]>([]);
+  const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
+  const [newRoleName, setNewRoleName] = useState("");
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const [infoProjectId, setInfoProjectId] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
@@ -562,6 +572,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   return { id: uid, name: (member as { full_name?: string | null }).full_name ?? (member as { email?: string | null }).email ?? profile?.full_name ?? profile?.email ?? "Участник", role: member.role ?? "member" };
                 }).filter((member) => member.id);
                 setViewers(list);
+                setInfoProjectId(projectId);
+                fetch(`/api/projects/${projectId}/stickers`, { cache: "no-store" })
+                  .then(async (response) => response.ok ? await response.json() as { stickers?: typeof infoStickers } : {})
+                  .then((stickersData) => { if (active) setInfoStickers(stickersData.stickers ?? []); })
+                  .catch(() => undefined);
               })
               .catch(() => undefined);
           })
@@ -570,6 +585,81 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     }
     return () => { active = false; };
   }, [open, chatKey, panelTab, descriptionLoaded]);
+
+  async function patchTaskInfo(body: Record<string, unknown>) {
+    if (target?.kind !== "task") return;
+    const response = await fetch(`/api/tasks/${target.taskId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    if (response?.ok) {
+      const data = await response.json() as { task?: Record<string, unknown> };
+      if (data.task) setTaskInfo((current) => ({ ...(current ?? {}), ...(data.task as object) }));
+    }
+  }
+
+  function roleUserIds(role: string): string[] {
+    if (role === "Исполнители") return taskInfo?.assignee_ids ?? [];
+    if (role === "Ответственный") return taskInfo?.responsible_id ? [taskInfo.responsible_id] : [];
+    return taskInfo?.role_assignments?.find((item) => item.role === role)?.userIds ?? [];
+  }
+
+  async function toggleRoleUser(role: string, userId: string) {
+    if (!taskInfo) return;
+    if (role === "Исполнители") {
+      const current = taskInfo.assignee_ids ?? [];
+      const next = current.includes(userId) ? current.filter((id) => id !== userId) : [...current, userId];
+      setTaskInfo({ ...taskInfo, assignee_ids: next });
+      await patchTaskInfo({ assigneeIds: next });
+      return;
+    }
+    if (role === "Ответственный") {
+      const next = taskInfo.responsible_id === userId ? null : userId;
+      setTaskInfo({ ...taskInfo, responsible_id: next });
+      await patchTaskInfo({ responsibleId: next });
+      return;
+    }
+    const roles = [...(taskInfo.role_assignments ?? [])];
+    const index = roles.findIndex((item) => item.role === role);
+    if (index >= 0) {
+      const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
+      roles[index] = { ...roles[index], userIds };
+    } else {
+      roles.push({ role, userIds: [userId] });
+    }
+    setTaskInfo({ ...taskInfo, role_assignments: roles });
+    await patchTaskInfo({ roleAssignments: roles });
+  }
+
+  async function addCustomRole() {
+    const role = newRoleName.trim();
+    if (!role || !taskInfo) return;
+    if (role !== "Исполнители" && role !== "Ответственный" && !(taskInfo.role_assignments ?? []).some((item) => item.role === role)) {
+      const roles = [...(taskInfo.role_assignments ?? []), { role, userIds: [] }];
+      setTaskInfo({ ...taskInfo, role_assignments: roles });
+      await patchTaskInfo({ roleAssignments: roles });
+    }
+    setNewRoleName("");
+  }
+
+  async function removeCustomRole(role: string) {
+    if (!taskInfo) return;
+    const roles = (taskInfo.role_assignments ?? []).filter((item) => item.role !== role);
+    setTaskInfo({ ...taskInfo, role_assignments: roles });
+    await patchTaskInfo({ roleAssignments: roles });
+  }
+
+  async function toggleInfoSticker(stickerId: string) {
+    if (target?.kind !== "task" || !taskInfo) return;
+    const current = taskInfo.sticker_ids ?? [];
+    const assigned = !current.includes(stickerId);
+    const next = assigned ? [...current, stickerId] : current.filter((id) => id !== stickerId);
+    setTaskInfo({ ...taskInfo, sticker_ids: next });
+    await fetch(`/api/tasks/${target.taskId}/stickers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stickerId, assigned }) }).catch(() => undefined);
+  }
+
+  function infoAvatar(userId: string, cls?: string) {
+    const viewer = viewers.find((v) => v.id === userId);
+    const profile = profilesById.get(userId) ?? (viewer ? { id: userId, full_name: viewer.name, email: null, avatar_url: null, created_at: "" } : undefined);
+    return <AssigneeAvatar key={userId} userId={userId} profile={profile} className={cls} />;
+  }
 
   async function saveDescription() {
     if (!chatKey || descriptionSaving) return;
@@ -850,11 +940,66 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             </button>
             {logSections.info ? <div className="space-y-2 px-3 pb-3 text-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Автор и исполнители</p>
-              {taskInfo?.created_by ? <p className="text-slate-700">Автор: <span className="text-slate-500">{taskInfo.created_by === currentUserId ? "Вы" : profilesById.get(taskInfo.created_by)?.full_name ?? viewers.find((v) => v.id === taskInfo.created_by)?.name ?? "Участник"}</span></p> : null}
-              {taskInfo?.created_at ? <p className="text-slate-700">Создано: <span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></p> : null}
-              <p className="text-slate-700">Исполнители: <span className="text-slate-500">{taskInfo?.assignee_ids?.length ? taskInfo.assignee_ids.map((id) => id === currentUserId ? "Вы" : profilesById.get(id)?.full_name ?? viewers.find((v) => v.id === id)?.name ?? "Участник").join(", ") : "—"}</span></p>
-              <p className="text-slate-700">Ответственный: <span className="text-slate-500">{taskInfo?.responsible_id ? (taskInfo.responsible_id === currentUserId ? "Вы" : profilesById.get(taskInfo.responsible_id)?.full_name ?? viewers.find((v) => v.id === taskInfo.responsible_id)?.name ?? "Участник") : "—"}</span></p>
-              {taskInfo?.priority ? <p className="text-slate-700">Приоритет: <span className="text-slate-500">{{ low: "Низкий", medium: "Средний", high: "Высокий", urgent: "Срочный" }[taskInfo.priority] ?? taskInfo.priority}</span></p> : null}
+              {taskInfo?.created_at ? <div className="flex items-center gap-1.5 text-slate-700"><span>Создано:</span>{taskInfo.created_by ? <span title="Автор">{infoAvatar(taskInfo.created_by, "size-5 text-[8px]")}</span> : null}<span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div> : null}
+              {["Исполнители", "Ответственный", ...(taskInfo?.role_assignments ?? []).map((item) => item.role)].map((role) => {
+                const userIds = roleUserIds(role);
+                const isCustom = role !== "Исполнители" && role !== "Ответственный";
+                return <div key={role} className="flex items-center gap-1.5">
+                  <span className="shrink-0 text-slate-700">{role}:</span>
+                  <span className="flex items-center">
+                    {userIds.length ? userIds.map((id, index) => <span key={id} title={viewers.find((v) => v.id === id)?.name ?? "Участник"} style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</span>) : <span className="text-slate-400">—</span>}
+                  </span>
+                  <span className="relative">
+                    <button type="button" aria-label={`Назначить: ${role}`} title={`Назначить: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="grid size-5 cursor-pointer place-items-center rounded-full border border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600">
+                      <Plus className="size-3" />
+                    </button>
+                    {rolePickerOpen === role ? <div className="absolute left-0 top-full z-30 mt-1 max-h-48 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                      {viewers.map((viewer) => {
+                        const selected = userIds.includes(viewer.id);
+                        return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id); if (role === "Ответственный") setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
+                          {infoAvatar(viewer.id, "size-5 text-[8px]")}
+                          <span className="min-w-0 flex-1 truncate">{viewer.name}</span>
+                          {selected ? <Check className="size-3.5 shrink-0 text-blue-600" /> : null}
+                        </button>;
+                      })}
+                      {viewers.length === 0 ? <p className="px-2.5 py-1.5 text-xs text-slate-400">Нет участников</p> : null}
+                    </div> : null}
+                  </span>
+                  {isCustom ? <button type="button" aria-label={`Удалить роль «${role}»`} title={`Удалить роль`} onClick={() => void removeCustomRole(role)} className="cursor-pointer rounded p-0.5 text-slate-300 hover:text-red-500"><X className="size-3" /></button> : null}
+                </div>;
+              })}
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(); } }} placeholder="Новая роль (например, Контролёр)" className="h-6 w-44 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
+                <button type="button" disabled={!newRoleName.trim()} onClick={() => void addCustomRole()} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Plus className="size-3" />Добавить роль</button>
+              </div>
+              <div className="pt-1">
+                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Стикеры</p>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(taskInfo?.sticker_ids ?? []).map((stickerId) => {
+                    const sticker = infoStickers.find((item) => item.id === stickerId);
+                    if (!sticker) return null;
+                    return <span key={stickerId} className="group/stk relative inline-flex">
+                      <StickerChip sticker={sticker as never} />
+                      <button type="button" aria-label={`Снять стикер`} title={`Снять стикер`} onClick={() => void toggleInfoSticker(stickerId)} className="absolute -right-1 -top-1 hidden size-3.5 cursor-pointer place-items-center rounded-full bg-slate-600 text-white group-hover/stk:grid"><X className="size-2" /></button>
+                    </span>;
+                  })}
+                  <span className="relative">
+                    <button type="button" aria-label="Добавить стикер" onClick={() => setStickerPickerOpen((v) => !v)} className="flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600">
+                      <Plus className="size-3" />Добавить стикер
+                    </button>
+                    {stickerPickerOpen ? <div className="absolute left-0 top-full z-30 mt-1 max-h-52 w-52 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                      {infoStickers.map((sticker) => {
+                        const selected = (taskInfo?.sticker_ids ?? []).includes(sticker.id);
+                        return <button key={sticker.id} type="button" onClick={() => void toggleInfoSticker(sticker.id)} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-slate-100", selected && "bg-blue-50")}>
+                          <StickerChip sticker={sticker as never} />
+                          {selected ? <Check className="ml-auto size-3.5 shrink-0 text-blue-600" /> : null}
+                        </button>;
+                      })}
+                      {infoStickers.length === 0 ? <p className="px-2.5 py-1.5 text-xs text-slate-400">Стикеров нет — создайте их в настройках доски</p> : null}
+                    </div> : null}
+                  </span>
+                </div>
+              </div>
             </div> : null}
           </div>
           <div className="mb-2 rounded-xl border border-slate-200 bg-white/90 shadow-sm">
@@ -866,7 +1011,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
               <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
                 <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Имя пользователя</span>
                 <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Причина</span>
-                {viewers.map((viewer) => <FragmentRow key={viewer.id} name={viewer.id === currentUserId ? `Вы (${viewer.name})` : viewer.name} reason={{ owner: "Владелец", manager: "Менеджер", admin: "Администратор", member: "Участник" }[viewer.role] ?? "Участник"} />)}
+                {viewers.map((viewer) => <FragmentRow key={viewer.id} userId={viewer.id} profilesById={profilesById} name={viewer.id === currentUserId ? `Вы (${viewer.name})` : viewer.name} reason={{ owner: "Владелец", manager: "Менеджер", admin: "Администратор", member: "Участник" }[viewer.role] ?? "Участник"} />)}
                 {viewers.length === 0 ? <span className="col-span-2 text-sm text-slate-400">Участники проекта</span> : null}
               </div>
             </div> : null}
@@ -898,7 +1043,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 <p className="mb-1 mt-2 text-center text-xs font-medium text-slate-400">{day}</p>
                 <div className="space-y-1.5">
                   {events.map((event) => <div key={event.id} className="rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm shadow-sm">
-                    <span className="font-medium text-slate-800">{event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
+                    {(event as { actor_deleted?: boolean }).actor_deleted ? <span className="mr-1 inline-grid size-5 place-items-center rounded-full bg-slate-300 align-[-4px] text-[8px] font-semibold text-white" title="Пользователь удалён">?</span> : event.actor_id ? <span className="mr-1 inline-flex align-[-4px]"><AssigneeAvatar userId={event.actor_id} profile={profilesById.get(event.actor_id)} className="size-5 text-[8px]" /></span> : null}
+                    <span className="font-medium text-slate-800">{(event as { actor_deleted?: boolean }).actor_deleted ? "Удалённый участник" : event.own ? "Вы" : event.actor || "Участник"}</span>{" "}
                     <span className="text-slate-600">{event.detail || event.action}</span>
                     <span className="mt-0.5 block text-xs text-slate-400">{new Date(event.created_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
                   </div>)}
