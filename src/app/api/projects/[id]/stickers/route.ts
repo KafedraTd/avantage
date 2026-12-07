@@ -19,6 +19,20 @@ const schema = z.object({
   inheritIcon: z.boolean().default(false),
 });
 
+export async function GET(_request: Request, { params }: Context) {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    const { id } = await params;
+    const membership = await requireMembership(id, user.id);
+    if (!membership) return badRequest("Нет доступа к проекту", 403);
+    const stickers = await prisma.sticker.findMany({ where: { projectId: id }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
+    return NextResponse.json({ stickers: stickers.map(serializeSticker) });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить стикеры");
+  }
+}
+
 export async function POST(request: Request, { params }: Context) {
   try {
     const user = await requireUser();

@@ -616,34 +616,48 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       await patchTaskInfo({ responsibleId: next });
       return;
     }
-    const roles = [...(taskInfo.role_assignments ?? [])];
-    const index = roles.findIndex((item) => item.role === role);
-    if (index >= 0) {
-      const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
-      roles[index] = { ...roles[index], userIds };
-    } else {
-      roles.push({ role, userIds: [userId] });
+    await mutateRoles((roles) => {
+      const index = roles.findIndex((item) => item.role === role);
+      if (index >= 0) {
+        const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
+        roles[index] = { ...roles[index], userIds };
+      } else {
+        roles.push({ role, userIds: [userId] });
+      }
+      return roles;
+    });
+  }
+
+  async function fetchFreshRoles(): Promise<{ role: string; userIds: string[] }[]> {
+    if (target?.kind !== "task") return taskInfo?.role_assignments ?? [];
+    const response = await fetch(`/api/tasks/${target.taskId}`, { cache: "no-store" }).catch(() => null);
+    if (response?.ok) {
+      const data = await response.json() as { task?: Record<string, unknown> };
+      const fresh = data.task?.role_assignments;
+      if (Array.isArray(fresh)) return (fresh as { role: string; userIds: string[] }[]).map((item) => ({ ...item, userIds: [...item.userIds] }));
     }
-    setTaskInfo({ ...taskInfo, role_assignments: roles });
+    return (taskInfo?.role_assignments ?? []).map((item) => ({ ...item, userIds: [...item.userIds] }));
+  }
+
+  async function mutateRoles(mutate: (roles: { role: string; userIds: string[] }[]) => { role: string; userIds: string[] }[]) {
+    const roles = mutate(await fetchFreshRoles());
+    setTaskInfo((current) => current ? { ...current, role_assignments: roles } : current);
     await patchTaskInfo({ roleAssignments: roles });
   }
 
   async function addCustomRole() {
     const role = newRoleName.trim();
     if (!role || !taskInfo) return;
+    if (role.length > 60) { window.alert("Название роли не должно превышать 60 символов"); return; }
     if (role !== "Исполнители" && role !== "Ответственный" && !(taskInfo.role_assignments ?? []).some((item) => item.role === role)) {
-      const roles = [...(taskInfo.role_assignments ?? []), { role, userIds: [] }];
-      setTaskInfo({ ...taskInfo, role_assignments: roles });
-      await patchTaskInfo({ roleAssignments: roles });
+      await mutateRoles((roles) => roles.some((item) => item.role === role) ? roles : [...roles, { role, userIds: [] }]);
     }
     setNewRoleName("");
   }
 
   async function removeCustomRole(role: string) {
     if (!taskInfo) return;
-    const roles = (taskInfo.role_assignments ?? []).filter((item) => item.role !== role);
-    setTaskInfo({ ...taskInfo, role_assignments: roles });
-    await patchTaskInfo({ roleAssignments: roles });
+    await mutateRoles((roles) => roles.filter((item) => item.role !== role));
   }
 
   async function toggleInfoSticker(stickerId: string) {
@@ -954,6 +968,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                       <Plus className="size-3" />
                     </button>
                     {rolePickerOpen === role ? <div className="absolute left-0 top-full z-30 mt-1 max-h-48 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                      {userIds.filter((id) => !viewers.some((v) => v.id === id)).map((id) => {
+                        const profile = profilesById.get(id);
+                        return <button key={id} type="button" onClick={() => void toggleRoleUser(role, id)} className="flex w-full cursor-pointer items-center gap-2 bg-blue-50 px-2.5 py-1.5 text-left text-xs text-blue-800 hover:bg-slate-100">
+                          {infoAvatar(id, "size-5 text-[8px]")}
+                          <span className="min-w-0 flex-1 truncate">{profile?.full_name ?? profile?.email ?? "Участник вне проекта"}</span>
+                          <Check className="size-3.5 shrink-0 text-blue-600" />
+                        </button>;
+                      })}
                       {viewers.map((viewer) => {
                         const selected = userIds.includes(viewer.id);
                         return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id); if (role === "Ответственный") setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
@@ -969,7 +991,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 </div>;
               })}
               <div className="flex items-center gap-1.5 pt-0.5">
-                <input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(); } }} placeholder="Новая роль (например, Контролёр)" className="h-6 w-44 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
+                <input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(); } }} maxLength={60} placeholder="Новая роль (например, Контролёр)" className="h-6 w-44 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
                 <button type="button" disabled={!newRoleName.trim()} onClick={() => void addCustomRole()} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Plus className="size-3" />Добавить роль</button>
               </div>
               <div className="pt-1">
