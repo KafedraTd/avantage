@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
 import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote, Plus, Check} from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
@@ -10,6 +10,7 @@ import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
 import { AssigneeAvatar, TaskStickerControls } from "@/components/task-sticker-controls";
 import { taskDeadline } from "@/lib/deadlines";
+import { buildStickerFilters } from "@/lib/sticker-filters";
 import { normalizeCustomsDeclarations, type CustomsDeclaration, type ProjectMember, type Task } from "@/lib/types";
 import { initials } from "@/lib/utils";
 import { alphaColor, readableForeground, softBackground } from "@/lib/color";
@@ -275,6 +276,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
   const [newRoleName, setNewRoleName] = useState("");
   const [infoProjectId, setInfoProjectId] = useState<string | null>(null);
+  const [infoMemberRows, setInfoMemberRows] = useState<{ user_id: string; role: string; department?: string; full_name?: string | null; email?: string | null; avatar_url?: string | null }[]>([]);
+  const [infoStickerRows, setInfoStickerRows] = useState<Sticker[] | null>(null);
   const [subscribed, setSubscribed] = useState(true);
   const [favorite, setFavorite] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
@@ -573,6 +576,12 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 }).filter((member) => member.id);
                 setViewers(list);
                 setInfoProjectId(projectId);
+                setInfoMemberRows((membersData.members ?? []) as { user_id: string; role: string; department?: string; full_name?: string | null; email?: string | null; avatar_url?: string | null }[]);
+                setInfoStickerRows(null);
+                fetch(`/api/projects/${projectId}/stickers`, { cache: "no-store" })
+                  .then(async (response) => response.ok ? await response.json() as { stickers?: Sticker[] } : {})
+                  .then((stickersData) => { if (active) setInfoStickerRows(stickersData.stickers ?? []); })
+                  .catch(() => undefined);
               })
               .catch(() => undefined);
           })
@@ -582,13 +591,32 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     return () => { active = false; };
   }, [open, chatKey, panelTab, descriptionLoaded]);
 
+  const infoProfiles = useMemo<Profile[]>(() => infoMemberRows.map((member) => ({ id: member.user_id, email: member.email ?? null, full_name: member.full_name ?? null, avatar_url: member.avatar_url ?? null, created_at: "" })), [infoMemberRows]);
+  const effectiveStickerGroups = useMemo<CardStickerGroup[]>(() => {
+    if (!infoStickerRows) return cardStickerGroups;
+    return buildStickerFilters(infoStickerRows, infoProfiles).filter((filter) => filter.id !== "deadline").map((filter) => ({
+      id: filter.id,
+      name: filter.name,
+      groupName: filter.groupName,
+      options: filter.options.filter((option) => option.id !== "assignee:none" && option.id !== "priority:none").map((option, position) => option.sticker ?? {
+        id: option.id,
+        project_id: infoProjectId ?? "",
+        name: option.label,
+        color: option.color ?? "#e0f2fe",
+        icon: filter.id === "assignee" ? "users" : filter.id === "priority" ? "chart" : "flag",
+        group_name: filter.name,
+        position,
+      }),
+    }));
+  }, [infoStickerRows, infoProfiles, cardStickerGroups, infoProjectId]);
+  const infoMembersFull = useMemo<ProjectMember[]>(() => infoMemberRows.map((member) => ({ project_id: infoProjectId ?? "", user_id: member.user_id, role: member.role as ProjectMember["role"], department: member.department ?? "", created_at: "" })), [infoMemberRows, infoProjectId]);
+
   async function patchTaskInfo(body: Record<string, unknown>) {
     if (target?.kind !== "task") return;
     const response = await fetch(`/api/tasks/${target.taskId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (response?.ok) {
-      const data = await response.json() as { task?: Record<string, unknown> };
-      if (data.task) setTaskInfo((current) => ({ ...(current ?? {}), ...(data.task as object) }));
-    }
+    if (!response || !response.ok) throw new Error("Не удалось сохранить изменения задачи");
+    const data = await response.json() as { task?: Record<string, unknown> };
+    if (data.task) setTaskInfo((current) => ({ ...(current ?? {}), ...(data.task as object) }));
   }
 
   function roleUserIds(role: string): string[] {
@@ -603,13 +631,13 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       const current = taskInfo.assignee_ids ?? [];
       const next = current.includes(userId) ? current.filter((id) => id !== userId) : [...current, userId];
       setTaskInfo({ ...taskInfo, assignee_ids: next });
-      await patchTaskInfo({ assigneeIds: next });
+      await patchTaskInfo({ assigneeIds: next }).catch(() => undefined);
       return;
     }
     if (role === "Ответственный") {
       const next = taskInfo.responsible_id === userId ? null : userId;
       setTaskInfo({ ...taskInfo, responsible_id: next });
-      await patchTaskInfo({ responsibleId: next });
+      await patchTaskInfo({ responsibleId: next }).catch(() => undefined);
       return;
     }
     await mutateRoles((roles) => {
@@ -635,7 +663,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   async function mutateRoles(mutate: (roles: { role: string; userIds: string[] }[]) => { role: string; userIds: string[] }[]) {
     const roles = mutate(await fetchFreshRoles());
     setTaskInfo((current) => current ? { ...current, role_assignments: roles } : current);
-    await patchTaskInfo({ roleAssignments: roles });
+    await patchTaskInfo({ roleAssignments: roles }).catch(() => undefined);
   }
 
   async function addCustomRole() {
@@ -990,7 +1018,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                 <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Стикеры</p>
                 {taskInfo ? <div className="flex flex-wrap items-center gap-1">
                   <TaskStickerControls
-                    groups={cardStickerGroups}
+                    groups={effectiveStickerGroups}
                     hidden={[]}
                     deadline={taskDeadline(taskInfo as unknown as Task)}
                     customsDeclarations={normalizeCustomsDeclarations(taskInfo.customs_declaration)}
@@ -1015,8 +1043,8 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                       }
                       await assignInfoSticker(sticker.id, assigned);
                     }}
-                    members={viewers.map((v) => ({ project_id: infoProjectId ?? "", user_id: v.id, role: v.role as ProjectMember["role"], department: "", created_at: "" }))}
-                    profilesById={profilesById}
+                    members={infoMembersFull}
+                    profilesById={infoProfiles.length ? new Map([...profilesById, ...infoProfiles.map((profile) => [profile.id, profile] as const)]) : profilesById}
                   />
                 </div> : null}
               </div>
