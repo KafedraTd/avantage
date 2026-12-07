@@ -570,7 +570,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         <div className="isolate ml-auto flex flex-row-reverse items-center self-end pl-2 -space-x-1.5">
           {assignedAssignees.map((sticker, index) => (
             <span key={sticker.id} className="relative inline-flex" style={{ zIndex: assignedAssignees.length - index }}>
-              <AttachedSticker group={assigneeGroup} sticker={sticker} options={assigneeGroup.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(assigneeGroup, next, assigned)} onSettings={onSettings} {...directory}
+              <AttachedSticker group={assigneeGroup} sticker={sticker} options={assigneeGroup.options} assignedIds={assignedIds} onChange={(next, assigned) => changeSticker(assigneeGroup, next, assigned)} onSettings={onSettings} assigneeRoles={assigneeRoles} {...directory}
                 open={menu?.kind === "attached" && menu.stickerId === sticker.id}
                 onOpenChange={(open) => setMenu((current) => open ? { kind: "attached", stickerId: sticker.id } : current?.kind === "attached" && current.stickerId === sticker.id ? null : current)}
                 restoreFocus={() => trigger.current?.focus()}
