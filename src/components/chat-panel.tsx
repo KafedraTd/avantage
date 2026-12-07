@@ -618,12 +618,9 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     }
     await mutateRoles((roles) => {
       const index = roles.findIndex((item) => item.role === role);
-      if (index >= 0) {
-        const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
-        roles[index] = { ...roles[index], userIds };
-      } else {
-        roles.push({ role, userIds: [userId] });
-      }
+      if (index < 0) return roles;
+      const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
+      roles[index] = { ...roles[index], userIds };
       return roles;
     });
   }

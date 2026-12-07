@@ -42,6 +42,7 @@ export async function GET(_request: Request, { params }: Context) {
       tasks: tasks.map((task) => {
         const publicTask = { ...serializeTask(task), sticker_ids: task.stickers.map((item) => item.stickerId) };
         delete (publicTask as { customs_declaration?: unknown }).customs_declaration;
+        delete (publicTask as { role_assignments?: unknown }).role_assignments;
         return publicTask;
       }),
       stickers: visibleStickers.map(serializeSticker),
