@@ -589,7 +589,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       }
     }
     return () => { active = false; };
-  }, [open, chatKey, panelTab, descriptionLoaded]);
+  }, [open, chatKey, panelTab, descriptionLoaded, realtimeTick]);
 
   const infoProfiles = useMemo<Profile[]>(() => infoMemberRows.map((member) => ({ id: member.user_id, email: member.email ?? null, full_name: member.full_name ?? null, avatar_url: member.avatar_url ?? null, created_at: "" })), [infoMemberRows]);
   const effectiveStickerGroups = useMemo<CardStickerGroup[]>(() => {
