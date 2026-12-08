@@ -66,6 +66,7 @@ export async function POST(_request: Request, { params }: Context) {
             coverUrl: task.coverUrl,
             customsDeclaration: task.customsDeclaration ?? undefined,
             roleAssignments: task.roleAssignments ?? undefined,
+            columnTimeHidden: task.columnTimeHidden,
             completedAt: task.completedAt,
             archivedAt: task.archivedAt,
             position: task.position,
