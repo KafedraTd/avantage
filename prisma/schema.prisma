@@ -304,6 +304,7 @@ model Task {
   customsDeclaration Json?  @map("customs_declaration")
   roleAssignments Json @default("[]") @map("role_assignments")
   columnEnteredAt DateTime @default(now()) @map("column_entered_at")
+  columnTimeHidden Boolean @default(false) @map("column_time_hidden")
   assigneeId  String?   @map("assignee_id") @db.Uuid
   responsibleId String?  @map("responsible_id") @db.Uuid
   color       String    @default("#ffffff")

@@ -319,8 +319,6 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   restoreFocus: () => void;
   celebrating?: boolean;
   assigneeRoles?: (userId: string) => string[];
-  columnEnteredAt?: string | null;
-  archivedAt?: string | null;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const openingSettings = useRef(false);
@@ -361,7 +359,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   );
 }
 
-type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number };
+type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number } | { kind: "column-time" };
 
 export function formatColumnDuration(ms: number) {
   const totalMinutes = Math.max(0, Math.floor(ms / 60000));
@@ -381,7 +379,7 @@ function formatColumnDurationShort(ms: number) {
   return `${days}д ${hours % 24}ч`;
 }
 
-export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles, columnEnteredAt, archivedAt }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles, columnEnteredAt, archivedAt, columnTimeHidden = false, onColumnTimeVisibility }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
@@ -393,6 +391,8 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   assigneeRoles?: (userId: string) => string[];
   columnEnteredAt?: string | null;
   archivedAt?: string | null;
+  columnTimeHidden?: boolean;
+  onColumnTimeVisibility?: (hidden: boolean) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [celebratingId, setCelebratingId] = useState<string | null>(null);
@@ -499,20 +499,30 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
           </Popover.Portal>
         </Popover.Root>
       ))}
-      {columnEnteredAt && !hidden.includes("column-time") && (() => {
+      {columnEnteredAt && !columnTimeHidden && !hidden.includes("column-time") && (() => {
         const start = new Date(columnEnteredAt).getTime();
         if (Number.isNaN(start)) return null;
         const end = archivedAt ? new Date(archivedAt).getTime() : now.getTime();
         const elapsed = Math.max(0, end - start);
+        const label = `В колонке: ${formatColumnDuration(elapsed)}${archivedAt ? " — счёт остановлен (архив)" : ""}`;
         return (
-          <span
-            title={`В колонке: ${formatColumnDuration(elapsed)}${archivedAt ? " — счёт остановлен (архив)" : ""}`}
-            aria-label={`В колонке: ${formatColumnDuration(elapsed)}`}
-            className={`inline-flex h-6 max-w-full items-center gap-1 rounded-lg px-1.5 text-xs shadow-sm ${archivedAt ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-800"}`}
-          >
-            <Clock aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">{formatColumnDurationShort(elapsed)}</span>
-          </span>
+          <Popover.Root open={menu?.kind === "column-time"} onOpenChange={(open) => setMenu((current) => open ? { kind: "column-time" } : current?.kind === "column-time" ? null : current)}>
+            <Popover.Trigger type="button" title={label} aria-label={label} className={`inline-flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-lg px-1.5 text-xs shadow-sm ${archivedAt ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-800"} ${cardButtonFocus}`}>
+              <Clock aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">{formatColumnDurationShort(elapsed)}</span>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content aria-label="Стикер «Время в колонке»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
+                <div className="px-3 py-1">
+                  <p className="pb-2 font-semibold">Время в колонке</p>
+                  <p className="pb-2 text-xs text-slate-500">{label}</p>
+                  {onColumnTimeVisibility && <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded px-2 text-left text-xs text-red-700 hover:bg-red-50" onClick={() => { void onColumnTimeVisibility(true).then(() => setMenu(null)); }}>
+                    <PinOff aria-hidden className="size-4" /> Открепить стикер
+                  </button>}
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
         );
       })()}
       {deadline.end && (
@@ -576,6 +586,10 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
                   <ScrollText aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
                   Номер ДТ
                 </button>
+                {columnTimeHidden && onColumnTimeVisibility && columnEnteredAt && <button type="button" className={groupRowClass} onClick={() => void onColumnTimeVisibility(false).then(() => setMenu(null))}>
+                  <Clock aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
+                  Время в колонке
+                </button>}
                 {canAddDeadline && <button type="button" className={groupRowClass} onClick={() => {
                   if (deadline.end) skipAddFocus.current = true;
                   setMenu(deadline.end ? { kind: "deadline" } : { kind: "add", deadline: true });

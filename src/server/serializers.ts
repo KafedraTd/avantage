@@ -131,6 +131,7 @@ export function serializeTask(task: Task & { assignees?: { userId: string }[] })
     customs_declaration: task.customsDeclaration,
     role_assignments: Array.isArray(task.roleAssignments) ? task.roleAssignments : [],
     column_entered_at: task.columnEnteredAt?.toISOString?.() ?? null,
+    column_time_hidden: Boolean(task.columnTimeHidden),
     assignee_id: task.assigneeId,
     assignee_ids: task.assignees?.map((assignee) => assignee.userId) ?? (task.assigneeId ? [task.assigneeId] : []),
     responsible_id: task.responsibleId,

@@ -371,7 +371,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[]; customsDeclarationsBase: CustomsDeclaration[] }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[]; customsDeclarationsBase: CustomsDeclaration[] } | { columnTimeHidden: boolean }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1004,6 +1004,8 @@ export default function ProjectBoardPage() {
                                 completed={Boolean(task.completed_at)}
                                 columnEnteredAt={task.column_entered_at}
                                 archivedAt={task.archived_at}
+                                columnTimeHidden={Boolean(task.column_time_hidden)}
+                                onColumnTimeVisibility={(hidden) => patchTaskSticker(task.id, { columnTimeHidden: hidden })}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
                                 onCustomsDeclarationChange={(values, base) => patchTaskSticker(task.id, { customsDeclarations: values, customsDeclarationsBase: base })}
                                 assignedIds={assignedStickerIds}

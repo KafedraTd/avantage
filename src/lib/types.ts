@@ -133,6 +133,7 @@ export type Task = {
   responsible_id: string | null;
   role_assignments?: { role: string; userIds: string[] }[];
   column_entered_at?: string | null;
+  column_time_hidden?: boolean;
   color: string;
   cover_url: string | null;
   completed_at: string | null;

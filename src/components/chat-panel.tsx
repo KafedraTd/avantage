@@ -271,7 +271,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string; actor_deleted?: boolean; actor_id?: string | null }[]>([]);
   const [logFilter, setLogFilter] = useState<string>("all");
   const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
   const [newRoleName, setNewRoleName] = useState("");
@@ -1025,6 +1025,11 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                     completed={Boolean(taskInfo.completed_at)}
                     columnEnteredAt={taskInfo.column_entered_at}
                     archivedAt={taskInfo.archived_at}
+                    columnTimeHidden={Boolean(taskInfo.column_time_hidden)}
+                    onColumnTimeVisibility={async (hidden) => {
+                      setTaskInfo((c) => c ? { ...c, column_time_hidden: hidden } : c);
+                      await patchTaskInfo({ columnTimeHidden: hidden }).catch(() => undefined);
+                    }}
                     onDeadlineChange={async (deadline) => { await patchTaskInfo({ deadline }); }}
                     onCustomsDeclarationChange={async (values: CustomsDeclaration[], base: CustomsDeclaration[]) => { await patchTaskInfo({ customsDeclarations: values, customsDeclarationsBase: base }); }}
                     assignedIds={[...(taskInfo.sticker_ids ?? []), ...(taskInfo.assignee_ids ?? []).map((id) => `assignee:${id}`), ...(taskInfo.priority ? [`priority:${taskInfo.priority}`] : [])]}

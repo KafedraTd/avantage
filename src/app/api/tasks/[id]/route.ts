@@ -45,6 +45,7 @@ const updateSchema = z.object({
   completed: z.boolean().optional(),
   archived: z.boolean().optional(),
   columnId: z.string().uuid().optional(),
+  columnTimeHidden: z.boolean().optional(),
   projectId: z.string().uuid().optional(),
   position: z.number().int().min(0).optional(),
   customsDeclaration: customsDeclarationSchema.nullable().optional(),
@@ -179,13 +180,14 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.archived === false && task.archivedAt && input.columnId === undefined) {
       const archivedMs = Date.now() - task.archivedAt.getTime();
       const base = (task as { columnEnteredAt?: Date | null }).columnEnteredAt;
-      if (base) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date(base.getTime() + archivedMs);
+      if (base) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date(Math.min(base.getTime() + archivedMs, Date.now()));
     }
     if (input.columnId !== undefined) {
       data.columnId = input.columnId;
       if (input.columnId !== task.columnId) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date();
     }
     if (input.position !== undefined) data.position = input.position;
+    if (input.columnTimeHidden !== undefined) (data as { columnTimeHidden?: boolean }).columnTimeHidden = input.columnTimeHidden;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
     if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
 
