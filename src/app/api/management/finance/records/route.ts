@@ -155,8 +155,10 @@ export async function PATCH(request: Request) {
     } else if (fields.paymentStatus === "Оплачен") {
       nextData.stage = "paid";
     } else if (fields.paymentStatus === "Не оплачен") {
-      const existing = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { invoiceNumber: true, totalRub: true } });
-      nextData.stage = (fields.invoiceNumber ?? existing?.invoiceNumber) || (fields.totalRub ?? existing?.totalRub ?? 0) > 0 ? "invoiced" : "declarant";
+      const existing = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { stage: true, invoiceNumber: true, totalRub: true } });
+      if (existing?.stage === "paid") {
+        nextData.stage = (fields.invoiceNumber ?? existing.invoiceNumber) || (fields.totalRub ?? existing.totalRub ?? 0) > 0 ? "invoiced" : "declarant";
+      }
     }
 
     const record = await prisma.$transaction(async (tx) => {
