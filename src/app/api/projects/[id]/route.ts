@@ -91,7 +91,7 @@ export async function DELETE(_request: Request, { params }: Context) {
     if (!project || project.ownerId !== user.id) return badRequest("Только владелец может удалить проект", 403);
     await prisma.project.delete({ where: { id } });
     const actorName = (user as { fullName?: string | null }).fullName ?? "";
-    await logActivity("company", { id: user.id, name: actorName }, "project_delete", `удалил проект «${project.name}»`);
+    await logActivity("company", { id: user.id, name: actorName }, "project_delete", "удалил проект");
     publishProjectEvent(id, "project");
     return NextResponse.json({ ok: true });
   } catch (error) {

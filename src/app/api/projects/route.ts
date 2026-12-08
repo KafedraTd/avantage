@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     });
 
     const actorName = (user as { fullName?: string | null }).fullName ?? "";
-    await logActivity("company", { id: user.id, name: actorName }, "project_create", `создал проект «${project.name}»`);
+    await logActivity("company", { id: user.id, name: actorName }, "project_create", "создал новый проект");
     await logActivity(`project:${project.id}`, { id: user.id, name: actorName }, "project_create", `создал проект «${project.name}»`);
 
     return NextResponse.json({ project: serializeProject(project) }, { status: 201 });
