@@ -8,6 +8,50 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_EXCEL_BYTES = 10 * 1024 * 1024;
+const MAX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 500;
+
+function checkZipBudget(buffer: ArrayBuffer): string | null {
+  const view = new DataView(buffer);
+  const len = view.byteLength;
+  if (len < 22 || view.getUint32(0, true) !== 0x04034b50) {
+    return "Файл должен быть корректным документом .xlsx";
+  }
+  // Locate End of Central Directory (EOCD) signature 0x06054b50
+  const searchStart = Math.max(0, len - 65_557);
+  let eocdOffset = -1;
+  for (let i = len - 22; i >= searchStart; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return "Повреждённый архив .xlsx";
+
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  if (entryCount > MAX_ZIP_ENTRIES) return "Слишком много элементов в файле Excel";
+
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (cdOffset + cdSize > len) return "Повреждённый архив .xlsx";
+
+  let offset = cdOffset;
+  let totalUncompressed = 0;
+  for (let i = 0; i < entryCount && offset + 46 <= cdOffset + cdSize; i += 1) {
+    if (view.getUint32(offset, true) !== 0x02014b50) return "Повреждённый архив .xlsx";
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    if (uncompressedSize === 0xffffffff) return "Неподдерживаемый формат ZIP64 в Excel";
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
+      return "Распакованный размер файла Excel превышает 25 МБ";
+    }
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return null;
+}
 
 export async function GET() {
   try {
@@ -104,8 +148,12 @@ export async function POST(request: Request) {
     if (!(file instanceof File)) return badRequest("Приложите файл .xlsx");
     if (file.size === 0 || file.size > MAX_EXCEL_BYTES) return badRequest("Файл Excel должен быть от 1 байта до 10 МБ");
 
+    const arrayBuffer = await file.arrayBuffer();
+    const zipError = checkZipBudget(arrayBuffer);
+    if (zipError) return badRequest(zipError, 413);
+
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await file.arrayBuffer());
+    await workbook.xlsx.load(arrayBuffer);
     const sheet = workbook.worksheets[0];
     if (!sheet) return badRequest("Лист в файле Excel не найден");
 
