@@ -1002,6 +1002,8 @@ export default function ProjectBoardPage() {
                                 deadline={taskDeadline(task)}
                                 customsDeclarations={normalizeCustomsDeclarations(task.customs_declaration)}
                                 completed={Boolean(task.completed_at)}
+                                columnEnteredAt={task.column_entered_at}
+                                archivedAt={task.archived_at}
                                 onDeadlineChange={(deadline) => patchTaskSticker(task.id, { deadline })}
                                 onCustomsDeclarationChange={(values, base) => patchTaskSticker(task.id, { customsDeclarations: values, customsDeclarationsBase: base })}
                                 assignedIds={assignedStickerIds}

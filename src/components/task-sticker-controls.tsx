@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, CalendarDays, Check, CircleDashed, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, Check, CircleDashed, Clock, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
@@ -319,6 +319,8 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   restoreFocus: () => void;
   celebrating?: boolean;
   assigneeRoles?: (userId: string) => string[];
+  columnEnteredAt?: string | null;
+  archivedAt?: string | null;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const openingSettings = useRef(false);
@@ -361,7 +363,25 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
 
 type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number };
 
-export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function formatColumnDuration(ms: number) {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60000));
+  if (totalMinutes < 60) return `${totalMinutes}м`;
+  const hours = Math.floor(totalMinutes / 60);
+  if (hours < 24) return `${hours}ч ${totalMinutes % 60}м`;
+  const days = Math.floor(hours / 24);
+  return `${days}д ${hours % 24}ч ${totalMinutes % 60}м`;
+}
+
+function formatColumnDurationShort(ms: number) {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60000));
+  if (totalMinutes < 60) return `${totalMinutes}м`;
+  const hours = Math.floor(totalMinutes / 60);
+  if (hours < 24) return `${hours}ч ${totalMinutes % 60}м`;
+  const days = Math.floor(hours / 24);
+  return `${days}д ${hours % 24}ч`;
+}
+
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles, columnEnteredAt, archivedAt }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
@@ -371,6 +391,8 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   onCustomsDeclarationChange: (values: CustomsDeclaration[], base: CustomsDeclaration[]) => Promise<void>;
   onChange: (group: CardStickerGroup, sticker: Sticker, assigned: boolean) => Promise<void>;
   assigneeRoles?: (userId: string) => string[];
+  columnEnteredAt?: string | null;
+  archivedAt?: string | null;
 }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [celebratingId, setCelebratingId] = useState<string | null>(null);
@@ -477,6 +499,22 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
           </Popover.Portal>
         </Popover.Root>
       ))}
+      {columnEnteredAt && !hidden.includes("column-time") && (() => {
+        const start = new Date(columnEnteredAt).getTime();
+        if (Number.isNaN(start)) return null;
+        const end = archivedAt ? new Date(archivedAt).getTime() : now.getTime();
+        const elapsed = Math.max(0, end - start);
+        return (
+          <span
+            title={`В колонке: ${formatColumnDuration(elapsed)}${archivedAt ? " — счёт остановлен (архив)" : ""}`}
+            aria-label={`В колонке: ${formatColumnDuration(elapsed)}`}
+            className={`inline-flex h-6 max-w-full items-center gap-1 rounded-lg px-1.5 text-xs shadow-sm ${archivedAt ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-800"}`}
+          >
+            <Clock aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{formatColumnDurationShort(elapsed)}</span>
+          </span>
+        );
+      })()}
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
           <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>

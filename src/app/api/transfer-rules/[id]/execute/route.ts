@@ -82,6 +82,7 @@ export async function POST(request: Request, { params }: Context) {
         data: {
           projectId: rule.targetProjectId,
           columnId: finalColumnId,
+          ...(finalColumnId !== task.columnId ? { columnEnteredAt: new Date() } : {}),
           position,
           responsibleId,
           ...automated,

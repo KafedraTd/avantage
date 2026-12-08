@@ -176,7 +176,10 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.completed !== undefined) data.completedAt = input.completed ? new Date() : null;
     if (input.roleAssignments !== undefined) (data as { roleAssignments?: unknown }).roleAssignments = input.roleAssignments;
     if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
-    if (input.columnId !== undefined) data.columnId = input.columnId;
+    if (input.columnId !== undefined) {
+      data.columnId = input.columnId;
+      if (input.columnId !== task.columnId) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date();
+    }
     if (input.position !== undefined) data.position = input.position;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
     if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
@@ -189,6 +192,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (targetProject) {
       const automated = completionAutomation(targetProject, validTargetColumns, Boolean(task.completedAt), { completed: input.completed, columnId: input.columnId && input.columnId !== task.columnId ? input.columnId : undefined });
       Object.assign(data, automated);
+      if (typeof data.columnId === "string" && data.columnId !== task.columnId) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date();
     }
 
     const movingProject = targetProjectId !== task.projectId;
