@@ -5,6 +5,7 @@ import { publishProjectEvent } from "@/server/events";
 import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
 import { logActivity } from "@/server/activity";
+import { canAttachStoredFiles } from "@/server/file-access";
 import { notifyUsers } from "@/server/notifications";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
@@ -56,6 +57,7 @@ export async function POST(request: Request, { params }: Context) {
     if (!membership) return badRequest("Нет доступа к проекту", 403);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Введите сообщение или приложите файл");
+    if (!(await canAttachStoredFiles(parsed.data.attachments, user.id))) return badRequest("Нет доступа к прикреплённому файлу", 403);
     const replyTo = parsed.data.replyTo ? await resolveReplyTo(parsed.data.replyTo.id, user.id, { scope: "task", taskId: id }) : undefined;
     if (parsed.data.replyTo && !replyTo) return badRequest("Сообщение для ответа не найдено в этом чате", 404);
     const comment = await prisma.comment.create({ data: { scope: "task", taskId: id, userId: user.id, content: parsed.data.content.trim(), attachments: parsed.data.attachments, attachmentCount: parsed.data.attachments.length, searchText: chatSearchText(parsed.data.content.trim(), parsed.data.attachments), replyTo: replyTo ?? undefined } });
