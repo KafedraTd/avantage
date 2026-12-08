@@ -40,6 +40,7 @@ export default function ManagementHrPage() {
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
   const [employees, setEmployees] = useState<HrEmployeeItem[]>([]);
   const [vacations, setVacations] = useState<HrVacationItem[]>([]);
+  const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [empForm, setEmpForm] = useState({ id: "", fullName: "", position: "", contacts: "", note: "" });
@@ -56,6 +57,12 @@ export default function ManagementHrPage() {
   const loadAll = useCallback(async () => {
     if (!user) return;
     const res = await fetch("/api/management/hr", { cache: "no-store" });
+    if (res.status === 403) {
+      setForbidden(true);
+      setError(null);
+      return;
+    }
+    setForbidden(false);
     if (!res.ok) {
       setError("Не удалось загрузить данные раздела Кадры");
       return;
@@ -166,7 +173,12 @@ export default function ManagementHrPage() {
           </div>
         )}
 
-        {tab === "vacations" ? (
+        {forbidden ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+            <p className="font-semibold">Нет доступа к разделу «Кадры (отпуска)»</p>
+            <p className="mt-1 text-amber-800">Раздел «Управление» открыт только для руководителей и администраторов компании.</p>
+          </div>
+        ) : tab === "vacations" ? (
           <div className="space-y-4">
             {/* Year calendar matrix */}
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

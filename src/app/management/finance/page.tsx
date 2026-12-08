@@ -83,6 +83,7 @@ export default function ManagementFinancePage() {
   const [contracts, setContracts] = useState<ContractItem[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,9 +123,17 @@ export default function ManagementFinancePage() {
         fetch("/api/management/finance/records", { cache: "no-store" }),
         fetch("/api/management/finance/dictionaries", { cache: "no-store" }),
       ]);
+      if (recRes.status === 403 || dictRes.status === 403) {
+        setForbidden(true);
+        setError(null);
+        return;
+      }
+      setForbidden(false);
       if (recRes.ok) {
         const d = await recRes.json();
         setRecords(d.records ?? []);
+      } else {
+        setError("Не удалось загрузить расчёты стоимости");
       }
       if (dictRes.ok) {
         const d = await dictRes.json();
@@ -132,7 +141,7 @@ export default function ManagementFinancePage() {
         setContracts(d.contracts ?? []);
         setServices(d.services ?? []);
       }
-      setError(null);
+      if (recRes.ok && dictRes.ok) setError(null);
     } catch {
       setError("Не удалось загрузить данные финансового модуля");
     } finally {
@@ -422,7 +431,12 @@ export default function ManagementFinancePage() {
           </div>
         )}
 
-        {tab === "cost" ? (
+        {forbidden ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+            <p className="font-semibold">Нет доступа к разделу «Финансы»</p>
+            <p className="mt-1 text-amber-800">Раздел «Управление» открыт только для руководителей и администраторов компании.</p>
+          </div>
+        ) : tab === "cost" ? (
           <>
             {/* Director Finance Summary Bar (paid / unpaid) */}
             <div className="mb-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
