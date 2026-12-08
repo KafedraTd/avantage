@@ -58,6 +58,13 @@ export async function GET(_request: Request, { params }: Context) {
 }
 
 
+
+async function canRestructureProject(userId: string, project: { ownerId: string }) {
+  if (project.ownerId === userId) return true;
+  const hr = await prisma.hrEmployee.findUnique({ where: { userId }, select: { position: true } });
+  return hr?.position === "Руководитель";
+}
+
 const updateProjectSchema = z.object({ folderId: z.string().uuid().nullable() });
 
 export async function PATCH(request: Request, { params }: Context) {
@@ -70,6 +77,11 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
     const parsed = updateProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректная папка");
+    if (parsed.data.folderId === null) {
+      const projectRow = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
+      if (!projectRow) return badRequest("Проект не найден", 404);
+      if (!(await canRestructureProject(user.id, projectRow))) return badRequest("Разгруппировать проект может только владелец или руководитель", 403);
+    }
     if (parsed.data.folderId) {
       const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
       if (!folder) return badRequest("Папка не найдена", 404);
@@ -88,7 +100,7 @@ export async function DELETE(_request: Request, { params }: Context) {
     if (isResponse(user)) return user;
     const { id } = await params;
     const project = await prisma.project.findUnique({ where: { id } });
-    if (!project || project.ownerId !== user.id) return badRequest("Только владелец может удалить проект", 403);
+    if (!project || !(await canRestructureProject(user.id, project))) return badRequest("Удалить проект может только владелец или руководитель", 403);
     await prisma.project.delete({ where: { id } });
     const actorName = (user as { fullName?: string | null }).fullName ?? "";
     await logActivity("company", { id: user.id, name: actorName }, "project_delete", "удалил проект");
