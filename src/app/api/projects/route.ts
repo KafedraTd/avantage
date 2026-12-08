@@ -50,6 +50,11 @@ export async function POST(request: Request) {
     }
 
     const colors = ["#bfdbfe", "#7c3aed", "#bbf7d0", "#ea580c", "#dc2626"];
+    const existing = await prisma.project.findMany({ select: { positionOptions: true, departmentOptions: true, roleOptions: true }, take: 100 });
+    const mergeOpts = (key: "positionOptions" | "departmentOptions" | "roleOptions") => [...new Set(existing.flatMap((pr) => pr[key]))].sort();
+    const inherited = existing.length
+      ? { positionOptions: mergeOpts("positionOptions"), departmentOptions: mergeOpts("departmentOptions"), roleOptions: mergeOpts("roleOptions") }
+      : {};
     const project = await prisma.$transaction(async (tx) => {
       const created = await tx.project.create({
         data: {
@@ -58,6 +63,7 @@ export async function POST(request: Request) {
           ownerId: user.id,
           folderId: parsed.data.folderId ?? null,
           color: colors[Math.floor(Math.random() * colors.length)],
+          ...inherited,
         },
       });
       await tx.projectMember.create({ data: { projectId: created.id, userId: user.id, role: "owner" } });
