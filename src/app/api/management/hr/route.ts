@@ -155,7 +155,7 @@ export async function PATCH(request: Request) {
       if (item.userId) {
         const memberPatch: Record<string, string> = {};
         if (fields.position !== undefined && fields.position !== before.position) memberPatch.position = fields.position;
-        if (fields.department !== undefined && fields.department !== before.department) memberPatch.department = fields.department;
+        if (fields.department !== undefined && fields.department !== before.department) memberPatch.department = fields.department || "Основной отдел";
         if (fields.hrRole !== undefined && fields.hrRole !== before.hrRole) memberPatch.hrRole = fields.hrRole;
         if (Object.keys(memberPatch).length) {
           await prisma.projectMember.updateMany({ where: { userId: item.userId }, data: memberPatch });
