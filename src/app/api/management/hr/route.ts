@@ -144,17 +144,19 @@ export async function PATCH(request: Request) {
       }).safeParse(body.data);
       if (!parsed.success) return badRequest("Проверьте поля сотрудника");
       const { userId, ...fields } = parsed.data;
+      const before = await prisma.hrEmployee.findUnique({ where: { id: body.id } });
+      if (!before) return badRequest("Сотрудник не найден", 404);
       const item = await prisma.hrEmployee.update({
         where: { id: body.id },
         data: { ...fields, ...(userId !== undefined ? { userId } : {}) },
       });
 
-      // Sync back to project memberships of the linked user
-      if (item.userId && (fields.position !== undefined || fields.department !== undefined || fields.hrRole !== undefined)) {
+      // Sync only fields that actually changed (including deliberate clears) back to project memberships
+      if (item.userId) {
         const memberPatch: Record<string, string> = {};
-        if (fields.position) memberPatch.position = fields.position;
-        if (fields.department) memberPatch.department = fields.department;
-        if (fields.hrRole) memberPatch.hrRole = fields.hrRole;
+        if (fields.position !== undefined && fields.position !== before.position) memberPatch.position = fields.position;
+        if (fields.department !== undefined && fields.department !== before.department) memberPatch.department = fields.department;
+        if (fields.hrRole !== undefined && fields.hrRole !== before.hrRole) memberPatch.hrRole = fields.hrRole;
         if (Object.keys(memberPatch).length) {
           await prisma.projectMember.updateMany({ where: { userId: item.userId }, data: memberPatch });
           const memberships = await prisma.projectMember.findMany({ where: { userId: item.userId }, select: { projectId: true } });

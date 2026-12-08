@@ -25,9 +25,9 @@ async function syncHrEmployee(userId: string, patch: { position?: string; depart
   const existing = await prisma.hrEmployee.findUnique({ where: { userId } });
   if (existing) {
     const data: Record<string, string> = {};
-    if (patch.position !== undefined && patch.position) data.position = patch.position;
-    if (patch.department !== undefined && patch.department) data.department = patch.department;
-    if (patch.hrRole !== undefined && patch.hrRole) data.hrRole = patch.hrRole;
+    if (patch.position !== undefined) data.position = patch.position;
+    if (patch.department !== undefined) data.department = patch.department;
+    if (patch.hrRole !== undefined) data.hrRole = patch.hrRole;
     if (Object.keys(data).length) await prisma.hrEmployee.update({ where: { userId }, data });
   } else {
     await prisma.hrEmployee.create({
