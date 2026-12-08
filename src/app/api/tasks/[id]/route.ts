@@ -5,6 +5,7 @@ import { badRequest, errorResponse, isResponse, requireMembership, requireUser }
 import { deadlineSchema, deadlineWriteData, isoDate } from "@/server/deadlines";
 import { publishProjectEvent } from "@/server/events";
 import { logActivity } from "@/server/activity";
+import { notifyUsers } from "@/server/notifications";
 import { prisma } from "@/server/prisma";
 import { serializeTask } from "@/server/serializers";
 import { completionAutomation } from "@/server/board-settings";
@@ -287,15 +288,49 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.responsibleId !== undefined && input.responsibleId !== task.responsibleId) {
       const person = input.responsibleId ? await prisma.user.findUnique({ where: { id: input.responsibleId }, select: { fullName: true } }) : null;
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "responsible", person ? `назначил ответственным ${person.fullName ?? "участника"}` : "снял ответственного");
+      if (input.responsibleId) {
+        await notifyUsers([input.responsibleId], {
+          actorId: user.id,
+          actorName,
+          kind: "responsible",
+          title: `Вас назначили ответственным за задачу «${updated.title}»`,
+          href: `/projects/${updated.projectId}?task=${id}`,
+        });
+      }
     }
     if (input.deadline !== undefined) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "deadline", input.deadline ? "изменил дедлайн задачи" : "убрал дедлайн задачи");
     }
     if (input.roleAssignments !== undefined) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "roles", "изменил роли и назначения в задаче");
+      const prevRoles = Array.isArray(task.roleAssignments) ? (task.roleAssignments as { role: string; userIds: string[] }[]) : [];
+      for (const item of input.roleAssignments) {
+        const prev = new Set(prevRoles.find((r) => r.role === item.role)?.userIds ?? []);
+        const added = item.userIds.filter((uid) => !prev.has(uid));
+        if (added.length) {
+          await notifyUsers(added, {
+            actorId: user.id,
+            actorName,
+            kind: "role",
+            title: `Вам назначена роль «${item.role}» в задаче «${updated.title}»`,
+            href: `/projects/${updated.projectId}?task=${id}`,
+          });
+        }
+      }
     }
     if ((input.assigneeIds !== undefined || input.assigneeId !== undefined)) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "assignees", "изменил исполнителей задачи");
+      const prevSet = new Set(task.assignees.map((item) => item.userId));
+      const addedAssignees = updated.assignees.map((item) => item.userId).filter((uid) => !prevSet.has(uid));
+      if (addedAssignees.length) {
+        await notifyUsers(addedAssignees, {
+          actorId: user.id,
+          actorName,
+          kind: "assign",
+          title: `Вас назначили исполнителем задачи «${updated.title}»`,
+          href: `/projects/${updated.projectId}?task=${id}`,
+        });
+      }
     }
     if (input.completed !== undefined && Boolean(input.completed) !== Boolean(task.completedAt)) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, input.completed ? "complete" : "reopen", input.completed ? "отметил задачу выполненной" : "вернул задачу в работу");

@@ -5,6 +5,7 @@ import { publishProjectEvent } from "@/server/events";
 import { chatAroundParam, chatQueryParams, commentsAround, chatSearchText, chatSearchWhere } from "@/server/chat";
 import { resolveReplyTo } from "@/server/comments";
 import { logActivity } from "@/server/activity";
+import { notifyUsers } from "@/server/notifications";
 import { prisma } from "@/server/prisma";
 import { serializeComment } from "@/server/serializers";
 
@@ -12,7 +13,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
+const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(15_728_640), dataUrl: z.string().refine((value) => /^\/api\/files\/[0-9a-f-]{36}$/i.test(value) || (value.startsWith("data:") && value.length <= 2_800_000)) });
 const replySchema = z.object({ id: z.uuid() });
 const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]), replyTo: replySchema.nullable().optional() }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
 
@@ -62,7 +63,19 @@ export async function POST(request: Request, { params }: Context) {
     try {
       const actorName = (user as { fullName?: string | null }).fullName ?? "";
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "comment", comment.attachmentCount > 0 ? "отправил файл в чат" : "написал сообщение в чат");
-    } catch { /* журнал не должен ломать отправку */ }
+      const participants = await prisma.task.findUnique({ where: { id }, select: { title: true, responsibleId: true, assignees: { select: { userId: true } } } });
+      if (participants) {
+        const recipients = [...participants.assignees.map((item) => item.userId), ...(participants.responsibleId ? [participants.responsibleId] : [])];
+        await notifyUsers(recipients, {
+          actorId: user.id,
+          actorName,
+          kind: "comment",
+          title: `Новое сообщение в задаче «${participants.title}»`,
+          body: comment.attachmentCount > 0 ? "Отправлен файл в чат" : "Новое сообщение в чате задачи",
+          href: `/projects/${task.projectId}?task=${id}`,
+        });
+      }
+    } catch { /* журнал и уведомления не должны ломать отправку */ }
     return NextResponse.json({ comment: serializeComment(comment) }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось добавить комментарий");

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, BookOpen, Building2, ChevronRight, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound } from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
+import { NotificationsBell } from "@/components/notifications-bell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -229,6 +230,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           <NavLink href="/my-tasks" icon={ListTodo} active={pathname === "/my-tasks"} collapsed={collapsed}>Мои задачи</NavLink>
           <NavLink href="/company" icon={Building2} active={pathname === "/company"} collapsed={collapsed}>Моя компания</NavLink>
+          <NotificationsBell collapsed={collapsed} />
           {!collapsed && <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Проекты</div>}
           <div
             className={cn("rounded-lg", dropTarget === "root" && "bg-blue-50 ring-1 ring-blue-300")}

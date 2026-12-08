@@ -88,7 +88,7 @@ function attachmentFormat(file: ChatAttachment) {
 
 function downloadAttachment(file: ChatAttachment) {
   const link = document.createElement("a");
-  link.href = file.dataUrl;
+  link.href = file.dataUrl.startsWith("/api/files/") ? `${file.dataUrl}?download=1` : file.dataUrl;
   link.download = file.name;
   link.click();
 }
@@ -101,6 +101,10 @@ function opensInlineSafely(file: ChatAttachment) {
 function openAttachment(file: ChatAttachment) {
   if (!opensInlineSafely(file)) {
     downloadAttachment(file);
+    return;
+  }
+  if (file.dataUrl.startsWith("/api/files/")) {
+    window.open(file.dataUrl, "_blank", "noopener,noreferrer");
     return;
   }
   try {
@@ -119,8 +123,9 @@ function openAttachment(file: ChatAttachment) {
 
 function FileAttachment({ file, background, dark }: { file: ChatAttachment; background: string; dark: boolean }) {
   const format = attachmentFormat(file);
+  const downloadHref = file.dataUrl.startsWith("/api/files/") ? `${file.dataUrl}?download=1` : file.dataUrl;
   return <div style={{ backgroundColor: background }} className={cn("mt-2 flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs", dark ? "text-slate-100" : "text-slate-800")}>
-    <a href={file.dataUrl} download={file.name} aria-label={`Скачать ${file.name}`} title={`Скачать ${file.name}`} className="group/download relative block size-8 shrink-0 cursor-pointer">
+    <a href={downloadHref} download={file.name} aria-label={`Скачать ${file.name}`} title={`Скачать ${file.name}`} className="group/download relative block size-8 shrink-0 cursor-pointer">
       <span className={cn("flex size-8 items-center justify-center rounded-md border text-[9px] font-bold transition group-hover/download:opacity-0", format.tone)}>{format.label}</span>
       <Download aria-hidden className="absolute inset-0 m-auto size-4 opacity-0 transition group-hover/download:opacity-100" />
     </a>
@@ -406,16 +411,27 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     const selectedFiles = Array.from(files);
     if (selectedFiles.length > 5 - attachments.length) setError("Можно приложить не больше 5 файлов");
     const accepted = selectedFiles.slice(0, 5 - attachments.length);
-    const oversized = accepted.filter((file) => file.size > 2_000_000);
-    if (oversized.length) setError("Файл должен быть не больше 2 МБ");
-    const readable = accepted.filter((file) => file.size <= 2_000_000);
-    const loaded = await Promise.all(readable.map((file) => new Promise<ChatAttachment>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name.slice(0, 180), type: file.type || "application/octet-stream", size: file.size, dataUrl: String(reader.result) });
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    })));
-    setAttachments((current) => [...current, ...loaded].slice(0, 5));
+    const oversized = accepted.filter((file) => file.size > 15_728_640);
+    if (oversized.length) setError("Файл должен быть не больше 15 МБ");
+    const readable = accepted.filter((file) => file.size > 0 && file.size <= 15_728_640);
+    if (!readable.length) return;
+    const scope = target?.kind ?? "personal";
+    const projectId = target?.projectId ?? (scope === "task" || scope === "project" ? localProjectId : undefined);
+    const uploaded: ChatAttachment[] = [];
+    for (const file of readable) {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("scope", scope);
+      if (projectId) form.append("projectId", projectId);
+      const response = await fetch("/api/files", { method: "POST", body: form }).catch(() => null);
+      if (!response?.ok) {
+        setError("Не удалось загрузить файл");
+        continue;
+      }
+      const saved = await response.json() as { name: string; type: string; size: number; url: string };
+      uploaded.push({ name: saved.name, type: saved.type, size: saved.size, dataUrl: saved.url });
+    }
+    if (uploaded.length) setAttachments((current) => [...current, ...uploaded].slice(0, 5));
   }
 
   async function toggleFavorite() {
@@ -1173,7 +1189,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <select aria-label="Фильтр по действиям" value={logFilter} onChange={(event) => setLogFilter(event.target.value)} className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
                 <option value="all">Все действия</option>
-                {Array.from(new Set(logEvents.map((event) => event.action))).map((action) => <option key={action} value={action}>{{ create: "Создание", move: "Перенос", archive: "Архивация", restore: "Восстановление", rename: "Переименование", priority: "Приоритет", responsible: "Ответственный", deadline: "Дедлайн", assignees: "Исполнители", roles: "Роли", link: "Ссылки", unlink: "Удаление ссылки", complete: "Выполнение", reopen: "Возврат в работу", pin: "Закрепление", unpin: "Открепление", comment: "Комментарии", project_create: "Создание проекта", project_delete: "Удаление проекта" }[action] ?? action}</option>)}
+                {Array.from(new Set([...(logFilter !== "all" ? [logFilter] : []), ...logEvents.map((event) => event.action)])).map((action) => <option key={action} value={action}>{{ create: "Создание", move: "Перенос", archive: "Архивация", restore: "Восстановление", rename: "Переименование", priority: "Приоритет", responsible: "Ответственный", deadline: "Дедлайн", assignees: "Исполнители", roles: "Роли", link: "Ссылки", unlink: "Удаление ссылки", complete: "Выполнение", reopen: "Возврат в работу", pin: "Закрепление", unpin: "Открепление", comment: "Комментарии", project_create: "Создание проекта", project_delete: "Удаление проекта" }[action] ?? action}</option>)}
               </select>
               <input type="date" aria-label="С даты" title="С даты" value={logDateFrom} onChange={(event) => setLogDateFrom(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-700" />
               <span className="text-xs text-slate-400">—</span>

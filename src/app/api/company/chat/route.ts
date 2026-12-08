@@ -9,7 +9,7 @@ import { serializeComment } from "@/server/serializers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(2_000_000), dataUrl: z.string().startsWith("data:").max(2_800_000) });
+const attachmentSchema = z.object({ name: z.string().min(1).max(180), type: z.string().max(120).default("application/octet-stream"), size: z.number().int().nonnegative().max(15_728_640), dataUrl: z.string().refine((value) => /^\/api\/files\/[0-9a-f-]{36}$/i.test(value) || (value.startsWith("data:") && value.length <= 2_800_000)) });
 const replySchema = z.object({ id: z.uuid() });
 const schema = z.object({ content: z.string().trim().max(5000).default(""), attachments: z.array(attachmentSchema).max(5).default([]), replyTo: replySchema.nullable().optional() }).refine((value) => value.content.trim() || value.attachments.length, { message: "Введите сообщение или приложите файл" });
 

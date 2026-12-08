@@ -49,6 +49,8 @@ model User {
   taskAssignments   TaskAssignee[]
   projectBackgrounds ProjectBackground[]
   reminderDismissals TaskReminderDismissal[]
+  storedFiles       StoredFile[]
+  notifications     Notification[]      @relation("UserNotifications")
 
   @@map("users")
 }
@@ -488,4 +490,40 @@ model ActivityEvent {
 
   @@index([chatKey, createdAt])
   @@map("activity_events")
+}
+
+model StoredFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  originalName String   @map("original_name")
+  mimeType     String   @map("mime_type")
+  size         Int
+  storageName  String   @unique @map("storage_name")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  scope        String   @default("chat")
+  projectId    String?  @map("project_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([uploadedById])
+  @@index([projectId])
+  @@map("stored_files")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  actorId   String?   @map("actor_id") @db.Uuid
+  actorName String    @default("") @map("actor_name")
+  kind      String
+  title     String
+  body      String    @default("") @db.Text
+  href      String    @default("")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
 }

@@ -37,8 +37,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avantage}
       POSTGRES_DB: ${POSTGRES_DB:-avantage}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      UPLOAD_DIR: /app/uploads
     ports:
       - "3000:3000"
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -46,3 +49,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:
