@@ -94,8 +94,11 @@ export type CostRecordItem = {
 
 export type HrEmployeeItem = {
   id: string;
+  userId?: string | null;
   fullName: string;
   position: string;
+  department?: string;
+  hrRole?: string;
   contacts: string;
   note: string;
   createdAt: string;

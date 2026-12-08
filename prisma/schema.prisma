@@ -45,6 +45,7 @@ model User {
   assignedTasks     Task[]              @relation("TaskAssignee")
   comments          Comment[]
   sentInvitations   ProjectInvitation[] @relation("InvitationSender")
+  hrEmployee        HrEmployee?
   responsibleTasks  Task[]              @relation("TaskResponsible")
   taskAssignments   TaskAssignee[]
   projectBackgrounds ProjectBackground[]
@@ -104,6 +105,7 @@ model Project {
   publicBackgroundUrl String? @map("public_background_url") @db.Text
   departmentOptions String[] @default([]) @map("department_options")
   positionOptions String[] @default([]) @map("position_options")
+  roleOptions      String[] @default(["Исполнитель", "Ответственный", "Контролёр"]) @map("role_options")
   pinLabelOptions String[] @default(["Путь", "Расчет ТП", "Остатки", "ДТ"]) @map("pin_label_options")
   createdAt   DateTime @default(now()) @map("created_at")
 
@@ -147,6 +149,7 @@ model ProjectMember {
   role       ProjectRole @default(member)
   department String      @default("Основной отдел")
   position   String      @default("")
+  hrRole     String      @default("") @map("hr_role")
   createdAt  DateTime    @default(now()) @map("created_at")
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -199,6 +202,9 @@ model ProjectInvitation {
   token       String      @unique
   email       String
   role        ProjectRole @default(member)
+  position    String      @default("")
+  department  String      @default("")
+  hrRole      String      @default("") @map("hr_role")
   projectId   String      @map("project_id") @db.Uuid
   invitedById String      @map("invited_by_id") @db.Uuid
   expiresAt   DateTime    @map("expires_at")
@@ -642,13 +648,17 @@ model FinanceRebillLine {
 
 model HrEmployee {
   id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @unique @map("user_id") @db.Uuid
   fullName  String   @map("full_name")
   position  String   @default("")
+  department String  @default("")
+  hrRole    String   @default("") @map("hr_role")
   contacts  String   @default("") @db.Text
   note      String   @default("") @db.Text
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   vacations HrVacation[]
 
   @@index([fullName])

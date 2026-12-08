@@ -74,6 +74,7 @@ export type Project = {
   general_settings: BoardGeneralSettings;
   department_options?: string[];
   position_options?: string[];
+  role_options?: string[];
   pin_label_options?: string[];
   public_settings?: BoardPublicSettings;
   created_at: string;
@@ -92,6 +93,7 @@ export type ProjectMember = {
   role: ProjectRole;
   department: string;
   position?: string;
+  hr_role?: string;
   created_at: string;
   profiles?: Profile | null;
 };

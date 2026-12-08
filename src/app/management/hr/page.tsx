@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Plus, Trash2, Users } from "lucide-react";
+import { Activity, CalendarDays, Plus, Trash2, Users } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
@@ -34,16 +34,42 @@ function daysBetween(start: string, end: string): number {
   return Math.round((e - s) / 86_400_000) + 1;
 }
 
+type Directory = { positions: string[]; departments: string[]; roles: string[] };
+type UnlinkedUser = { id: string; fullName: string; email: string };
+type WorklogEmployee = {
+  id: string;
+  userId: string;
+  fullName: string;
+  position: string;
+  department: string;
+  hrRole: string;
+  events: { action: "signin" | "comment" | "task"; at: string }[];
+};
+
+function startOfWeek(d: Date): Date {
+  const day = new Date(d);
+  const diff = (day.getDay() + 6) % 7;
+  day.setDate(day.getDate() - diff);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+function isoDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
 export default function ManagementHrPage() {
   const { user, loading } = useRequireAuth();
-  const [tab, setTab] = useState<"vacations" | "employees">("vacations");
+  const [tab, setTab] = useState<"worktime" | "vacations" | "employees">("vacations");
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
   const [employees, setEmployees] = useState<HrEmployeeItem[]>([]);
   const [vacations, setVacations] = useState<HrVacationItem[]>([]);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [empForm, setEmpForm] = useState({ id: "", fullName: "", position: "", contacts: "", note: "" });
+  const [directory, setDirectory] = useState<Directory>({ positions: [], departments: [], roles: [] });
+  const [unlinkedUsers, setUnlinkedUsers] = useState<UnlinkedUser[]>([]);
+  const [empForm, setEmpForm] = useState({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
   const [vacForm, setVacForm] = useState({
     id: "",
     employeeId: "",
@@ -70,6 +96,8 @@ export default function ManagementHrPage() {
     const data = await res.json();
     setEmployees(data.employees ?? []);
     setVacations(data.vacations ?? []);
+    setDirectory(data.directory ?? { positions: [], departments: [], roles: [] });
+    setUnlinkedUsers(data.unlinkedUsers ?? []);
     setError(null);
   }, [user]);
 
@@ -85,7 +113,7 @@ export default function ManagementHrPage() {
   async function saveEmployee(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const data = { fullName: empForm.fullName, position: empForm.position, contacts: empForm.contacts, note: empForm.note };
+    const data = { fullName: empForm.fullName, position: empForm.position, department: empForm.department, hrRole: empForm.hrRole, contacts: empForm.contacts, note: empForm.note };
     const res = await fetch("/api/management/hr", {
       method: empForm.id ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -96,7 +124,27 @@ export default function ManagementHrPage() {
       setError(out.error ?? "Не удалось сохранить сотрудника");
       return;
     }
-    setEmpForm({ id: "", fullName: "", position: "", contacts: "", note: "" });
+    setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
+    await loadAll();
+  }
+
+  async function linkUserToEmployee(linkedUser: UnlinkedUser) {
+    setError(null);
+    const res = await fetch("/api/management/hr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "employee", data: { fullName: linkedUser.fullName } }),
+    });
+    if (!res.ok) {
+      setError("Не удалось создать карточку сотрудника");
+      return;
+    }
+    const out = await res.json();
+    await fetch("/api/management/hr", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "employee", id: out.item.id, data: { userId: linkedUser.id } }),
+    });
     await loadAll();
   }
 
@@ -152,10 +200,13 @@ export default function ManagementHrPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Управление</p>
-            <h1 className="text-2xl font-bold text-slate-900">Кадры (отпуска)</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Кадры</h1>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border border-slate-200 bg-white p-1">
+              <button type="button" onClick={() => setTab("worktime")} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium", tab === "worktime" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                <Activity className="h-4 w-4" /> Рабочее время
+              </button>
               <button type="button" onClick={() => setTab("vacations")} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium", tab === "vacations" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
                 <CalendarDays className="h-4 w-4" /> Отпуска ({vacations.length})
               </button>
@@ -308,43 +359,238 @@ export default function ManagementHrPage() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : tab === "employees" ? (
+          <div className="space-y-4">
+            {unlinkedUsers.length > 0 && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <p className="mb-2 text-sm font-semibold text-blue-900">Участники CRM без карточки сотрудника</p>
+                <div className="flex flex-wrap gap-2">
+                  {unlinkedUsers.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => void linkUserToEmployee(u)}
+                      className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs text-blue-800 shadow-xs transition hover:border-blue-400"
+                      title={`Создать карточку сотрудника и связать с ${u.email}`}
+                    >
+                      + {u.fullName} <span className="text-blue-400">({u.email})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
             <form onSubmit={saveEmployee} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="text-sm font-semibold text-slate-900">{empForm.id ? "Редактировать сотрудника" : "Новый сотрудник"}</h3>
               <div><Label>ФИО *</Label><Input required value={empForm.fullName} onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })} placeholder="Иванов Иван Иванович" /></div>
-              <div><Label>Должность</Label><Input value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} placeholder="Декларант" /></div>
+              <div>
+                <Label>Должность</Label>
+                <Input list="hr-positions" value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} placeholder="Декларант" />
+                <datalist id="hr-positions">{directory.positions.map((p) => <option key={p} value={p} />)}</datalist>
+              </div>
+              <div>
+                <Label>Отдел</Label>
+                <Input list="hr-departments" value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} placeholder="Отдел декларирования" />
+                <datalist id="hr-departments">{directory.departments.map((d) => <option key={d} value={d} />)}</datalist>
+              </div>
+              <div>
+                <Label>Роль</Label>
+                <Input list="hr-roles" value={empForm.hrRole} onChange={(e) => setEmpForm({ ...empForm, hrRole: e.target.value })} placeholder="Исполнитель" />
+                <datalist id="hr-roles">{directory.roles.map((r) => <option key={r} value={r} />)}</datalist>
+              </div>
               <div><Label>Контакты</Label><Input value={empForm.contacts} onChange={(e) => setEmpForm({ ...empForm, contacts: e.target.value })} /></div>
               <div><Label>Примечание</Label><Input value={empForm.note} onChange={(e) => setEmpForm({ ...empForm, note: e.target.value })} /></div>
               <div className="flex gap-2">
                 <Button type="submit" className="flex-1">{empForm.id ? "Сохранить" : "Добавить"}</Button>
-                {empForm.id && <Button type="button" variant="outline" onClick={() => setEmpForm({ id: "", fullName: "", position: "", contacts: "", note: "" })}>Отмена</Button>}
+                {empForm.id && <Button type="button" variant="outline" onClick={() => setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" })}>Отмена</Button>}
               </div>
+              <p className="text-[11px] leading-snug text-slate-400">Должность, отдел и роль синхронизируются с участниками проектов и их справочниками в настройках досок.</p>
             </form>
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
               <table className="w-full text-left text-xs">
                 <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
-                  <tr><th className="px-3 py-2">ФИО</th><th className="px-3 py-2">Должность</th><th className="px-3 py-2">Контакты</th><th className="px-3 py-2 w-24" /></tr>
+                  <tr><th className="px-3 py-2">ФИО</th><th className="px-3 py-2">Должность</th><th className="px-3 py-2">Отдел</th><th className="px-3 py-2">Роль</th><th className="px-3 py-2 text-center">CRM</th><th className="px-3 py-2 w-24" /></tr>
                 </thead>
                 <tbody className="divide-y">
                   {employees.map((e) => (
                     <tr key={e.id} className="hover:bg-slate-50">
-                      <td className="px-3 py-2 font-medium text-slate-900">{e.fullName}</td>
+                      <td className="px-3 py-2 font-medium text-slate-900">
+                        {e.fullName}
+                        {e.contacts ? <span className="block text-[10px] font-normal text-slate-400">{e.contacts}</span> : null}
+                      </td>
                       <td className="px-3 py-2 text-slate-600">{e.position || "—"}</td>
-                      <td className="px-3 py-2 text-slate-600">{e.contacts || "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">{e.department || "—"}</td>
+                      <td className="px-3 py-2">
+                        {e.hrRole ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">{e.hrRole}</span> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        {e.userId ? <span className="text-emerald-600" title="Связан с пользователем CRM">●</span> : <span className="text-slate-300" title="Без привязки к пользователю">○</span>}
+                      </td>
                       <td className="px-3 py-2 text-right">
-                        <button type="button" onClick={() => setEmpForm({ id: e.id, fullName: e.fullName, position: e.position, contacts: e.contacts, note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                        <button type="button" onClick={() => setEmpForm({ id: e.id, fullName: e.fullName, position: e.position, department: e.department ?? "", hrRole: e.hrRole ?? "", contacts: e.contacts, note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                         <button type="button" onClick={() => void removeItem("employee", e.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                       </td>
                     </tr>
                   ))}
-                  {employees.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Сотрудников пока нет</td></tr>}
+                  {employees.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Сотрудников пока нет</td></tr>}
                 </tbody>
               </table>
             </div>
           </div>
+          </div>
+        ) : (
+          <WorktimeTab />
         )}
       </div>
     </AppShell>
+  );
+}
+
+const WEEKDAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+function WorktimeTab() {
+  const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
+  const [data, setData] = useState<WorklogEmployee[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+
+  const days = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(weekStart);
+      d.setDate(d.getDate() + i);
+      return d;
+    });
+  }, [weekStart]);
+
+  const from = isoDay(days[0]);
+  const to = isoDay(days[6]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingData(true);
+    void fetch(`/api/management/hr/worklog?from=${from}&to=${to}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (!cancelled) setData(json.employees ?? []);
+      })
+      .finally(() => { if (!cancelled) setLoadingData(false); });
+    return () => { cancelled = true; };
+  }, [from, to]);
+
+  const grid = useMemo(() => {
+    return data.map((emp) => {
+      const byDay = new Map<string, { signin: number; comment: number; task: number; first: string; last: string }>();
+      for (const ev of emp.events) {
+        const dayKey = ev.at.slice(0, 10);
+        const slot = byDay.get(dayKey) ?? { signin: 0, comment: 0, task: 0, first: ev.at, last: ev.at };
+        slot[ev.action] += 1;
+        if (ev.at < slot.first) slot.first = ev.at;
+        if (ev.at > slot.last) slot.last = ev.at;
+        byDay.set(dayKey, slot);
+      }
+      return { emp, byDay };
+    });
+  }, [data]);
+
+  const maxActivity = useMemo(() => {
+    let max = 1;
+    for (const row of grid) {
+      for (const slot of row.byDay.values()) {
+        max = Math.max(max, slot.comment + slot.task);
+      }
+    }
+    return max;
+  }, [grid]);
+
+  function fmtTime(iso: string): string {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Учёт рабочего времени — активность в CRM</h2>
+          <p className="text-xs text-slate-500">Входы в систему, работа с задачами и сообщения по дням недели. Интенсивность цвета — объём активности.</p>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="outline" onClick={() => setWeekStart((w) => { const d = new Date(w); d.setDate(d.getDate() - 7); return d; })}>← Неделя</Button>
+          <Button size="sm" variant="outline" onClick={() => setWeekStart(startOfWeek(new Date()))}>Текущая</Button>
+          <Button size="sm" variant="outline" onClick={() => setWeekStart((w) => { const d = new Date(w); d.setDate(d.getDate() + 7); return d; })}>Неделя →</Button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[900px] border-collapse text-xs">
+          <thead>
+            <tr className="border-b text-left text-[11px] text-slate-500">
+              <th className="min-w-[180px] px-2 py-2">Сотрудник</th>
+              {days.map((d, i) => (
+                <th key={isoDay(d)} className="px-1 py-2 text-center">
+                  <div>{WEEKDAYS_RU[i]}</div>
+                  <div className={cn("font-normal", isoDay(d) === isoDay(new Date()) && "font-bold text-blue-600")}>{d.getDate()}.{String(d.getMonth() + 1).padStart(2, "0")}</div>
+                </th>
+              ))}
+              <th className="px-2 py-2 text-center">Итого активность</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {grid.map(({ emp, byDay }) => {
+              let totalActions = 0;
+              const cells = days.map((d) => {
+                const slot = byDay.get(isoDay(d));
+                if (!slot) {
+                  return (
+                    <td key={isoDay(d)} className="px-1 py-1.5 text-center">
+                      <span className="inline-block h-8 w-full rounded bg-slate-50" />
+                    </td>
+                  );
+                }
+                const actions = slot.comment + slot.task;
+                totalActions += actions;
+                const intensity = Math.min(1, actions / maxActivity);
+                return (
+                  <td key={isoDay(d)} className="px-1 py-1.5 text-center">
+                    <div
+                      title={`${fmtTime(slot.first)}–${fmtTime(slot.last)} · задачи: ${slot.task}, сообщения: ${slot.comment}, входы: ${slot.signin}`}
+                      className="flex h-8 w-full cursor-default flex-col items-center justify-center rounded text-[9px] font-semibold leading-tight text-white"
+                      style={{ backgroundColor: `rgba(37, 99, 235, ${0.25 + intensity * 0.75})` }}
+                    >
+                      <span>{fmtTime(slot.first)}–{fmtTime(slot.last)}</span>
+                      <span className="opacity-80">{actions > 0 ? `${actions} действ.` : "вход"}</span>
+                    </div>
+                  </td>
+                );
+              });
+              return (
+                <tr key={emp.id}>
+                  <td className="px-2 py-1.5">
+                    <span className="font-medium text-slate-900">{emp.fullName}</span>
+                    <span className="block text-[10px] text-slate-400">
+                      {[emp.position, emp.department, emp.hrRole].filter(Boolean).join(" · ") || "—"}
+                    </span>
+                  </td>
+                  {cells}
+                  <td className="px-2 py-1.5 text-center font-semibold text-slate-700">{totalActions}</td>
+                </tr>
+              );
+            })}
+            {grid.length === 0 && (
+              <tr>
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                  {loadingData ? "Загрузка активности..." : "Нет привязанных к CRM сотрудников — свяжите карточки на вкладке «Сотрудники»"}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex items-center gap-4 text-[10px] text-slate-500">
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded" style={{ backgroundColor: "rgba(37,99,235,0.3)" }} /> мало активности</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded" style={{ backgroundColor: "rgba(37,99,235,1)" }} /> высокая активность</span>
+        <span>Наведите курсор на ячейку — видны первое/последнее действие и разбивка по типам.</span>
+      </div>
+    </div>
   );
 }

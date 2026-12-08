@@ -62,7 +62,14 @@ export async function POST(request: Request, { params }: Context) {
     await prisma.$transaction([
       prisma.projectMember.upsert({
         where: { projectId_userId: { projectId: invitation.projectId, userId: user.id } },
-        create: { projectId: invitation.projectId, userId: user.id, role: invitation.role },
+        create: {
+          projectId: invitation.projectId,
+          userId: user.id,
+          role: invitation.role,
+          position: invitation.position,
+          department: invitation.department || "Основной отдел",
+          hrRole: invitation.hrRole,
+        },
         update: {},
       }),
       prisma.companyMember.upsert({
@@ -72,6 +79,50 @@ export async function POST(request: Request, { params }: Context) {
       }),
       prisma.projectInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } }),
     ]);
+
+    // Ensure invited user's HR employee card exists with invitation data
+    const existingEmployee = await prisma.hrEmployee.findUnique({ where: { userId: user.id } });
+    if (existingEmployee) {
+      const patch: Record<string, string> = {};
+      if (invitation.position) patch.position = invitation.position;
+      if (invitation.department) patch.department = invitation.department;
+      if (invitation.hrRole) patch.hrRole = invitation.hrRole;
+      if (Object.keys(patch).length) {
+        await prisma.hrEmployee.update({ where: { userId: user.id }, data: patch });
+      }
+    } else {
+      await prisma.hrEmployee.create({
+        data: {
+          userId: user.id,
+          fullName: user.fullName || user.email,
+          position: invitation.position,
+          department: invitation.department,
+          hrRole: invitation.hrRole,
+        },
+      });
+    }
+
+    // Add invitation values into project directories
+    const project = await prisma.project.findUnique({
+      where: { id: invitation.projectId },
+      select: { departmentOptions: true, positionOptions: true, roleOptions: true },
+    });
+    if (project) {
+      const deptPatch = invitation.department && !project.departmentOptions.includes(invitation.department);
+      const posPatch = invitation.position && !project.positionOptions.includes(invitation.position);
+      const rolePatch = invitation.hrRole && !project.roleOptions.includes(invitation.hrRole);
+      if (deptPatch || posPatch || rolePatch) {
+        await prisma.project.update({
+          where: { id: invitation.projectId },
+          data: {
+            departmentOptions: deptPatch ? [...project.departmentOptions, invitation.department].sort() : project.departmentOptions,
+            positionOptions: posPatch ? [...project.positionOptions, invitation.position].sort() : project.positionOptions,
+            roleOptions: rolePatch ? [...project.roleOptions, invitation.hrRole].sort() : project.roleOptions,
+          },
+        });
+      }
+    }
+
     publishProjectEvent(invitation.projectId, "project");
     return NextResponse.json({ project: invitationResponse(invitation).project });
   } catch (error) {

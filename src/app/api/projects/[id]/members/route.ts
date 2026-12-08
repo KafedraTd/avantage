@@ -11,8 +11,36 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
-const schema = z.object({ email: z.string().trim().email().max(255) });
+const schema = z.object({
+  email: z.string().trim().email().max(255),
+  position: z.string().trim().max(100).default(""),
+  department: z.string().trim().max(100).default(""),
+  hrRole: z.string().trim().max(100).default(""),
+});
 const INVITATION_DAYS = 14;
+
+async function syncHrEmployee(userId: string, patch: { position?: string; department?: string; hrRole?: string }) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true, email: true } });
+  if (!user) return;
+  const existing = await prisma.hrEmployee.findUnique({ where: { userId } });
+  if (existing) {
+    const data: Record<string, string> = {};
+    if (patch.position !== undefined && patch.position) data.position = patch.position;
+    if (patch.department !== undefined && patch.department) data.department = patch.department;
+    if (patch.hrRole !== undefined && patch.hrRole) data.hrRole = patch.hrRole;
+    if (Object.keys(data).length) await prisma.hrEmployee.update({ where: { userId }, data });
+  } else {
+    await prisma.hrEmployee.create({
+      data: {
+        userId,
+        fullName: user.fullName || user.email,
+        position: patch.position ?? "",
+        department: patch.department ?? "",
+        hrRole: patch.hrRole ?? "",
+      },
+    });
+  }
+}
 
 function invitationOrigin(request: Request) {
   return request.headers.get("origin") ?? new URL(request.url).origin;
@@ -59,6 +87,9 @@ export async function POST(request: Request, { params }: Context) {
       data: {
         token: randomBytes(24).toString("base64url"),
         email,
+        position: parsed.data.position,
+        department: parsed.data.department,
+        hrRole: parsed.data.hrRole,
         projectId: id,
         invitedById: user.id,
         expiresAt: new Date(now.getTime() + INVITATION_DAYS * 24 * 60 * 60 * 1000),
@@ -82,7 +113,8 @@ const updateSchema = z.object({
   role: z.enum(["manager", "member"]).optional(),
   department: z.string().trim().min(1).max(100).optional(),
   position: z.string().trim().max(100).optional(),
-}).refine((value) => value.role !== undefined || value.department !== undefined || value.position !== undefined);
+  hrRole: z.string().trim().max(100).optional(),
+}).refine((value) => value.role !== undefined || value.department !== undefined || value.position !== undefined || value.hrRole !== undefined);
 
 export async function PATCH(request: Request, { params }: Context) {
   try {
@@ -106,11 +138,12 @@ export async function PATCH(request: Request, { params }: Context) {
       });
       if (!target) return badRequest("Участник не найден", 404);
       if (target.role === "owner") return badRequest("Роль и отдел владельца проекта изменить нельзя", 400);
-      if (parsed.data.department || parsed.data.position !== undefined) {
-        const project = await tx.project.findUnique({ where: { id }, select: { departmentOptions: true, positionOptions: true } });
+      if (parsed.data.department || parsed.data.position !== undefined || parsed.data.hrRole) {
+        const project = await tx.project.findUnique({ where: { id }, select: { departmentOptions: true, positionOptions: true, roleOptions: true } });
         if (project) await tx.project.update({ where: { id }, data: {
           departmentOptions: parsed.data.department && !project.departmentOptions.includes(parsed.data.department) ? [...project.departmentOptions, parsed.data.department].sort() : project.departmentOptions,
           positionOptions: parsed.data.position && !project.positionOptions.includes(parsed.data.position) ? [...project.positionOptions, parsed.data.position].sort() : project.positionOptions,
+          roleOptions: parsed.data.hrRole && !project.roleOptions.includes(parsed.data.hrRole) ? [...project.roleOptions, parsed.data.hrRole].sort() : project.roleOptions,
         } });
       }
       return tx.projectMember.update({
@@ -119,10 +152,16 @@ export async function PATCH(request: Request, { params }: Context) {
           ...(parsed.data.role !== undefined ? { role: parsed.data.role } : {}),
           ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
           ...(parsed.data.position !== undefined ? { position: parsed.data.position } : {}),
+          ...(parsed.data.hrRole !== undefined ? { hrRole: parsed.data.hrRole } : {}),
         },
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (isResponse(updated)) return updated;
+    await syncHrEmployee(parsed.data.userId, {
+      position: parsed.data.position,
+      department: parsed.data.department,
+      hrRole: parsed.data.hrRole,
+    });
     publishProjectEvent(id);
     return NextResponse.json({ member: serializeMember(updated) });
   } catch (error) {
