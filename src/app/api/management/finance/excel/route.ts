@@ -196,7 +196,16 @@ export async function POST(request: Request) {
       }
       const invVal = colMap.has("invoice") ? String(row.getCell(colMap.get("invoice")!).text ?? "").trim().toLowerCase() : "";
       const dtVal = colMap.has("dt") ? String(row.getCell(colMap.get("dt")!).text ?? "").trim().toLowerCase() : "";
-      const matched = (invVal ? byInvoice.get(invVal) : undefined) ?? (dtVal ? byDt.get(dtVal) : undefined);
+      let matched: typeof records | undefined;
+      if (dtVal) {
+        const dtMatches = byDt.get(dtVal);
+        if (dtMatches?.length) {
+          const exact = invVal ? dtMatches.filter((r) => r.invoiceNumber.trim().toLowerCase() === invVal) : [];
+          matched = exact.length ? exact : dtMatches;
+        }
+      } else if (invVal) {
+        matched = byInvoice.get(invVal);
+      }
       if (!matched?.length) {
         skipped += 1;
         return;
