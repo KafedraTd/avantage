@@ -25,7 +25,9 @@ async function syncHrEmployee(userId: string, patch: { position?: string; depart
   const existing = await prisma.hrEmployee.findUnique({ where: { userId } });
   if (existing) {
     const data: Record<string, string> = {};
-    if (patch.position !== undefined) data.position = patch.position;
+    // The privileged title "Руководитель" grants destructive project rights, so it can only be
+    // assigned from the management-only HR section — never via project member edits.
+    if (patch.position !== undefined && patch.position !== "Руководитель") data.position = patch.position;
     if (patch.department !== undefined) data.department = patch.department;
     if (patch.hrRole !== undefined) data.hrRole = patch.hrRole;
     if (Object.keys(data).length) await prisma.hrEmployee.update({ where: { userId }, data });
@@ -34,7 +36,7 @@ async function syncHrEmployee(userId: string, patch: { position?: string; depart
       data: {
         userId,
         fullName: user.fullName || user.email,
-        position: patch.position ?? "",
+        position: patch.position === "Руководитель" ? "" : (patch.position ?? ""),
         department: patch.department ?? "",
         hrRole: patch.hrRole ?? "",
       },

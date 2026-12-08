@@ -74,14 +74,13 @@ export async function PATCH(request: Request, { params }: Context) {
     const { id } = await params;
     const membership = await requireMembership(id, user.id);
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
-    if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
     const parsed = updateProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректная папка");
     if (parsed.data.folderId === null) {
       const projectRow = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
       if (!projectRow) return badRequest("Проект не найден", 404);
       if (!(await canRestructureProject(user.id, projectRow))) return badRequest("Разгруппировать проект может только владелец или руководитель", 403);
-    }
+    } else if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
     if (parsed.data.folderId) {
       const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
       if (!folder) return badRequest("Папка не найдена", 404);
