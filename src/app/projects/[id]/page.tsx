@@ -3,7 +3,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
 import { ChatListPanel, chatKeyFor, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
@@ -99,6 +99,8 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
 export default function ProjectBoardPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const linkedTaskParam = searchParams.get("task");
   const projectId = params.id;
   const { user, loading } = useRequireAuth();
   const [project, setProject] = useState<Project | null>(null);
@@ -119,7 +121,7 @@ export default function ProjectBoardPage() {
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
-  const openedLinkedTask = useRef(false);
+  const openedLinkedTask = useRef<string | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const coverTaskRef = useRef<string | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
@@ -219,25 +221,6 @@ export default function ProjectBoardPage() {
       setProject(data.project);
       setColumns(data.columns ?? []);
       setTasks(data.tasks ?? []);
-      if (!openedLinkedTask.current) {
-        const linkedTaskId = new URLSearchParams(window.location.search).get("task");
-        const linkedTask = (data.tasks ?? []).find((task) => task.id === linkedTaskId);
-        if (linkedTask) {
-          openedLinkedTask.current = true;
-          setSelectedTask(linkedTask);
-        } else if (linkedTaskId) {
-          openedLinkedTask.current = true;
-          void fetch(`/api/tasks/${linkedTaskId}`, { cache: "no-store" })
-            .then(async (taskResponse) => {
-              if (!taskResponse.ok) return;
-              const taskData = await taskResponse.json() as { task?: Task };
-              if (taskData.task && taskData.task.project_id !== projectId) {
-                router.replace(`/projects/${taskData.task.project_id}?task=${linkedTaskId}`);
-              }
-            })
-            .catch(() => undefined);
-        }
-      }
       setMembers(data.members ?? []);
       setProfiles(data.profiles ?? []);
       setStickers(data.stickers ?? []);
@@ -258,6 +241,30 @@ export default function ProjectBoardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка данных с сервера
     if (user) void loadBoard();
   }, [user, loadBoard]);
+
+  useEffect(() => {
+    if (!linkedTaskParam) {
+      openedLinkedTask.current = null;
+      return;
+    }
+    if (dataLoading || openedLinkedTask.current === linkedTaskParam) return;
+    const linkedTask = tasks.find((task) => task.id === linkedTaskParam);
+    if (linkedTask) {
+      openedLinkedTask.current = linkedTaskParam;
+      setSelectedTask(linkedTask);
+      return;
+    }
+    openedLinkedTask.current = linkedTaskParam;
+    void fetch(`/api/tasks/${linkedTaskParam}`, { cache: "no-store" })
+      .then(async (taskResponse) => {
+        if (!taskResponse.ok) return;
+        const taskData = await taskResponse.json() as { task?: Task };
+        if (taskData.task && taskData.task.project_id !== projectId) {
+          router.replace(`/projects/${taskData.task.project_id}?task=${linkedTaskParam}`);
+        }
+      })
+      .catch(() => undefined);
+  }, [linkedTaskParam, tasks, dataLoading, projectId, router]);
 
   useEffect(() => {
     if (!user || !projectId) return;
