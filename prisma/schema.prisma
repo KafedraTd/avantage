@@ -527,3 +527,148 @@ model Notification {
   @@index([userId, readAt, createdAt])
   @@map("notifications")
 }
+
+model FinanceCounterparty {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  inn       String   @default("")
+  kpp       String   @default("")
+  contacts  String   @default("") @db.Text
+  note      String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([name])
+  @@index([inn])
+  @@map("finance_counterparties")
+}
+
+model FinanceContract {
+  id               String   @id @default(uuid()) @db.Uuid
+  executor         String   @default("")
+  customer         String   @default("")
+  customerInn      String   @default("") @map("customer_inn")
+  customerKpp      String   @default("") @map("customer_kpp")
+  executorId       String?  @map("executor_id") @db.Uuid
+  customerId       String?  @map("customer_id") @db.Uuid
+  contractNumber   String   @default("") @map("contract_number")
+  contractDate     String?  @map("contract_date")
+  scanFileId       String?  @map("scan_file_id") @db.Uuid
+  scanName         String?  @map("scan_name")
+  rateDt           Int      @default(0) @map("rate_dt")
+  rateExtra        Int      @default(0) @map("rate_extra")
+  brokerProcessing Boolean  @default(false) @map("broker_processing")
+  dtExpenses       Int      @default(0) @map("dt_expenses")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@index([contractNumber])
+  @@map("finance_contracts")
+}
+
+model FinanceService {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  price     Float    @default(0)
+  note      String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([name])
+  @@map("finance_services")
+}
+
+model FinanceCostRecord {
+  id              String   @id @default(uuid()) @db.Uuid
+  stage           String   @default("declarant") // declarant | invoiced | paid
+  taskId          String?  @map("task_id") @db.Uuid
+  projectId       String?  @map("project_id") @db.Uuid
+  authorId        String   @map("author_id") @db.Uuid
+  dtNumber        String   @default("") @map("dt_number")
+  dtIssueDate     String?  @map("dt_issue_date")
+  customer        String   @default("")
+  customerId      String?  @map("customer_id") @db.Uuid
+  goodsCount      Int      @default(0) @map("goods_count")
+  customsControl  String   @default("") @map("customs_control")
+  clientManager   String   @default("") @map("client_manager")
+  declarantName   String   @default("") @map("declarant_name")
+  declarantNote   String   @default("") @map("declarant_note") @db.Text
+
+  contractId      String?  @map("contract_id") @db.Uuid
+  contractNumber  String   @default("") @map("contract_number")
+  contractDate    String?  @map("contract_date")
+  invoiceNumber   String   @default("") @map("invoice_number")
+  actNumber       String   @default("") @map("act_number")
+  mainSheetPrice  Int      @default(0) @map("main_sheet_price")
+  extraGoodsQty   Int      @default(0) @map("extra_goods_qty")
+  extraGoodsPrice Int      @default(0) @map("extra_goods_price")
+  totalRub        Int      @default(0) @map("total_rub")
+  paymentStatus   String   @default("Не оплачен") @map("payment_status")
+  accountantNote  String   @default("") @map("accountant_note") @db.Text
+  taxDt           Float    @default(0) @map("tax_dt")
+  bktPaid         Float    @default(0) @map("bkt_paid")
+  bktUnpaid       Float    @default(0) @map("bkt_unpaid")
+
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  rebillLines FinanceRebillLine[]
+
+  @@index([stage])
+  @@index([dtNumber])
+  @@index([taskId])
+  @@index([paymentStatus])
+  @@map("finance_cost_records")
+}
+
+model FinanceRebillLine {
+  id              String @id @default(uuid()) @db.Uuid
+  costRecordId    String @map("cost_record_id") @db.Uuid
+  serviceName     String @default("") @map("service_name")
+  incomingInvoice String @default("") @map("incoming_invoice")
+  incomingAmount  Float  @default(0) @map("incoming_amount")
+  outgoingInvoice String @default("") @map("outgoing_invoice")
+  outgoingAmount  Float  @default(0) @map("outgoing_amount")
+  paymentStatus   String @default("Не оплачен") @map("payment_status")
+  note            String @default("") @db.Text
+  taxService      Float  @default(0) @map("tax_service")
+
+  costRecord FinanceCostRecord @relation(fields: [costRecordId], references: [id], onDelete: Cascade)
+
+  @@index([costRecordId])
+  @@map("finance_rebill_lines")
+}
+
+model HrEmployee {
+  id        String   @id @default(uuid()) @db.Uuid
+  fullName  String   @map("full_name")
+  position  String   @default("")
+  contacts  String   @default("") @db.Text
+  note      String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  vacations HrVacation[]
+
+  @@index([fullName])
+  @@map("hr_employees")
+}
+
+model HrVacation {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  startDate  String   @map("start_date")
+  endDate    String   @map("end_date")
+  kind       String   @default("Ежегодный")
+  status     String   @default("Запланирован") // Запланирован | Согласован | В отпуске | Завершён | Отменён
+  note       String   @default("") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  employee HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([startDate, endDate])
+  @@map("hr_vacations")
+}

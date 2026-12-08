@@ -1,0 +1,1010 @@
+"use client";
+
+import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Download, ExternalLink, FileSpreadsheet, FileText, Kanban, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { LoadingScreen } from "@/components/loading-screen";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useRequireAuth } from "@/lib/use-auth";
+import { cn } from "@/lib/utils";
+import {
+  CUSTOMS_CONTROL_OPTIONS,
+  FINANCE_STAGES,
+  computeRecordSlices,
+  formatMoney,
+  sumFinanceSlices,
+  type ContractItem,
+  type CostRecordItem,
+  type CounterpartyItem,
+  type FinanceStage,
+  type RebillLineItem,
+  type ServiceItem,
+} from "@/lib/finance";
+
+type TabKey = "cost" | "dictionaries";
+type DictTab = "counterparties" | "contracts" | "services";
+type ViewMode = "kanban" | "table";
+
+function emptyRecord(): Partial<CostRecordItem> {
+  return {
+    stage: "declarant",
+    dtNumber: "",
+    dtIssueDate: "",
+    customer: "",
+    customerId: null,
+    goodsCount: 1,
+    customsControl: "",
+    clientManager: "",
+    declarantName: "",
+    declarantNote: "",
+    contractId: null,
+    contractNumber: "",
+    contractDate: "",
+    invoiceNumber: "",
+    actNumber: "",
+    mainSheetPrice: 0,
+    extraGoodsQty: 0,
+    extraGoodsPrice: 0,
+    totalRub: 0,
+    paymentStatus: "Не оплачен",
+    accountantNote: "",
+    taxDt: 0,
+    bktPaid: 0,
+    bktUnpaid: 0,
+    rebillLines: [],
+  };
+}
+
+function emptyRebillLine(): RebillLineItem {
+  return {
+    serviceName: "",
+    incomingInvoice: "",
+    incomingAmount: 0,
+    outgoingInvoice: "",
+    outgoingAmount: 0,
+    paymentStatus: "Не оплачен",
+    note: "",
+    taxService: 0,
+  };
+}
+
+export default function ManagementFinancePage() {
+  const { user, loading } = useRequireAuth();
+  const [tab, setTab] = useState<TabKey>("cost");
+  const [dictTab, setDictTab] = useState<DictTab>("counterparties");
+  const [viewMode, setViewMode] = useState<ViewMode>("kanban");
+
+  const [records, setRecords] = useState<CostRecordItem[]>([]);
+  const [counterparties, setCounterparties] = useState<CounterpartyItem[]>([]);
+  const [contracts, setContracts] = useState<ContractItem[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropStage, setDropStage] = useState<FinanceStage | null>(null);
+
+  const [editingRecord, setEditingRecord] = useState<Partial<CostRecordItem> | null>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  // Dictionary forms
+  const [cpForm, setCpForm] = useState({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" });
+  const [contractForm, setContractForm] = useState({
+    id: "",
+    executor: "",
+    customer: "",
+    customerId: "",
+    customerInn: "",
+    customerKpp: "",
+    contractNumber: "",
+    contractDate: "",
+    rateDt: 0,
+    rateExtra: 0,
+    brokerProcessing: false,
+    dtExpenses: 0,
+    scanFileId: "" as string | null,
+    scanName: "" as string | null,
+  });
+  const [serviceForm, setServiceForm] = useState({ id: "", name: "", price: 0, note: "" });
+
+  const loadAll = useCallback(async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      const [recRes, dictRes] = await Promise.all([
+        fetch("/api/management/finance/records", { cache: "no-store" }),
+        fetch("/api/management/finance/dictionaries", { cache: "no-store" }),
+      ]);
+      if (recRes.ok) {
+        const d = await recRes.json();
+        setRecords(d.records ?? []);
+      }
+      if (dictRes.ok) {
+        const d = await dictRes.json();
+        setCounterparties(d.counterparties ?? []);
+        setContracts(d.contracts ?? []);
+        setServices(d.services ?? []);
+      }
+      setError(null);
+    } catch {
+      setError("Не удалось загрузить данные финансового модуля");
+    } finally {
+      setBusy(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const filteredRecords = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return records.filter((r) => {
+      if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
+      if (!q) return true;
+      return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
+        .some((v) => (v ?? "").toLowerCase().includes(q));
+    });
+  }, [records, search, statusFilter]);
+
+  const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
+
+  async function syncFromTasks() {
+    setNotice(null);
+    setError(null);
+    const res = await fetch("/api/management/finance/sync-tasks", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error ?? "Не удалось синхронизировать ДТ из задач");
+      return;
+    }
+    setNotice(data.imported > 0 ? `Импортировано ДТ из задач: ${data.imported}` : "Новых ДТ на задачах не найдено");
+    await loadAll();
+  }
+
+  async function importExcel(file: File) {
+    setNotice(null);
+    setError(null);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/management/finance/excel", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error ?? "Не удалось импортировать Excel");
+      return;
+    }
+    setNotice(`Excel обработан: обновлено статусов — ${data.updated ?? 0}, пропущено строк — ${data.skipped ?? 0}`);
+    await loadAll();
+  }
+
+  async function moveStage(recordId: string, stage: FinanceStage) {
+    setRecords((prev) =>
+      prev.map((r) =>
+        r.id === recordId
+          ? { ...r, stage, paymentStatus: stage === "paid" ? "Оплачен" : "Не оплачен" }
+          : r,
+      ),
+    );
+    const res = await fetch("/api/management/finance/records", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: recordId, data: { stage } }),
+    });
+    if (!res.ok) {
+      setError("Не удалось изменить стадию записи");
+      await loadAll();
+    } else {
+      const data = await res.json();
+      if (data.record) {
+        setRecords((prev) => prev.map((r) => (r.id === recordId ? data.record : r)));
+      }
+    }
+  }
+
+  async function saveRecord(event: FormEvent) {
+    event.preventDefault();
+    if (!editingRecord) return;
+    setError(null);
+    const payload = {
+      stage: editingRecord.stage,
+      dtNumber: editingRecord.dtNumber ?? "",
+      dtIssueDate: editingRecord.dtIssueDate || null,
+      customer: editingRecord.customer ?? "",
+      customerId: editingRecord.customerId || null,
+      goodsCount: Number(editingRecord.goodsCount || 0),
+      customsControl: editingRecord.customsControl ?? "",
+      clientManager: editingRecord.clientManager ?? "",
+      declarantName: editingRecord.declarantName ?? "",
+      declarantNote: editingRecord.declarantNote ?? "",
+      contractId: editingRecord.contractId || null,
+      contractNumber: editingRecord.contractNumber ?? "",
+      contractDate: editingRecord.contractDate || null,
+      invoiceNumber: editingRecord.invoiceNumber ?? "",
+      actNumber: editingRecord.actNumber ?? "",
+      mainSheetPrice: Number(editingRecord.mainSheetPrice || 0),
+      extraGoodsQty: Number(editingRecord.extraGoodsQty || 0),
+      extraGoodsPrice: Number(editingRecord.extraGoodsPrice || 0),
+      totalRub: Number(editingRecord.totalRub || 0),
+      paymentStatus: editingRecord.paymentStatus ?? "Не оплачен",
+      accountantNote: editingRecord.accountantNote ?? "",
+      taxDt: Number(editingRecord.taxDt || 0),
+      bktPaid: Number(editingRecord.bktPaid || 0),
+      bktUnpaid: Number(editingRecord.bktUnpaid || 0),
+      rebillLines: (editingRecord.rebillLines ?? []).map((line) => ({
+        serviceName: line.serviceName ?? "",
+        incomingInvoice: line.incomingInvoice ?? "",
+        incomingAmount: Number(line.incomingAmount || 0),
+        outgoingInvoice: line.outgoingInvoice ?? "",
+        outgoingAmount: Number(line.outgoingAmount || 0),
+        paymentStatus: line.paymentStatus ?? "Не оплачен",
+        note: line.note ?? "",
+        taxService: Number(line.taxService || 0),
+      })),
+    };
+
+    const isUpdate = Boolean(editingRecord.id);
+    const res = await fetch("/api/management/finance/records", {
+      method: isUpdate ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(isUpdate ? { id: editingRecord.id, data: payload } : payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error ?? "Не удалось сохранить расчёт");
+      return;
+    }
+    setEditingRecord(null);
+    await loadAll();
+  }
+
+  async function deleteRecord(id: string) {
+    if (!window.confirm("Удалить запись расчёта стоимости?")) return;
+    const res = await fetch("/api/management/finance/records", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    if (res.ok) {
+      setEditingRecord(null);
+      setRecords((prev) => prev.filter((r) => r.id !== id));
+    }
+  }
+
+  function applyContractToEditing(contractId: string) {
+    const contract = contracts.find((c) => c.id === contractId);
+    setEditingRecord((cur) => {
+      if (!cur) return cur;
+      if (!contract) return { ...cur, contractId: null };
+      const goods = Number(cur.goodsCount || 1);
+      const extraQty = Math.max(0, goods - 1);
+      const mainPrice = contract.rateDt;
+      const extraPrice = contract.rateExtra;
+      return {
+        ...cur,
+        contractId: contract.id,
+        contractNumber: contract.contractNumber,
+        contractDate: contract.contractDate ?? "",
+        mainSheetPrice: mainPrice,
+        extraGoodsQty: extraQty,
+        extraGoodsPrice: extraPrice,
+        totalRub: mainPrice + extraQty * extraPrice,
+      };
+    });
+  }
+
+  function updatePriceField(field: "mainSheetPrice" | "extraGoodsQty" | "extraGoodsPrice", value: number) {
+    setEditingRecord((cur) => {
+      if (!cur) return cur;
+      const next = { ...cur, [field]: value };
+      next.totalRub = Number(next.mainSheetPrice || 0) + Number(next.extraGoodsQty || 0) * Number(next.extraGoodsPrice || 0);
+      return next;
+    });
+  }
+
+  async function saveDictionary(kind: "counterparty" | "contract" | "service", event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    let id = "";
+    let data: Record<string, unknown> = {};
+    if (kind === "counterparty") {
+      id = cpForm.id;
+      data = { name: cpForm.name, inn: cpForm.inn, kpp: cpForm.kpp, contacts: cpForm.contacts, note: cpForm.note };
+    } else if (kind === "contract") {
+      id = contractForm.id;
+      data = {
+        executor: contractForm.executor,
+        customer: contractForm.customer,
+        customerId: contractForm.customerId || null,
+        customerInn: contractForm.customerInn,
+        customerKpp: contractForm.customerKpp,
+        contractNumber: contractForm.contractNumber,
+        contractDate: contractForm.contractDate || null,
+        rateDt: Number(contractForm.rateDt || 0),
+        rateExtra: Number(contractForm.rateExtra || 0),
+        brokerProcessing: contractForm.brokerProcessing,
+        dtExpenses: Number(contractForm.dtExpenses || 0),
+        scanFileId: contractForm.scanFileId || null,
+        scanName: contractForm.scanName || null,
+      };
+    } else {
+      id = serviceForm.id;
+      data = { name: serviceForm.name, price: Number(serviceForm.price || 0), note: serviceForm.note };
+    }
+
+    const res = await fetch("/api/management/finance/dictionaries", {
+      method: id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(id ? { kind, id, data } : { kind, data }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(out.error ?? "Не удалось сохранить запись справочника");
+      return;
+    }
+    if (kind === "counterparty") setCpForm({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" });
+    if (kind === "contract") setContractForm({ id: "", executor: "", customer: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
+    if (kind === "service") setServiceForm({ id: "", name: "", price: 0, note: "" });
+    await loadAll();
+  }
+
+  async function deleteDictionary(kind: "counterparty" | "contract" | "service", id: string) {
+    if (!window.confirm("Удалить запись?")) return;
+    const res = await fetch("/api/management/finance/dictionaries", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, id }),
+    });
+    if (res.ok) await loadAll();
+  }
+
+  async function uploadContractScan(file: File) {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("scope", "company");
+    const res = await fetch("/api/files", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error ?? "Не удалось загрузить скан договора");
+      return;
+    }
+    setContractForm((cur) => ({ ...cur, scanFileId: data.id, scanName: data.name }));
+  }
+
+  if (loading || !user) return <LoadingScreen />;
+
+  const editingSlices = editingRecord
+    ? computeRecordSlices({
+        totalRub: Number(editingRecord.totalRub || 0),
+        paymentStatus: (editingRecord.paymentStatus ?? "Не оплачен") as "Оплачен" | "Не оплачен",
+        taxDt: Number(editingRecord.taxDt || 0),
+        bktPaid: Number(editingRecord.bktPaid || 0),
+        bktUnpaid: Number(editingRecord.bktUnpaid || 0),
+        rebillLines: editingRecord.rebillLines ?? [],
+      })
+    : null;
+
+  return (
+    <AppShell user={user}>
+      <div className="mx-auto max-w-[1600px] p-4 md:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Управление</p>
+            <h1 className="text-2xl font-bold text-slate-900">Финансы — управленческий учёт</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg border border-slate-200 bg-white p-1">
+              <button type="button" onClick={() => setTab("cost")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "cost" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                Расчёт стоимости (ДТ)
+              </button>
+              <button type="button" onClick={() => setTab("dictionaries")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "dictionaries" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                Справочники
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {notice && (
+          <div className="mb-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice(null)} className="cursor-pointer text-xs underline">Скрыть</button>
+          </div>
+        )}
+        {error && (
+          <div className="mb-3 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)} className="cursor-pointer text-xs underline">Скрыть</button>
+          </div>
+        )}
+
+        {tab === "cost" ? (
+          <>
+            {/* Director Finance Summary Bar (paid / unpaid) */}
+            <div className="mb-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="grid grid-cols-2 gap-2 border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-8">
+                <div className="font-semibold text-emerald-800">Оплачено</div>
+                <div><span className="text-slate-500">ДТ:</span> <span className="font-semibold text-slate-900">{formatMoney(totals.paid.dt)} ₽</span></div>
+                <div><span className="text-slate-500">Услуги исх.:</span> <span className="font-semibold">{formatMoney(totals.paid.servicesOut)} ₽</span></div>
+                <div><span className="text-slate-500">Услуги вх.:</span> <span className="font-semibold">{formatMoney(totals.paid.servicesIn)} ₽</span></div>
+                <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.paid.taxDt)} ₽</span></div>
+                <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.paid.taxServices)} ₽</span></div>
+                <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.paid.bkt)} ₽</span></div>
+                <div><span className="text-emerald-700">Прибыль:</span> <span className="font-bold text-emerald-800">{formatMoney(totals.paid.profit)} ₽</span></div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 bg-rose-50/60 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-8">
+                <div className="font-semibold text-rose-800">Не оплачено</div>
+                <div><span className="text-slate-500">ДТ:</span> <span className="font-semibold text-slate-900">{formatMoney(totals.unpaid.dt)} ₽</span></div>
+                <div><span className="text-slate-500">Услуги исх.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.servicesOut)} ₽</span></div>
+                <div><span className="text-slate-500">Услуги вх.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.servicesIn)} ₽</span></div>
+                <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxDt)} ₽</span></div>
+                <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxServices)} ₽</span></div>
+                <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.bkt)} ₽</span></div>
+                <div><span className="text-rose-700">Прибыль:</span> <span className="font-bold text-rose-800">{formatMoney(totals.unpaid.profit)} ₽</span></div>
+              </div>
+            </div>
+
+            {/* Toolbar */}
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <Button onClick={() => setEditingRecord(emptyRecord())}>
+                <Plus className="mr-1.5 h-4 w-4" /> Новая ДТ
+              </Button>
+              <Button variant="outline" onClick={() => void syncFromTasks()} title="Импортировать ДТ из стикеров на карточках задач">
+                <RefreshCw className="mr-1.5 h-4 w-4" /> Подтянуть ДТ из задач
+              </Button>
+              <a href="/api/management/finance/excel" download className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <Download className="h-4 w-4 text-emerald-600" /> Экспорт Excel
+              </a>
+              <Button variant="outline" onClick={() => excelInputRef.current?.click()}>
+                <Upload className="mr-1.5 h-4 w-4 text-blue-600" /> Импорт оплат Excel
+              </Button>
+              <input
+                ref={excelInputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void importExcel(file);
+                }}
+              />
+
+              <div className="relative ml-auto min-w-[200px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск по ДТ, заказчику, счёту..." className="h-9 pl-8" />
+              </div>
+
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700">
+                <option value="all">Все статусы</option>
+                <option value="Не оплачен">Не оплачен</option>
+                <option value="Оплачен">Оплачен</option>
+              </select>
+
+              <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+                <button type="button" onClick={() => setViewMode("kanban")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "kanban" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                  <Kanban className="h-3.5 w-3.5" /> Канбан
+                </button>
+                <button type="button" onClick={() => setViewMode("table")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "table" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                  <Table2 className="h-3.5 w-3.5" /> Таблица
+                </button>
+              </div>
+            </div>
+
+            {viewMode === "kanban" ? (
+              <div className="grid gap-4 md:grid-cols-3">
+                {FINANCE_STAGES.map((stage) => {
+                  const stageRecords = filteredRecords.filter((r) => r.stage === stage.id);
+                  const stageSum = stageRecords.reduce((acc, r) => acc + Number(r.totalRub || 0), 0);
+                  return (
+                    <div
+                      key={stage.id}
+                      onDragOver={(e: DragEvent) => {
+                        e.preventDefault();
+                        setDropStage(stage.id);
+                      }}
+                      onDragLeave={() => setDropStage(null)}
+                      onDrop={(e: DragEvent) => {
+                        e.preventDefault();
+                        setDropStage(null);
+                        const id = e.dataTransfer.getData("text/plain") || draggingId;
+                        if (id) void moveStage(id, stage.id);
+                        setDraggingId(null);
+                      }}
+                      className={cn(
+                        "flex min-h-[420px] flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3 transition",
+                        dropStage === stage.id && "ring-2 ring-blue-400 bg-blue-50/40",
+                      )}
+                    >
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: stage.accent }} />
+                          <h2 className="text-sm font-semibold text-slate-800">{stage.title}</h2>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-500">{stageRecords.length}</span>
+                        </div>
+                        <span className="text-xs font-semibold text-slate-600">{formatMoney(stageSum)} ₽</span>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {stageRecords.map((rec) => {
+                          const slices = computeRecordSlices(rec);
+                          return (
+                            <div
+                              key={rec.id}
+                              draggable
+                              onDragStart={(e) => {
+                                setDraggingId(rec.id);
+                                e.dataTransfer.setData("text/plain", rec.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggingId(null);
+                                setDropStage(null);
+                              }}
+                              onClick={() => setEditingRecord({ ...rec, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                              className="cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-xs transition hover:border-blue-300 hover:shadow-md"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-mono text-xs font-semibold text-slate-900">{rec.dtNumber || "Без номера ДТ"}</span>
+                                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", rec.paymentStatus === "Оплачен" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
+                                  {rec.paymentStatus}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-sm font-medium text-slate-800">{rec.customer || "Заказчик не указан"}</p>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5">Тов.: {rec.goodsCount}</span>
+                                {rec.invoiceNumber && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">Счёт №{rec.invoiceNumber}</span>}
+                                {rec.declarantName && <span className="rounded bg-slate-100 px-1.5 py-0.5">{rec.declarantName}</span>}
+                                {rec.taskId && rec.projectId && (
+                                  <Link
+                                    href={`/projects/${rec.projectId}?task=${rec.taskId}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center gap-0.5 rounded bg-indigo-50 px-1.5 py-0.5 text-indigo-700 hover:underline"
+                                  >
+                                    Задача <ExternalLink className="h-2.5 w-2.5" />
+                                  </Link>
+                                )}
+                              </div>
+                              <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
+                                <span className="font-semibold text-slate-900">Итого: {formatMoney(rec.totalRub)} ₽</span>
+                                <span className={cn("font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
+                                  Прибыль: {formatMoney(slices.totalProfit)} ₽
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {stageRecords.length === 0 && (
+                          <div className="rounded-lg border border-dashed border-slate-300 py-8 text-center text-xs text-slate-400">
+                            Перетащите карточку ДТ сюда
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5">Номер ДТ</th>
+                      <th className="px-3 py-2.5">Заказчик</th>
+                      <th className="px-3 py-2.5 text-center">Тов.</th>
+                      <th className="px-3 py-2.5">Декларант</th>
+                      <th className="px-3 py-2.5">Договор / Счёт</th>
+                      <th className="px-3 py-2.5 text-right">Итого, ₽</th>
+                      <th className="px-3 py-2.5 text-right">БКТ, ₽</th>
+                      <th className="px-3 py-2.5 text-right">Прибыль, ₽</th>
+                      <th className="px-3 py-2.5">Статус</th>
+                      <th className="px-3 py-2.5">Задача</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredRecords.map((rec) => {
+                      const slices = computeRecordSlices(rec);
+                      return (
+                        <tr
+                          key={rec.id}
+                          onClick={() => setEditingRecord({ ...rec, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                          className="cursor-pointer transition hover:bg-blue-50/40"
+                        >
+                          <td className="px-3 py-2.5 font-mono font-medium text-slate-900">{rec.dtNumber || "—"}</td>
+                          <td className="px-3 py-2.5 font-medium text-slate-800">{rec.customer || "—"}</td>
+                          <td className="px-3 py-2.5 text-center">{rec.goodsCount}</td>
+                          <td className="px-3 py-2.5 text-slate-600">{rec.declarantName || "—"}</td>
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {rec.contractNumber ? `Дог. ${rec.contractNumber}` : ""}
+                            {rec.invoiceNumber ? ` · Сч. ${rec.invoiceNumber}` : ""}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-semibold">{formatMoney(rec.totalRub)}</td>
+                          <td className="px-3 py-2.5 text-right text-slate-600">{formatMoney(slices.totalBkt)}</td>
+                          <td className={cn("px-3 py-2.5 text-right font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
+                            {formatMoney(slices.totalProfit)}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", rec.paymentStatus === "Оплачен" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
+                              {rec.paymentStatus}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                            {rec.taskId && rec.projectId ? (
+                              <Link href={`/projects/${rec.projectId}?task=${rec.taskId}`} className="inline-flex items-center gap-1 text-blue-600 hover:underline">
+                                Открыть <ExternalLink className="h-3 w-3" />
+                              </Link>
+                            ) : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredRecords.length === 0 && (
+                      <tr>
+                        <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-400">
+                          {busy ? "Загрузка..." : "Записей пока нет — создайте ДТ вручную или нажмите «Подтянуть ДТ из задач»"}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Dictionaries Tab */
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              {([
+                ["counterparties", `Контрагенты (${counterparties.length})`],
+                ["contracts", `Договоры (${contracts.length})`],
+                ["services", `Услуги (${services.length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDictTab(key)}
+                  className={cn("cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium transition", dictTab === key ? "border-blue-600 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {dictTab === "counterparties" && (
+              <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+                <form onSubmit={(e) => void saveDictionary("counterparty", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold text-slate-900">{cpForm.id ? "Редактировать контрагента" : "Новый контрагент"}</h3>
+                  <div><Label>Наименование *</Label><Input required value={cpForm.name} onChange={(e) => setCpForm({ ...cpForm, name: e.target.value })} placeholder="ООО «Ромашка»" /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><Label>ИНН</Label><Input value={cpForm.inn} onChange={(e) => setCpForm({ ...cpForm, inn: e.target.value })} /></div>
+                    <div><Label>КПП</Label><Input value={cpForm.kpp} onChange={(e) => setCpForm({ ...cpForm, kpp: e.target.value })} /></div>
+                  </div>
+                  <div><Label>Контакты</Label><Input value={cpForm.contacts} onChange={(e) => setCpForm({ ...cpForm, contacts: e.target.value })} /></div>
+                  <div><Label>Примечание</Label><Input value={cpForm.note} onChange={(e) => setCpForm({ ...cpForm, note: e.target.value })} /></div>
+                  <div className="flex gap-2">
+                    <Button type="submit" className="flex-1">{cpForm.id ? "Сохранить" : "Добавить"}</Button>
+                    {cpForm.id && <Button type="button" variant="outline" onClick={() => setCpForm({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" })}>Отмена</Button>}
+                  </div>
+                </form>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                      <tr><th className="px-3 py-2">Наименование</th><th className="px-3 py-2">ИНН / КПП</th><th className="px-3 py-2">Контакты</th><th className="px-3 py-2 w-20" /></tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {counterparties.map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-medium text-slate-900">{c.name}</td>
+                          <td className="px-3 py-2 font-mono text-slate-600">{c.inn}{c.kpp ? ` / ${c.kpp}` : ""}</td>
+                          <td className="px-3 py-2 text-slate-600">{c.contacts || "—"}</td>
+                          <td className="px-3 py-2 text-right">
+                            <button type="button" onClick={() => setCpForm({ id: c.id, name: c.name, inn: c.inn, kpp: c.kpp, contacts: c.contacts, note: c.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => void deleteDictionary("counterparty", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
+                          </td>
+                        </tr>
+                      ))}
+                      {counterparties.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Контрагентов пока нет</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {dictTab === "contracts" && (
+              <div className="grid gap-4 lg:grid-cols-[400px_1fr]">
+                <form onSubmit={(e) => void saveDictionary("contract", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold text-slate-900">{contractForm.id ? "Редактировать договор" : "Новый договор"}</h3>
+                  <div><Label>Исполнитель</Label><Input value={contractForm.executor} onChange={(e) => setContractForm({ ...contractForm, executor: e.target.value })} placeholder="Наша компания" /></div>
+                  <div>
+                    <Label>Заказчик (из справочника)</Label>
+                    <select
+                      value={contractForm.customerId}
+                      onChange={(e) => {
+                        const cp = counterparties.find((c) => c.id === e.target.value);
+                        setContractForm({
+                          ...contractForm,
+                          customerId: e.target.value,
+                          customer: cp ? cp.name : contractForm.customer,
+                          customerInn: cp ? cp.inn : contractForm.customerInn,
+                          customerKpp: cp ? cp.kpp : contractForm.customerKpp,
+                        });
+                      }}
+                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
+                    >
+                      <option value="">— выбрать или ввести вручную —</option>
+                      {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name} {c.inn ? `(ИНН ${c.inn})` : ""}</option>)}
+                    </select>
+                  </div>
+                  <div><Label>Заказчик (текст)</Label><Input value={contractForm.customer} onChange={(e) => setContractForm({ ...contractForm, customer: e.target.value })} /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><Label>Номер договора</Label><Input value={contractForm.contractNumber} onChange={(e) => setContractForm({ ...contractForm, contractNumber: e.target.value })} /></div>
+                    <div><Label>Дата договора</Label><Input type="date" value={contractForm.contractDate} onChange={(e) => setContractForm({ ...contractForm, contractDate: e.target.value })} /></div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><Label>Ставка за ДТ, ₽</Label><Input type="number" min={0} value={contractForm.rateDt} onChange={(e) => setContractForm({ ...contractForm, rateDt: Number(e.target.value || 0) })} /></div>
+                    <div><Label>Ставка доп. тов., ₽</Label><Input type="number" min={0} value={contractForm.rateExtra} onChange={(e) => setContractForm({ ...contractForm, rateExtra: Number(e.target.value || 0) })} /></div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                      <Paperclip className="h-3.5 w-3.5" /> {contractForm.scanName ? `Скан: ${contractForm.scanName}` : "Прикрепить скан договора"}
+                      <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadContractScan(f); }} />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="submit" className="flex-1">{contractForm.id ? "Сохранить" : "Добавить"}</Button>
+                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", customer: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
+                  </div>
+                </form>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                      <tr><th className="px-3 py-2">Заказчик</th><th className="px-3 py-2">№ / Дата</th><th className="px-3 py-2 text-right">Ставка ДТ</th><th className="px-3 py-2 text-right">Доп. тов.</th><th className="px-3 py-2">Скан</th><th className="px-3 py-2 w-20" /></tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {contracts.map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-medium text-slate-900">{c.customer || "—"}</td>
+                          <td className="px-3 py-2">{c.contractNumber || "—"}{c.contractDate ? ` от ${c.contractDate}` : ""}</td>
+                          <td className="px-3 py-2 text-right font-semibold">{formatMoney(c.rateDt)} ₽</td>
+                          <td className="px-3 py-2 text-right">{formatMoney(c.rateExtra)} ₽</td>
+                          <td className="px-3 py-2">
+                            {c.scanFileId ? <a href={`/api/files/${c.scanFileId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline"><FileText className="h-3.5 w-3.5" /> Скан</a> : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, customer: c.customer, customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => void deleteDictionary("contract", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
+                          </td>
+                        </tr>
+                      ))}
+                      {contracts.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Договоров пока нет</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {dictTab === "services" && (
+              <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+                <form onSubmit={(e) => void saveDictionary("service", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold text-slate-900">{serviceForm.id ? "Редактировать услугу" : "Новая услуга"}</h3>
+                  <div><Label>Наименование *</Label><Input required value={serviceForm.name} onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })} placeholder="СВХ / Досмотр / Хранение" /></div>
+                  <div><Label>Цена по умолчанию, ₽</Label><Input type="number" step="0.01" min={0} value={serviceForm.price} onChange={(e) => setServiceForm({ ...serviceForm, price: Number(e.target.value || 0) })} /></div>
+                  <div><Label>Примечание</Label><Input value={serviceForm.note} onChange={(e) => setServiceForm({ ...serviceForm, note: e.target.value })} /></div>
+                  <div className="flex gap-2">
+                    <Button type="submit" className="flex-1">{serviceForm.id ? "Сохранить" : "Добавить"}</Button>
+                    {serviceForm.id && <Button type="button" variant="outline" onClick={() => setServiceForm({ id: "", name: "", price: 0, note: "" })}>Отмена</Button>}
+                  </div>
+                </form>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                      <tr><th className="px-3 py-2">Наименование</th><th className="px-3 py-2 text-right">Цена, ₽</th><th className="px-3 py-2">Примечание</th><th className="px-3 py-2 w-20" /></tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {services.map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-medium text-slate-900">{s.name}</td>
+                          <td className="px-3 py-2 text-right font-semibold">{formatMoney(s.price)} ₽</td>
+                          <td className="px-3 py-2 text-slate-600">{s.note || "—"}</td>
+                          <td className="px-3 py-2 text-right">
+                            <button type="button" onClick={() => setServiceForm({ id: s.id, name: s.name, price: s.price, note: s.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => void deleteDictionary("service", s.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
+                          </td>
+                        </tr>
+                      ))}
+                      {services.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Услуг пока нет</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Cost Record Editor Dialog */}
+      <Dialog open={Boolean(editingRecord)} onOpenChange={(open) => { if (!open) setEditingRecord(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingRecord?.id ? `Расчёт стоимости — ${editingRecord.dtNumber || "ДТ"}` : "Новая запись расчёта стоимости"}</DialogTitle>
+            <DialogDescription>Данные декларанта, расчёт бухгалтера, перевыставление услуг и итоговая прибыль.</DialogDescription>
+          </DialogHeader>
+          {editingRecord && (
+            <form onSubmit={saveRecord} className="space-y-4 text-sm">
+              {/* Declarant section */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Данные декларанта</p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div><Label>Номер ДТ</Label><Input value={editingRecord.dtNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtNumber: e.target.value })} placeholder="10013160/081226/0001234" /></div>
+                  <div><Label>Дата выпуска ДТ</Label><Input type="date" value={editingRecord.dtIssueDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtIssueDate: e.target.value })} /></div>
+                  <div><Label>Товаров в ДТ</Label><Input type="number" min={0} value={editingRecord.goodsCount ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, goodsCount: Number(e.target.value || 0) })} /></div>
+                  <div>
+                    <Label>Заказчик</Label>
+                    <select
+                      value={editingRecord.customerId ?? ""}
+                      onChange={(e) => {
+                        const cp = counterparties.find((c) => c.id === e.target.value);
+                        setEditingRecord({ ...editingRecord, customerId: e.target.value || null, customer: cp ? cp.name : editingRecord.customer });
+                      }}
+                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm"
+                    >
+                      <option value="">— выбрать контрагента —</option>
+                      {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div><Label>Заказчик (вручную)</Label><Input value={editingRecord.customer ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, customer: e.target.value })} /></div>
+                  <div>
+                    <Label>Таможенный контроль</Label>
+                    <select value={editingRecord.customsControl ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, customsControl: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                      {CUSTOMS_CONTROL_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt || "— нет —"}</option>)}
+                    </select>
+                  </div>
+                  <div><Label>Декларант</Label><Input value={editingRecord.declarantName ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantName: e.target.value })} /></div>
+                  <div><Label>Менеджер клиента</Label><Input value={editingRecord.clientManager ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, clientManager: e.target.value })} /></div>
+                  <div><Label>Примечание декларанта</Label><Input value={editingRecord.declarantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantNote: e.target.value })} /></div>
+                </div>
+              </div>
+
+              {/* Accountant section */}
+              <div className="rounded-xl border border-blue-100 bg-blue-50/30 p-3.5">
+                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-blue-700">Расчёт бухгалтера и счета</p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <Label>Договор (подставит ставки)</Label>
+                    <select value={editingRecord.contractId ?? ""} onChange={(e) => applyContractToEditing(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                      <option value="">— выбрать договор —</option>
+                      {contracts.map((c) => <option key={c.id} value={c.id}>{c.customer} · №{c.contractNumber} ({c.rateDt}/{c.rateExtra} ₽)</option>)}
+                    </select>
+                  </div>
+                  <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
+                  <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
+                  <div><Label>Осн. лист, ₽</Label><Input type="number" min={0} value={editingRecord.mainSheetPrice ?? 0} onChange={(e) => updatePriceField("mainSheetPrice", Number(e.target.value || 0))} /></div>
+                  <div><Label>Доп. товар — кол-во</Label><Input type="number" min={0} value={editingRecord.extraGoodsQty ?? 0} onChange={(e) => updatePriceField("extraGoodsQty", Number(e.target.value || 0))} /></div>
+                  <div><Label>Доп. товар — цена, ₽</Label><Input type="number" min={0} value={editingRecord.extraGoodsPrice ?? 0} onChange={(e) => updatePriceField("extraGoodsPrice", Number(e.target.value || 0))} /></div>
+                  <div><Label>Итого за ДТ, ₽</Label><Input type="number" min={0} value={editingRecord.totalRub ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, totalRub: Number(e.target.value || 0) })} className="font-semibold" /></div>
+                  <div>
+                    <Label>Статус оплаты</Label>
+                    <select value={editingRecord.paymentStatus ?? "Не оплачен"} onChange={(e) => setEditingRecord({ ...editingRecord, paymentStatus: e.target.value as "Оплачен" | "Не оплачен" })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                      <option value="Не оплачен">Не оплачен</option>
+                      <option value="Оплачен">Оплачен</option>
+                    </select>
+                  </div>
+                  <div><Label>Налог за ДТ, ₽</Label><Input type="number" step="0.01" value={editingRecord.taxDt ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, taxDt: Number(e.target.value || 0) })} /></div>
+                  <div><Label>БКТ (оплачено), ₽</Label><Input type="number" step="0.01" value={editingRecord.bktPaid ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, bktPaid: Number(e.target.value || 0) })} /></div>
+                  <div><Label>БКТ (не оплачено), ₽</Label><Input type="number" step="0.01" value={editingRecord.bktUnpaid ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, bktUnpaid: Number(e.target.value || 0) })} /></div>
+                  <div><Label>Примечание бухгалтера</Label><Input value={editingRecord.accountantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, accountantNote: e.target.value })} /></div>
+                </div>
+              </div>
+
+              {/* Rebill lines */}
+              <div className="rounded-xl border border-slate-200 p-3.5">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Перевыставление услуг</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditingRecord({ ...editingRecord, rebillLines: [...(editingRecord.rebillLines ?? []), emptyRebillLine()] })}>
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Добавить услугу
+                  </Button>
+                </div>
+                <div className="space-y-2">
+                  {(editingRecord.rebillLines ?? []).map((line, idx) => (
+                    <div key={idx} className="grid gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2 sm:grid-cols-6">
+                      <Input
+                        placeholder="Услуга"
+                        value={line.serviceName}
+                        onChange={(e) => {
+                          const lines = [...(editingRecord.rebillLines ?? [])];
+                          lines[idx] = { ...lines[idx], serviceName: e.target.value };
+                          setEditingRecord({ ...editingRecord, rebillLines: lines });
+                        }}
+                      />
+                      <Input
+                        type="number"
+                        step="0.01"
+                        placeholder="Вх. сумма"
+                        value={line.incomingAmount}
+                        onChange={(e) => {
+                          const lines = [...(editingRecord.rebillLines ?? [])];
+                          lines[idx] = { ...lines[idx], incomingAmount: Number(e.target.value || 0) };
+                          setEditingRecord({ ...editingRecord, rebillLines: lines });
+                        }}
+                      />
+                      <Input
+                        type="number"
+                        step="0.01"
+                        placeholder="Исх. сумма"
+                        value={line.outgoingAmount}
+                        onChange={(e) => {
+                          const lines = [...(editingRecord.rebillLines ?? [])];
+                          lines[idx] = { ...lines[idx], outgoingAmount: Number(e.target.value || 0) };
+                          setEditingRecord({ ...editingRecord, rebillLines: lines });
+                        }}
+                      />
+                      <Input
+                        type="number"
+                        step="0.01"
+                        placeholder="Налог усл."
+                        value={line.taxService}
+                        onChange={(e) => {
+                          const lines = [...(editingRecord.rebillLines ?? [])];
+                          lines[idx] = { ...lines[idx], taxService: Number(e.target.value || 0) };
+                          setEditingRecord({ ...editingRecord, rebillLines: lines });
+                        }}
+                      />
+                      <select
+                        value={line.paymentStatus}
+                        onChange={(e) => {
+                          const lines = [...(editingRecord.rebillLines ?? [])];
+                          lines[idx] = { ...lines[idx], paymentStatus: e.target.value as "Оплачен" | "Не оплачен" };
+                          setEditingRecord({ ...editingRecord, rebillLines: lines });
+                        }}
+                        className="h-9 rounded-md border border-slate-200 bg-white px-2 text-xs"
+                      >
+                        <option value="Не оплачен">Не оплачен</option>
+                        <option value="Оплачен">Оплачен</option>
+                      </select>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-rose-600"
+                        onClick={() => setEditingRecord({ ...editingRecord, rebillLines: (editingRecord.rebillLines ?? []).filter((_, i) => i !== idx) })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  {(editingRecord.rebillLines ?? []).length === 0 && (
+                    <p className="text-xs text-slate-400">Дополнительных услуг к перевыставлению нет</p>
+                  )}
+                </div>
+              </div>
+
+              {editingSlices && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">
+                  <span>Оплачено прибыль: <strong className="text-emerald-800">{formatMoney(editingSlices.paid.profit)} ₽</strong></span>
+                  <span>Не оплачено прибыль: <strong className="text-rose-700">{formatMoney(editingSlices.unpaid.profit)} ₽</strong></span>
+                  <span>Итого прибыль по ДТ: <strong className="text-slate-900">{formatMoney(editingSlices.totalProfit)} ₽</strong></span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2">
+                {editingRecord.id ? (
+                  <Button type="button" variant="destructive" onClick={() => void deleteRecord(editingRecord.id!)}>
+                    <Trash2 className="mr-1.5 h-4 w-4" /> Удалить
+                  </Button>
+                ) : <div />}
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditingRecord(null)}>Отмена</Button>
+                  <Button type="submit"><FileSpreadsheet className="mr-1.5 h-4 w-4" /> Сохранить</Button>
+                </div>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </AppShell>
+  );
+}

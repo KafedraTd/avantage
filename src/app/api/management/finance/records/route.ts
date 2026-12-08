@@ -1,0 +1,200 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { prisma } from "@/server/prisma";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const rebillLineSchema = z.object({
+  serviceName: z.string().trim().max(255).default(""),
+  incomingInvoice: z.string().trim().max(255).default(""),
+  incomingAmount: z.number().min(-1e12).max(1e12).default(0),
+  outgoingInvoice: z.string().trim().max(255).default(""),
+  outgoingAmount: z.number().min(-1e12).max(1e12).default(0),
+  paymentStatus: z.enum(["Оплачен", "Не оплачен"]).default("Не оплачен"),
+  note: z.string().trim().max(2000).default(""),
+  taxService: z.number().min(-1e12).max(1e12).default(0),
+});
+
+const costRecordSchema = z.object({
+  stage: z.enum(["declarant", "invoiced", "paid"]).optional(),
+  taskId: z.string().uuid().nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  dtNumber: z.string().trim().max(128).default(""),
+  dtIssueDate: z.string().trim().max(20).nullable().optional(),
+  customer: z.string().trim().max(255).default(""),
+  customerId: z.string().uuid().nullable().optional(),
+  goodsCount: z.number().int().min(0).max(100_000).default(0),
+  customsControl: z.string().trim().max(120).default(""),
+  clientManager: z.string().trim().max(255).default(""),
+  declarantName: z.string().trim().max(255).default(""),
+  declarantNote: z.string().trim().max(4000).default(""),
+  contractId: z.string().uuid().nullable().optional(),
+  contractNumber: z.string().trim().max(128).default(""),
+  contractDate: z.string().trim().max(20).nullable().optional(),
+  invoiceNumber: z.string().trim().max(128).default(""),
+  actNumber: z.string().trim().max(128).default(""),
+  mainSheetPrice: z.number().int().min(0).max(1_000_000_000).default(0),
+  extraGoodsQty: z.number().int().min(0).max(100_000).default(0),
+  extraGoodsPrice: z.number().int().min(0).max(1_000_000_000).default(0),
+  totalRub: z.number().int().min(0).max(1_000_000_000).default(0),
+  paymentStatus: z.enum(["Оплачен", "Не оплачен"]).default("Не оплачен"),
+  accountantNote: z.string().trim().max(4000).default(""),
+  taxDt: z.number().min(-1e12).max(1e12).default(0),
+  bktPaid: z.number().min(-1e12).max(1e12).default(0),
+  bktUnpaid: z.number().min(-1e12).max(1e12).default(0),
+  rebillLines: z.array(rebillLineSchema).max(50).optional(),
+});
+
+function deriveStage(data: { stage?: string; paymentStatus?: string; invoiceNumber?: string; totalRub?: number }): "declarant" | "invoiced" | "paid" {
+  if (data.stage === "paid" || data.paymentStatus === "Оплачен") return "paid";
+  if (data.stage === "invoiced" || (data.invoiceNumber && data.invoiceNumber.trim().length > 0) || (data.totalRub ?? 0) > 0) {
+    return "invoiced";
+  }
+  return "declarant";
+}
+
+export async function GET() {
+  try {
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+
+    const records = await prisma.financeCostRecord.findMany({
+      include: { rebillLines: true },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
+    return NextResponse.json({ records });
+  } catch (error) {
+    return errorResponse(error, "Не удалось загрузить расчёты стоимости");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const crossSite = rejectCrossSiteRequest(request);
+    if (crossSite) return crossSite;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+
+    const parsed = costRecordSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
+
+    const { rebillLines = [], ...fields } = parsed.data;
+    const stage = fields.stage ?? deriveStage(fields);
+    const paymentStatus = stage === "paid" ? "Оплачен" : fields.paymentStatus;
+
+    const record = await prisma.financeCostRecord.create({
+      data: {
+        ...fields,
+        stage,
+        paymentStatus,
+        authorId: user.id,
+        rebillLines: rebillLines.length ? { create: rebillLines } : undefined,
+      },
+      include: { rebillLines: true },
+    });
+    return NextResponse.json({ record }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error, "Не удалось создать расчёт стоимости");
+  }
+}
+
+const costRecordUpdateSchema = z.object({
+  stage: z.enum(["declarant", "invoiced", "paid"]).optional(),
+  taskId: z.string().uuid().nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  dtNumber: z.string().trim().max(128).optional(),
+  dtIssueDate: z.string().trim().max(20).nullable().optional(),
+  customer: z.string().trim().max(255).optional(),
+  customerId: z.string().uuid().nullable().optional(),
+  goodsCount: z.number().int().min(0).max(100_000).optional(),
+  customsControl: z.string().trim().max(120).optional(),
+  clientManager: z.string().trim().max(255).optional(),
+  declarantName: z.string().trim().max(255).optional(),
+  declarantNote: z.string().trim().max(4000).optional(),
+  contractId: z.string().uuid().nullable().optional(),
+  contractNumber: z.string().trim().max(128).optional(),
+  contractDate: z.string().trim().max(20).nullable().optional(),
+  invoiceNumber: z.string().trim().max(128).optional(),
+  actNumber: z.string().trim().max(128).optional(),
+  mainSheetPrice: z.number().int().min(0).max(1_000_000_000).optional(),
+  extraGoodsQty: z.number().int().min(0).max(100_000).optional(),
+  extraGoodsPrice: z.number().int().min(0).max(1_000_000_000).optional(),
+  totalRub: z.number().int().min(0).max(1_000_000_000).optional(),
+  paymentStatus: z.enum(["Оплачен", "Не оплачен"]).optional(),
+  accountantNote: z.string().trim().max(4000).optional(),
+  taxDt: z.number().min(-1e12).max(1e12).optional(),
+  bktPaid: z.number().min(-1e12).max(1e12).optional(),
+  bktUnpaid: z.number().min(-1e12).max(1e12).optional(),
+  rebillLines: z.array(rebillLineSchema).max(50).optional(),
+});
+
+export async function PATCH(request: Request) {
+  try {
+    const crossSite = rejectCrossSiteRequest(request);
+    if (crossSite) return crossSite;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+
+    const body = (await request.json().catch(() => null)) as { id?: string; data?: unknown } | null;
+    if (!body?.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректный ID записи");
+
+    const parsed = costRecordUpdateSchema.safeParse(body.data);
+    if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
+
+    const { rebillLines, ...fields } = parsed.data;
+    const nextData: Record<string, unknown> = { ...fields };
+
+    if (fields.stage === "paid" && fields.paymentStatus === undefined) {
+      nextData.paymentStatus = "Оплачен";
+    } else if (fields.stage && fields.stage !== "paid" && fields.paymentStatus === undefined) {
+      nextData.paymentStatus = "Не оплачен";
+    } else if (fields.paymentStatus === "Оплачен" && fields.stage === undefined) {
+      nextData.stage = "paid";
+    } else if (fields.paymentStatus === "Не оплачен" && fields.stage === undefined) {
+      const existing = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { invoiceNumber: true, totalRub: true } });
+      nextData.stage = (fields.invoiceNumber ?? existing?.invoiceNumber) || (fields.totalRub ?? existing?.totalRub ?? 0) > 0 ? "invoiced" : "declarant";
+    }
+
+    const record = await prisma.$transaction(async (tx) => {
+      if (rebillLines !== undefined) {
+        await tx.financeRebillLine.deleteMany({ where: { costRecordId: body.id } });
+      }
+      return tx.financeCostRecord.update({
+        where: { id: body.id },
+        data: {
+          ...nextData,
+          ...(rebillLines !== undefined ? { rebillLines: { create: rebillLines } } : {}),
+        },
+        include: { rebillLines: true },
+      });
+    });
+
+    return NextResponse.json({ record });
+  } catch (error) {
+    return errorResponse(error, "Не удалось обновить расчёт стоимости");
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const crossSite = rejectCrossSiteRequest(request);
+    if (crossSite) return crossSite;
+    const user = await requireUser();
+    if (isResponse(user)) return user;
+    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+
+    const body = (await request.json().catch(() => null)) as { id?: string } | null;
+    if (!body?.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректный ID записи");
+
+    await prisma.financeCostRecord.delete({ where: { id: body.id } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return errorResponse(error, "Не удалось удалить расчёт стоимости");
+  }
+}
