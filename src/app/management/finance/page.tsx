@@ -840,7 +840,27 @@ export default function ManagementFinancePage() {
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div><Label>Номер ДТ</Label><Input value={editingRecord.dtNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtNumber: e.target.value })} placeholder="10013160/081226/0001234" /></div>
                   <div><Label>Дата выпуска ДТ</Label><Input type="date" value={editingRecord.dtIssueDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtIssueDate: e.target.value })} /></div>
-                  <div><Label>Товаров в ДТ</Label><Input type="number" min={0} value={editingRecord.goodsCount ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, goodsCount: Number(e.target.value || 0) })} /></div>
+                  <div>
+                    <Label>Товаров в ДТ</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={editingRecord.goodsCount ?? 0}
+                      onChange={(e) => {
+                        const nextGoods = Number(e.target.value || 0);
+                        setEditingRecord((cur) => {
+                          if (!cur) return cur;
+                          if (cur.contractId || Number(cur.extraGoodsPrice || 0) > 0) {
+                            const extraQty = Math.max(0, nextGoods - 1);
+                            const mainPrice = Number(cur.mainSheetPrice || 0);
+                            const extraPrice = Number(cur.extraGoodsPrice || 0);
+                            return { ...cur, goodsCount: nextGoods, extraGoodsQty: extraQty, totalRub: mainPrice + extraQty * extraPrice };
+                          }
+                          return { ...cur, goodsCount: nextGoods };
+                        });
+                      }}
+                    />
+                  </div>
                   <div>
                     <Label>Заказчик</Label>
                     <select
