@@ -48,11 +48,9 @@ export async function GET() {
     });
     const merge = (lists: string[][]) => [...new Set(lists.flat().filter(Boolean))].sort();
     const directory = {
-      positions: merge(projects.map((p) => p.positionOptions)).concat(
-        merge([employees.map((e) => e.position)]).filter((v) => !merge(projects.map((p) => p.positionOptions)).includes(v)),
-      ).filter((v, i, arr) => arr.indexOf(v) === i),
-      departments: merge([...projects.map((p) => p.departmentOptions), employees.map((e) => e.department).filter(Boolean)]),
-      roles: merge([...projects.map((p) => p.roleOptions), employees.map((e) => e.hrRole).filter(Boolean)]),
+      positions: merge(projects.map((p) => p.positionOptions)),
+      departments: merge(projects.map((p) => p.departmentOptions)),
+      roles: merge(projects.map((p) => p.roleOptions)),
     };
 
     // CRM users not yet having an employee card
@@ -144,6 +142,7 @@ export async function PATCH(request: Request) {
       }).safeParse(body.data);
       if (!parsed.success) return badRequest("Проверьте поля сотрудника");
       const { userId, ...fields } = parsed.data;
+      if (fields.department !== undefined && !fields.department) fields.department = "Основной отдел";
       const before = await prisma.hrEmployee.findUnique({ where: { id: body.id } });
       if (!before) return badRequest("Сотрудник не найден", 404);
       const item = await prisma.hrEmployee.update({
