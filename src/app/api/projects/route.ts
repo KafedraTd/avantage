@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireUser } from "@/server/api";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { canUseProjectFolder } from "@/server/project-folders";
 import { serializeProject } from "@/server/serializers";
@@ -70,6 +71,10 @@ export async function POST(request: Request) {
       });
       return created;
     });
+
+    const actorName = (user as { fullName?: string | null }).fullName ?? "";
+    await logActivity("company", { id: user.id, name: actorName }, "project_create", `создал проект «${project.name}»`);
+    await logActivity(`project:${project.id}`, { id: user.id, name: actorName }, "project_create", `создал проект «${project.name}»`);
 
     return NextResponse.json({ project: serializeProject(project) }, { status: 201 });
   } catch (error) {

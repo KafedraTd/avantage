@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
+import { logActivity } from "@/server/activity";
 import { prisma } from "@/server/prisma";
 import { canUseProjectFolder } from "@/server/project-folders";
 import { publishProjectEvent } from "@/server/events";
@@ -89,6 +90,8 @@ export async function DELETE(_request: Request, { params }: Context) {
     const project = await prisma.project.findUnique({ where: { id } });
     if (!project || project.ownerId !== user.id) return badRequest("Только владелец может удалить проект", 403);
     await prisma.project.delete({ where: { id } });
+    const actorName = (user as { fullName?: string | null }).fullName ?? "";
+    await logActivity("company", { id: user.id, name: actorName }, "project_delete", `удалил проект «${project.name}»`);
     publishProjectEvent(id, "project");
     return NextResponse.json({ ok: true });
   } catch (error) {

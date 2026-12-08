@@ -270,7 +270,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const descEditorRef = useRef<HTMLDivElement | null>(null);
   const [logEvents, setLogEvents] = useState<{ id: string; actor: string; own: boolean; action: string; detail: string; created_at: string; actor_deleted?: boolean; actor_id?: string | null }[]>([]);
   const [logFilter, setLogFilter] = useState<string>("all");
+  const [logDateFrom, setLogDateFrom] = useState<string>("");
+  const [logDateTo, setLogDateTo] = useState<string>("");
   const [logSections, setLogSections] = useState<Record<string, boolean>>({ info: true, viewers: false, log: true });
+  const [linkedTasks, setLinkedTasks] = useState<{ id: string; title: string; project_id: string; project_name: string; project_color: string; column_title: string; completed_at?: string | null; archived_at?: string | null }[]>([]);
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  const [linkQuery, setLinkQuery] = useState("");
+  const [linkCandidates, setLinkCandidates] = useState<{ id: string; title: string; project_id: string; project_name: string; project_color: string; column_title: string }[]>([]);
+  const [linkLoading, setLinkLoading] = useState(false);
   const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
@@ -538,7 +545,14 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
 
   useEffect(() => {
     if (!open) return;
-    const timer = window.setTimeout(() => setDescriptionLoaded(false), 0);
+    const timer = window.setTimeout(() => {
+      setDescriptionLoaded(false);
+      setLinkPickerOpen(false);
+      setLinkQuery("");
+      setLogFilter("all");
+      setLogDateFrom("");
+      setLogDateTo("");
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [open, chatKey]);
 
@@ -552,11 +566,18 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         .catch(() => undefined);
     }
     if (panelTab === "log") {
-      fetch(`/api/chats/activity?key=${encodeURIComponent(chatKey)}`, { cache: "no-store" })
+      const activityParams = new URLSearchParams({ key: chatKey });
+      if (logDateFrom) activityParams.set("from", new Date(`${logDateFrom}T00:00:00`).toISOString());
+      if (logDateTo) activityParams.set("to", new Date(`${logDateTo}T23:59:59.999`).toISOString());
+      fetch(`/api/chats/activity?${activityParams.toString()}`, { cache: "no-store" })
         .then(async (response) => response.ok ? await response.json() as { events?: typeof logEvents } : {})
         .then((data) => { if (active) setLogEvents(data.events ?? []); })
         .catch(() => undefined);
       if (target?.kind === "task") {
+        fetch(`/api/tasks/${target.taskId}/links`, { cache: "no-store" })
+          .then(async (response) => response.ok ? await response.json() as { links?: typeof linkedTasks } : {})
+          .then((data) => { if (active) setLinkedTasks(data.links ?? []); })
+          .catch(() => undefined);
         fetch(`/api/tasks/${target.taskId}`, { cache: "no-store" })
           .then(async (response) => response.ok ? await response.json() as { task?: Record<string, unknown> } : {})
           .then((data) => {
@@ -589,7 +610,49 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       }
     }
     return () => { active = false; };
-  }, [open, chatKey, panelTab, descriptionLoaded, realtimeTick]);
+  }, [open, chatKey, panelTab, descriptionLoaded, realtimeTick, logDateFrom, logDateTo]);
+
+  useEffect(() => {
+    if (!linkPickerOpen || target?.kind !== "task" || !target.taskId) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setLinkLoading(true);
+      fetch(`/api/tasks/${target.taskId}/links?q=${encodeURIComponent(linkQuery)}`, { cache: "no-store" })
+        .then(async (response) => response.ok ? await response.json() as { candidates?: typeof linkCandidates } : {})
+        .then((data) => { if (active) setLinkCandidates(data.candidates ?? []); })
+        .catch(() => undefined)
+        .finally(() => { if (active) setLinkLoading(false); });
+    }, 150);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [linkPickerOpen, linkQuery, target?.kind, target?.taskId]);
+
+  async function addTaskLink(targetTaskId: string) {
+    if (target?.kind !== "task" || !target.taskId) return;
+    const response = await fetch(`/api/tasks/${target.taskId}/links`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetTaskId }),
+    }).catch(() => null);
+    if (response?.ok) {
+      setLinkPickerOpen(false);
+      setLinkQuery("");
+      const refreshed = await fetch(`/api/tasks/${target.taskId}/links`, { cache: "no-store" }).catch(() => null);
+      if (refreshed?.ok) {
+        const data = await refreshed.json() as { links?: typeof linkedTasks };
+        setLinkedTasks(data.links ?? []);
+      }
+    }
+  }
+
+  async function removeTaskLink(targetTaskId: string) {
+    if (target?.kind !== "task" || !target.taskId) return;
+    setLinkedTasks((current) => current.filter((item) => item.id !== targetTaskId));
+    await fetch(`/api/tasks/${target.taskId}/links`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetTaskId }),
+    }).catch(() => undefined);
+  }
 
   const infoProfiles = useMemo<Profile[]>(() => infoMemberRows.map((member) => ({ id: member.user_id, email: member.email ?? null, full_name: member.full_name ?? null, avatar_url: member.avatar_url ?? null, created_at: "" })), [infoMemberRows]);
   const effectiveStickerGroups = useMemo<CardStickerGroup[]>(() => {
@@ -1055,6 +1118,35 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   />
                 </div> : null}
               </div>
+              <div className="pt-1" data-testid="info-task-links">
+                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Ссылки на другие задачи</p>
+                <div className="space-y-1">
+                  {linkedTasks.map((linked) => <div key={linked.id} className="group/tlink flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-xs">
+                    <Link2 className="size-3.5 shrink-0 text-slate-400" />
+                    <a href={`/projects/${linked.project_id}?task=${linked.id}`} className="min-w-0 flex-1 truncate font-medium text-blue-700 hover:underline" title={`${linked.title} (${linked.project_name} · ${linked.column_title})`}>
+                      {linked.title}
+                    </a>
+                    <span className="shrink-0 truncate max-w-[110px] rounded bg-white px-1.5 py-0.5 text-[10px] text-slate-500 border border-slate-200">{linked.column_title}</span>
+                    <button type="button" aria-label={`Удалить ссылку на «${linked.title}»`} title="Удалить ссылку" onClick={() => void removeTaskLink(linked.id)} className="cursor-pointer rounded p-0.5 text-slate-300 hover:text-red-500"><X className="size-3" /></button>
+                  </div>)}
+                  <div className="relative">
+                    <button type="button" onClick={() => setLinkPickerOpen((openNow) => !openNow)} className="flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600">
+                      <Plus className="size-3" /> Добавить ссылку
+                    </button>
+                    {linkPickerOpen ? <div className="absolute left-0 top-full z-30 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+                      <input value={linkQuery} onChange={(event) => setLinkQuery(event.target.value)} placeholder="Поиск задачи по названию..." autoFocus className="mb-1.5 h-7 w-full rounded border border-slate-200 px-2 text-xs outline-none focus:border-blue-400" />
+                      <div className="max-h-48 overflow-y-auto">
+                        {linkLoading ? <p className="px-2 py-2 text-xs text-slate-400">Поиск...</p> : null}
+                        {!linkLoading && linkCandidates.length === 0 ? <p className="px-2 py-2 text-xs text-slate-400">Подходящих задач не найдено</p> : null}
+                        {!linkLoading && linkCandidates.map((candidate) => <button key={candidate.id} type="button" onClick={() => void addTaskLink(candidate.id)} className="flex w-full cursor-pointer flex-col rounded px-2 py-1.5 text-left hover:bg-blue-50">
+                          <span className="truncate text-xs font-medium text-slate-800">{candidate.title}</span>
+                          <span className="truncate text-[10px] text-slate-400">{candidate.project_name} · {candidate.column_title}</span>
+                        </button>)}
+                      </div>
+                    </div> : null}
+                  </div>
+                </div>
+              </div>
             </div> : null}
           </div>
           <div className="mb-2 rounded-xl border border-slate-200 bg-white/90 shadow-sm">
@@ -1078,11 +1170,15 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <ChevronDown className={cn("size-4 text-slate-400 transition-transform", !logSections.log && "-rotate-90")} />
           </button>
           {logSections.log ? <div className="px-3 pb-3">
-            <div className="mb-2 flex items-center gap-2">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <select aria-label="Фильтр по действиям" value={logFilter} onChange={(event) => setLogFilter(event.target.value)} className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
                 <option value="all">Все действия</option>
-                {Array.from(new Set(logEvents.map((event) => event.action))).map((action) => <option key={action} value={action}>{{ create: "Создание", move: "Перенос", archive: "Архивация", restore: "Восстановление", rename: "Переименование", priority: "Приоритет", responsible: "Ответственный", deadline: "Дедлайн", assignees: "Исполнители", complete: "Выполнение", reopen: "Возврат в работу", pin: "Закрепление", unpin: "Открепление", comment: "Комментарии" }[action] ?? action}</option>)}
+                {Array.from(new Set(logEvents.map((event) => event.action))).map((action) => <option key={action} value={action}>{{ create: "Создание", move: "Перенос", archive: "Архивация", restore: "Восстановление", rename: "Переименование", priority: "Приоритет", responsible: "Ответственный", deadline: "Дедлайн", assignees: "Исполнители", roles: "Роли", link: "Ссылки", unlink: "Удаление ссылки", complete: "Выполнение", reopen: "Возврат в работу", pin: "Закрепление", unpin: "Открепление", comment: "Комментарии", project_create: "Создание проекта", project_delete: "Удаление проекта" }[action] ?? action}</option>)}
               </select>
+              <input type="date" aria-label="С даты" title="С даты" value={logDateFrom} onChange={(event) => setLogDateFrom(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-700" />
+              <span className="text-xs text-slate-400">—</span>
+              <input type="date" aria-label="По дату" title="По дату" value={logDateTo} onChange={(event) => setLogDateTo(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-700" />
+              {(logDateFrom || logDateTo) ? <button type="button" aria-label="Сбросить даты" title="Сбросить даты" onClick={() => { setLogDateFrom(""); setLogDateTo(""); }} className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-3.5" /></button> : null}
             </div>
             {(() => {
               const filtered = logEvents.filter((event) => logFilter === "all" || event.action === logFilter);

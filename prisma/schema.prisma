@@ -326,6 +326,8 @@ model Task {
   assignees TaskAssignee[]
   reminderDismissals TaskReminderDismissal[]
   chatFavorites ChatFavorite[]
+  linksFrom     TaskLink[] @relation("TaskLinksFrom")
+  linksTo       TaskLink[] @relation("TaskLinksTo")
 
   @@index([projectId])
   @@index([columnId, position])
@@ -333,6 +335,21 @@ model Task {
   @@index([assigneeId, remindAt])
   @@index([responsibleId])
   @@map("tasks")
+}
+
+model TaskLink {
+  id           String   @id @default(uuid()) @db.Uuid
+  sourceTaskId String   @map("source_task_id") @db.Uuid
+  targetTaskId String   @map("target_task_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  sourceTask Task @relation("TaskLinksFrom", fields: [sourceTaskId], references: [id], onDelete: Cascade)
+  targetTask Task @relation("TaskLinksTo", fields: [targetTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceTaskId, targetTaskId])
+  @@index([sourceTaskId])
+  @@index([targetTaskId])
+  @@map("task_links")
 }
 
 model TaskAssignee {

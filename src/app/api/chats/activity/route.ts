@@ -10,10 +10,29 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    const key = new URL(request.url).searchParams.get("key") ?? "";
+    const url = new URL(request.url);
+    const key = url.searchParams.get("key") ?? "";
     if (!key || !(await chatKeyAccess(key, user.id))) return badRequest("Нет доступа к чату", 403);
     const storageKey = key === "personal" ? `personal:${user.id}` : key;
-    const events = await prisma.activityEvent.findMany({ where: { chatKey: storageKey }, orderBy: { createdAt: "desc" }, take: 100 });
+    const fromParam = url.searchParams.get("from");
+    const toParam = url.searchParams.get("to");
+    const createdAtFilter: { gte?: Date; lte?: Date } = {};
+    if (fromParam) {
+      const parsed = new Date(fromParam.length === 10 ? `${fromParam}T00:00:00.000Z` : fromParam);
+      if (!Number.isNaN(parsed.getTime())) createdAtFilter.gte = parsed;
+    }
+    if (toParam) {
+      const parsed = new Date(toParam.length === 10 ? `${toParam}T23:59:59.999Z` : toParam);
+      if (!Number.isNaN(parsed.getTime())) createdAtFilter.lte = parsed;
+    }
+    const events = await prisma.activityEvent.findMany({
+      where: {
+        chatKey: storageKey,
+        ...(createdAtFilter.gte || createdAtFilter.lte ? { createdAt: createdAtFilter } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
     const actorIds = Array.from(new Set(events.map((event) => event.actorId).filter((id): id is string => Boolean(id))));
     const existing = actorIds.length ? await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, avatarUrl: true } }) : [];
     const byId = new Map(existing.map((u) => [u.id, u]));
