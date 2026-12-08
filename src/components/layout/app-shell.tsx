@@ -299,7 +299,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
           ))}
           {!collapsed && <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Управление</div>}
           <NavLink href="/management/finance" icon={Wallet} active={pathname === "/management/finance"} collapsed={collapsed}>Финансы</NavLink>
-          <NavLink href="/management/hr" icon={CalendarDays} active={pathname === "/management/hr"} collapsed={collapsed}>Кадры (отпуска)</NavLink>
+          <NavLink href="/management/hr" icon={CalendarDays} active={pathname === "/management/hr"} collapsed={collapsed}>Кадры</NavLink>
         </nav>
 
         <div className="space-y-1 border-t border-slate-200 p-3 text-slate-500">
