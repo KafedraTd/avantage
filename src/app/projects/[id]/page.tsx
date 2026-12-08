@@ -1113,18 +1113,27 @@ export default function ProjectBoardPage() {
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1">
                 <Label htmlFor="invite-position" className="text-xs">Должность</Label>
-                <Input id="invite-position" list="invite-positions" value={invitePosition} onChange={(event) => setInvitePosition(event.target.value)} placeholder="Декларант" className="h-8 text-xs" />
-                <datalist id="invite-positions">{(project?.position_options ?? []).map((p) => <option key={p} value={p} />)}</datalist>
+                <select id="invite-position" value={invitePosition} onChange={(event) => setInvitePosition(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
+                  <option value="">—</option>
+                  {(project?.position_options ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                
               </div>
               <div className="space-y-1">
                 <Label htmlFor="invite-department" className="text-xs">Отдел</Label>
-                <Input id="invite-department" list="invite-departments" value={inviteDepartment} onChange={(event) => setInviteDepartment(event.target.value)} placeholder="Основной отдел" className="h-8 text-xs" />
-                <datalist id="invite-departments">{(project?.department_options ?? []).map((d) => <option key={d} value={d} />)}</datalist>
+                <select id="invite-department" value={inviteDepartment} onChange={(event) => setInviteDepartment(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
+                  <option value="">—</option>
+                  {(project?.department_options ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+                
               </div>
               <div className="space-y-1">
                 <Label htmlFor="invite-hr-role" className="text-xs">Роль</Label>
-                <Input id="invite-hr-role" list="invite-roles" value={inviteHrRole} onChange={(event) => setInviteHrRole(event.target.value)} placeholder="Исполнитель" className="h-8 text-xs" />
-                <datalist id="invite-roles">{(project?.role_options ?? ["Исполнитель", "Ответственный", "Контролёр"]).map((r) => <option key={r} value={r} />)}</datalist>
+                <select id="invite-hr-role" value={inviteHrRole} onChange={(event) => setInviteHrRole(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
+                  <option value="">—</option>
+                  {(project?.role_options ?? ["Исполнитель", "Ответственный", "Контролёр"]).map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+                
               </div>
             </div>
             <p className="text-[11px] leading-snug text-slate-400">Должность, отдел и роль будут присвоены сотруднику автоматически после входа по ссылке и попадут в раздел «Кадры».</p>

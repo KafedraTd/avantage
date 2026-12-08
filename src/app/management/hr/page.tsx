@@ -128,6 +128,23 @@ export default function ManagementHrPage() {
     await loadAll();
   }
 
+  const [dirInputs, setDirInputs] = useState({ position: "", department: "", role: "" });
+
+  async function editDirectory(kind: "position" | "department" | "role", action: "add" | "remove", value: string) {
+    setError(null);
+    const res = await fetch("/api/management/hr/directories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, action, value }),
+    });
+    if (!res.ok) {
+      setError("Не удалось обновить справочник");
+      return;
+    }
+    setDirInputs((cur) => ({ ...cur, [kind]: "" }));
+    await loadAll();
+  }
+
   async function linkUserToEmployee(linkedUser: UnlinkedUser) {
     setError(null);
     const res = await fetch("/api/management/hr", {
@@ -379,24 +396,73 @@ export default function ManagementHrPage() {
                 </div>
               </div>
             )}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h3 className="mb-1 text-sm font-semibold text-slate-900">Справочники кадров</h3>
+            <p className="mb-3 text-xs text-slate-500">Эти списки используются в выпадающих полях приглашений, участников проектов и карточек сотрудников на всех досках.</p>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {([
+                ["position", "Должности", directory.positions],
+                ["department", "Отделы", directory.departments],
+                ["role", "Роли", directory.roles],
+              ] as const).map(([kind, title, items]) => (
+                <div key={kind}>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {items.map((item) => (
+                      <span key={item} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        {item}
+                        <button type="button" onClick={() => void editDirectory(kind, "remove", item)} className="cursor-pointer text-slate-400 hover:text-rose-600" title={`Удалить «${item}»`}>×</button>
+                      </span>
+                    ))}
+                    {items.length === 0 && <span className="text-[11px] text-slate-400">пусто</span>}
+                  </div>
+                  <form
+                    className="flex gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const value = dirInputs[kind].trim();
+                      if (value) void editDirectory(kind, "add", value);
+                    }}
+                  >
+                    <Input
+                      value={dirInputs[kind]}
+                      onChange={(e) => setDirInputs((cur) => ({ ...cur, [kind]: e.target.value }))}
+                      placeholder="Новое значение"
+                      className="h-7 text-xs"
+                    />
+                    <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs">+</Button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
             <form onSubmit={saveEmployee} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="text-sm font-semibold text-slate-900">{empForm.id ? "Редактировать сотрудника" : "Новый сотрудник"}</h3>
               <div><Label>ФИО *</Label><Input required value={empForm.fullName} onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })} placeholder="Иванов Иван Иванович" /></div>
               <div>
                 <Label>Должность</Label>
-                <Input list="hr-positions" value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} placeholder="Декларант" />
-                <datalist id="hr-positions">{directory.positions.map((p) => <option key={p} value={p} />)}</datalist>
+                <select value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указана —</option>
+                  {directory.positions.map((p) => <option key={p} value={p}>{p}</option>)}
+                  {empForm.position && !directory.positions.includes(empForm.position) && <option value={empForm.position}>{empForm.position}</option>}
+                </select>
               </div>
               <div>
                 <Label>Отдел</Label>
-                <Input list="hr-departments" value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} placeholder="Отдел декларирования" />
-                <datalist id="hr-departments">{directory.departments.map((d) => <option key={d} value={d} />)}</datalist>
+                <select value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указан —</option>
+                  {directory.departments.map((d) => <option key={d} value={d}>{d}</option>)}
+                  {empForm.department && !directory.departments.includes(empForm.department) && <option value={empForm.department}>{empForm.department}</option>}
+                </select>
               </div>
               <div>
                 <Label>Роль</Label>
-                <Input list="hr-roles" value={empForm.hrRole} onChange={(e) => setEmpForm({ ...empForm, hrRole: e.target.value })} placeholder="Исполнитель" />
-                <datalist id="hr-roles">{directory.roles.map((r) => <option key={r} value={r} />)}</datalist>
+                <select value={empForm.hrRole} onChange={(e) => setEmpForm({ ...empForm, hrRole: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указана —</option>
+                  {directory.roles.map((r) => <option key={r} value={r}>{r}</option>)}
+                  {empForm.hrRole && !directory.roles.includes(empForm.hrRole) && <option value={empForm.hrRole}>{empForm.hrRole}</option>}
+                </select>
               </div>
               <div><Label>Контакты</Label><Input value={empForm.contacts} onChange={(e) => setEmpForm({ ...empForm, contacts: e.target.value })} /></div>
               <div><Label>Примечание</Label><Input value={empForm.note} onChange={(e) => setEmpForm({ ...empForm, note: e.target.value })} /></div>
