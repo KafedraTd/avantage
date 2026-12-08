@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: Context) {
       }
       orderedIds.splice(insertAt, 0, task.id);
       await Promise.all(orderedIds.map((taskId, index) =>
-        tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: effectiveColumnId, position: index, ...(effectiveColumnId !== task.columnId ? { columnEnteredAt: new Date() } : {}), ...(taskId === task.id ? automated : {}) } })
+        tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: effectiveColumnId, position: index, ...(taskId === task.id && effectiveColumnId !== task.columnId ? { columnEnteredAt: new Date() } : {}), ...(taskId === task.id ? automated : {}) } })
       ));
       return true;
     });

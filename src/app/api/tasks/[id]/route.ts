@@ -176,6 +176,11 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.completed !== undefined) data.completedAt = input.completed ? new Date() : null;
     if (input.roleAssignments !== undefined) (data as { roleAssignments?: unknown }).roleAssignments = input.roleAssignments;
     if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null;
+    if (input.archived === false && task.archivedAt && input.columnId === undefined) {
+      const archivedMs = Date.now() - task.archivedAt.getTime();
+      const base = (task as { columnEnteredAt?: Date | null }).columnEnteredAt;
+      if (base) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date(base.getTime() + archivedMs);
+    }
     if (input.columnId !== undefined) {
       data.columnId = input.columnId;
       if (input.columnId !== task.columnId) (data as { columnEnteredAt?: Date }).columnEnteredAt = new Date();
