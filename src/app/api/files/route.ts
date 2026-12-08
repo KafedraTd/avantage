@@ -17,6 +17,11 @@ export async function POST(request: Request) {
     const user = await requireUser();
     if (isResponse(user)) return user;
 
+    const contentLength = Number(request.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES + 1_048_576) {
+      return badRequest("Файл должен быть не больше 15 МБ", 413);
+    }
+
     const formData = await request.formData();
     const entry = formData.get("file");
     if (!(entry instanceof File)) return badRequest("Файл не передан");
