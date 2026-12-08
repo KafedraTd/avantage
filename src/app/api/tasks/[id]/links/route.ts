@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { logActivity } from "@/server/activity";
+import { escapeLike } from "@/server/chat";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
 
@@ -73,7 +74,7 @@ export async function GET(request: Request, { params }: Context) {
         projectId: { in: accessibleProjectIds },
         id: { notIn: excludeIds },
         archivedAt: null,
-        ...(trimmed ? { title: { contains: trimmed, mode: "insensitive" } } : {}),
+        ...(trimmed ? { title: { contains: escapeLike(trimmed), mode: "insensitive" } } : {}),
       },
       select: {
         id: true,
@@ -136,7 +137,8 @@ export async function POST(request: Request, { params }: Context) {
     if (!existing) {
       await prisma.taskLink.create({ data: { sourceTaskId: id, targetTaskId } });
       const actorName = (user as { fullName?: string | null }).fullName ?? "";
-      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "link", `добавил ссылку на задачу «${target.title}»`);
+      const linkLabel = target.projectId === source.projectId ? `добавил ссылку на задачу «${target.title}»` : "добавил ссылку на задачу из другого проекта";
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "link", linkLabel);
       publishProjectEvent(source.projectId);
       if (target.projectId !== source.projectId) publishProjectEvent(target.projectId);
     }
@@ -176,7 +178,8 @@ export async function DELETE(request: Request, { params }: Context) {
     });
     if (deleted.count > 0) {
       const actorName = (user as { fullName?: string | null }).fullName ?? "";
-      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "unlink", `удалил ссылку на задачу «${target?.title ?? "задачу"}»`);
+      const unlinkLabel = target && target.projectId === source.projectId ? `удалил ссылку на задачу «${target.title}»` : "удалил ссылку на задачу из другого проекта";
+      await logActivity(`task:${id}`, { id: user.id, name: actorName }, "unlink", unlinkLabel);
       publishProjectEvent(source.projectId);
       if (target && target.projectId !== source.projectId) publishProjectEvent(target.projectId);
     }
