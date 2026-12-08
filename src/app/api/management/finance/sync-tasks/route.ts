@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireManagementAccess, requireUser } from "@/server/api";
 import { normalizeCustomsDeclarations } from "@/lib/types";
 import { prisma } from "@/server/prisma";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const memberships = await prisma.projectMember.findMany({ where: { userId: user.id }, select: { projectId: true } });
     const projectIds = memberships.map((m) => m.projectId);

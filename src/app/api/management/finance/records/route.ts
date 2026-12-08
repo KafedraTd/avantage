@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireManagementAccess, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 
 export const runtime = "nodejs";
@@ -59,7 +59,7 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const records = await prisma.financeCostRecord.findMany({
       include: { rebillLines: true },
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const parsed = costRecordSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
@@ -139,7 +139,7 @@ export async function PATCH(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const body = (await request.json().catch(() => null)) as { id?: string; data?: unknown } | null;
     if (!body?.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректный ID записи");
@@ -187,7 +187,7 @@ export async function DELETE(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const body = (await request.json().catch(() => null)) as { id?: string } | null;
     if (!body?.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректный ID записи");

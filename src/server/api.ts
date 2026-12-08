@@ -42,6 +42,12 @@ export async function requireCompanyMembership(userId: string) {
   return prisma.companyMember.findUnique({ where: { userId } });
 }
 
+export async function requireManagementAccess(userId: string) {
+  const member = await prisma.companyMember.findUnique({ where: { userId } });
+  if (!member) return null;
+  return member.role === "owner" || member.role === "admin" ? member : null;
+}
+
 export async function getMembership(projectId: string, userId: string) {
   return prisma.projectMember.findUnique({
     where: { projectId_userId: { projectId, userId } },

@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireManagementAccess, requireUser } from "@/server/api";
 import { computeRecordSlices, type CostRecordItem } from "@/lib/finance";
 import { prisma } from "@/server/prisma";
 
@@ -13,7 +13,7 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const records = await prisma.financeCostRecord.findMany({
       include: { rebillLines: true },
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const contentLength = Number(request.headers.get("content-length") ?? 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_EXCEL_BYTES + 512_000) {

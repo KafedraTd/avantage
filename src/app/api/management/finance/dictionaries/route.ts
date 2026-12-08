@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireCompanyMembership, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireManagementAccess, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 
 export const runtime = "nodejs";
@@ -41,7 +41,7 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const [counterparties, contracts, services] = await Promise.all([
       prisma.financeCounterparty.findMany({ orderBy: { name: "asc" } }),
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const body = (await request.json().catch(() => null)) as { kind?: string; data?: unknown } | null;
     if (!body?.kind) return badRequest("Укажите тип справочника");
@@ -109,7 +109,7 @@ export async function PATCH(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const body = (await request.json().catch(() => null)) as { kind?: string; id?: string; data?: unknown } | null;
     if (!body?.kind || !body.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректные параметры");
@@ -182,7 +182,7 @@ export async function DELETE(request: Request) {
     if (crossSite) return crossSite;
     const user = await requireUser();
     if (isResponse(user)) return user;
-    if (!(await requireCompanyMembership(user.id))) return badRequest("Нет доступа к разделу компании", 403);
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
     const body = (await request.json().catch(() => null)) as { kind?: string; id?: string } | null;
     if (!body?.kind || !body.id || !z.string().uuid().safeParse(body.id).success) return badRequest("Некорректные параметры");
