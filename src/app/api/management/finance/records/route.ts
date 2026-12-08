@@ -158,6 +158,10 @@ export async function PATCH(request: Request) {
       const existing = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { stage: true, invoiceNumber: true, totalRub: true } });
       if (existing?.stage === "paid") {
         nextData.stage = (fields.invoiceNumber ?? existing.invoiceNumber) || (fields.totalRub ?? existing.totalRub ?? 0) > 0 ? "invoiced" : "declarant";
+      } else if (existing?.stage === "declarant") {
+        const inv = fields.invoiceNumber ?? existing.invoiceNumber;
+        const total = fields.totalRub ?? existing.totalRub ?? 0;
+        if ((inv && inv.trim().length > 0) || total > 0) nextData.stage = "invoiced";
       }
     }
 
