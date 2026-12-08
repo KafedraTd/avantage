@@ -304,9 +304,11 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.roleAssignments !== undefined) {
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "roles", "изменил роли и назначения в задаче");
       const prevRoles = Array.isArray(task.roleAssignments) ? (task.roleAssignments as { role: string; userIds: string[] }[]) : [];
+      const projectMembers = await prisma.projectMember.findMany({ where: { projectId: updated.projectId }, select: { userId: true } });
+      const memberSet = new Set(projectMembers.map((m) => m.userId));
       for (const item of input.roleAssignments) {
         const prev = new Set(prevRoles.find((r) => r.role === item.role)?.userIds ?? []);
-        const added = item.userIds.filter((uid) => !prev.has(uid));
+        const added = item.userIds.filter((uid) => !prev.has(uid) && memberSet.has(uid));
         if (added.length) {
           await notifyUsers(added, {
             actorId: user.id,
