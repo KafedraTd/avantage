@@ -1,0 +1,662 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, CalendarDays, Plus, Trash2, Users } from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { LoadingScreen } from "@/components/loading-screen";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useRequireAuth } from "@/lib/use-auth";
+import { cn } from "@/lib/utils";
+import {
+  VACATION_KINDS,
+  VACATION_STATUSES,
+  type HrEmployeeItem,
+  type HrVacationItem,
+  type HrVacationStatus,
+} from "@/lib/finance";
+
+const MONTHS_RU = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+
+const STATUS_BADGE: Record<HrVacationStatus, string> = {
+  "Запланирован": "bg-slate-100 text-slate-700",
+  "Согласован": "bg-blue-100 text-blue-700",
+  "В отпуске": "bg-emerald-100 text-emerald-700",
+  "Завершён": "bg-slate-200 text-slate-600",
+  "Отменён": "bg-rose-100 text-rose-700",
+};
+
+function daysBetween(start: string, end: string): number {
+  const s = new Date(`${start}T00:00:00Z`).getTime();
+  const e = new Date(`${end}T00:00:00Z`).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 0;
+  return Math.round((e - s) / 86_400_000) + 1;
+}
+
+type Directory = { positions: string[]; departments: string[]; roles: string[] };
+type UnlinkedUser = { id: string; fullName: string; email: string };
+type WorklogEmployee = {
+  id: string;
+  userId: string;
+  fullName: string;
+  position: string;
+  department: string;
+  hrRole: string;
+  events: { action: "signin" | "comment" | "task"; at: string }[];
+};
+
+function startOfWeek(d: Date): Date {
+  const day = new Date(d);
+  const diff = (day.getDay() + 6) % 7;
+  day.setDate(day.getDate() - diff);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+function isoDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export default function ManagementHrPage() {
+  const { user, loading } = useRequireAuth();
+  const [tab, setTab] = useState<"worktime" | "vacations" | "employees">("vacations");
+  const [year, setYear] = useState<number>(() => new Date().getFullYear());
+  const [employees, setEmployees] = useState<HrEmployeeItem[]>([]);
+  const [vacations, setVacations] = useState<HrVacationItem[]>([]);
+  const [forbidden, setForbidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [directory, setDirectory] = useState<Directory>({ positions: [], departments: [], roles: [] });
+  const [unlinkedUsers, setUnlinkedUsers] = useState<UnlinkedUser[]>([]);
+  const [empForm, setEmpForm] = useState({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
+  const [vacForm, setVacForm] = useState({
+    id: "",
+    employeeId: "",
+    startDate: "",
+    endDate: "",
+    kind: "Ежегодный",
+    status: "Запланирован" as HrVacationStatus,
+    note: "",
+  });
+
+  const loadAll = useCallback(async () => {
+    if (!user) return;
+    const res = await fetch("/api/management/hr", { cache: "no-store" });
+    if (res.status === 403) {
+      setForbidden(true);
+      setError(null);
+      return;
+    }
+    setForbidden(false);
+    if (!res.ok) {
+      setError("Не удалось загрузить данные раздела Кадры");
+      return;
+    }
+    const data = await res.json();
+    setEmployees(data.employees ?? []);
+    setVacations(data.vacations ?? []);
+    setDirectory(data.directory ?? { positions: [], departments: [], roles: [] });
+    setUnlinkedUsers(data.unlinkedUsers ?? []);
+    setError(null);
+  }, [user]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const yearVacations = useMemo(
+    () => vacations.filter((v) => v.startDate.startsWith(String(year)) || v.endDate.startsWith(String(year))),
+    [vacations, year],
+  );
+
+  async function saveEmployee(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    const data = { fullName: empForm.fullName, position: empForm.position, department: empForm.department, hrRole: empForm.hrRole, contacts: empForm.contacts, note: empForm.note };
+    const res = await fetch("/api/management/hr", {
+      method: empForm.id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(empForm.id ? { kind: "employee", id: empForm.id, data } : { kind: "employee", data }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(out.error ?? "Не удалось сохранить сотрудника");
+      return;
+    }
+    setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
+    await loadAll();
+  }
+
+  const [dirInputs, setDirInputs] = useState({ position: "", department: "", role: "" });
+
+  async function editDirectory(kind: "position" | "department" | "role", action: "add" | "remove", value: string) {
+    setError(null);
+    const res = await fetch("/api/management/hr/directories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, action, value }),
+    });
+    if (!res.ok) {
+      setError("Не удалось обновить справочник");
+      return;
+    }
+    setDirInputs((cur) => ({ ...cur, [kind]: "" }));
+    await loadAll();
+  }
+
+  async function linkUserToEmployee(linkedUser: UnlinkedUser) {
+    setError(null);
+    const res = await fetch("/api/management/hr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "employee", data: { fullName: linkedUser.fullName } }),
+    });
+    if (!res.ok) {
+      setError("Не удалось создать карточку сотрудника");
+      return;
+    }
+    const out = await res.json();
+    await fetch("/api/management/hr", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "employee", id: out.item.id, data: { userId: linkedUser.id } }),
+    });
+    await loadAll();
+  }
+
+  async function saveVacation(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    const data = {
+      employeeId: vacForm.employeeId,
+      startDate: vacForm.startDate,
+      endDate: vacForm.endDate,
+      kind: vacForm.kind,
+      status: vacForm.status,
+      note: vacForm.note,
+    };
+    const res = await fetch("/api/management/hr", {
+      method: vacForm.id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(vacForm.id ? { kind: "vacation", id: vacForm.id, data } : { kind: "vacation", data }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(out.error ?? "Не удалось сохранить отпуск");
+      return;
+    }
+    setVacForm({ id: "", employeeId: "", startDate: "", endDate: "", kind: "Ежегодный", status: "Запланирован", note: "" });
+    await loadAll();
+  }
+
+  async function changeStatus(id: string, status: HrVacationStatus) {
+    setVacations((prev) => prev.map((v) => (v.id === id ? { ...v, status } : v)));
+    await fetch("/api/management/hr", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "vacation", id, data: { status } }),
+    });
+  }
+
+  async function removeItem(kind: "employee" | "vacation", id: string) {
+    if (!window.confirm("Удалить запись?")) return;
+    const res = await fetch("/api/management/hr", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, id }),
+    });
+    if (res.ok) await loadAll();
+  }
+
+  if (loading || !user) return <LoadingScreen />;
+
+  return (
+    <AppShell user={user}>
+      <div className="mx-auto max-w-[1500px] p-4 md:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Управление</p>
+            <h1 className="text-2xl font-bold text-slate-900">Кадры</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-lg border border-slate-200 bg-white p-1">
+              <button type="button" onClick={() => setTab("worktime")} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium", tab === "worktime" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                <Activity className="h-4 w-4" /> Рабочее время
+              </button>
+              <button type="button" onClick={() => setTab("vacations")} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium", tab === "vacations" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                <CalendarDays className="h-4 w-4" /> Отпуска ({vacations.length})
+              </button>
+              <button type="button" onClick={() => setTab("employees")} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium", tab === "employees" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                <Users className="h-4 w-4" /> Сотрудники ({employees.length})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mb-3 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)} className="cursor-pointer text-xs underline">Скрыть</button>
+          </div>
+        )}
+
+        {forbidden ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+            <p className="font-semibold">Нет доступа к разделу «Кадры (отпуска)»</p>
+            <p className="mt-1 text-amber-800">Раздел «Управление» открыт только для руководителей и администраторов компании.</p>
+          </div>
+        ) : tab === "vacations" ? (
+          <div className="space-y-4">
+            {/* Year calendar matrix */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-900">График отпусков на {year} год</h2>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="outline" onClick={() => setYear((y) => y - 1)}>← {year - 1}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setYear((y) => y + 1)}>{year + 1} →</Button>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b bg-slate-50 text-[11px] text-slate-500">
+                    <tr>
+                      <th className="px-2 py-1.5 min-w-[160px]">Сотрудник</th>
+                      {MONTHS_RU.map((m) => <th key={m} className="px-1.5 py-1.5 text-center">{m}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {employees.map((emp) => {
+                      const empVacs = yearVacations.filter((v) => v.employeeId === emp.id && v.status !== "Отменён");
+                      return (
+                        <tr key={emp.id}>
+                          <td className="px-2 py-2 font-medium text-slate-800">{emp.fullName}</td>
+                          {MONTHS_RU.map((_, monthIdx) => {
+                            const mStart = `${year}-${String(monthIdx + 1).padStart(2, "0")}-01`;
+                            const mEnd = `${year}-${String(monthIdx + 1).padStart(2, "0")}-31`;
+                            const hit = empVacs.find((v) => v.startDate <= mEnd && v.endDate >= mStart);
+                            return (
+                              <td key={monthIdx} className="px-1 py-1.5 text-center">
+                                {hit ? (
+                                  <span title={`${hit.startDate} — ${hit.endDate} (${hit.kind}, ${hit.status})`} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
+                                    {daysBetween(hit.startDate, hit.endDate)}д
+                                  </span>
+                                ) : <span className="text-slate-200">·</span>}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                    {employees.length === 0 && (
+                      <tr><td colSpan={13} className="px-4 py-6 text-center text-slate-400">Добавьте сотрудников на вкладке «Сотрудники», чтобы планировать отпуска</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Form + list */}
+            <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+              <form onSubmit={saveVacation} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h3 className="text-sm font-semibold text-slate-900">{vacForm.id ? "Редактировать отпуск" : "Добавить отпуск"}</h3>
+                <div>
+                  <Label>Сотрудник *</Label>
+                  <select required value={vacForm.employeeId} onChange={(e) => setVacForm({ ...vacForm, employeeId: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm">
+                    <option value="">— выберите сотрудника —</option>
+                    {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName}{e.position ? ` (${e.position})` : ""}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><Label>Начало *</Label><Input required type="date" value={vacForm.startDate} onChange={(e) => setVacForm({ ...vacForm, startDate: e.target.value })} /></div>
+                  <div><Label>Окончание *</Label><Input required type="date" value={vacForm.endDate} onChange={(e) => setVacForm({ ...vacForm, endDate: e.target.value })} /></div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label>Вид</Label>
+                    <select value={vacForm.kind} onChange={(e) => setVacForm({ ...vacForm, kind: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                      {VACATION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <Label>Статус</Label>
+                    <select value={vacForm.status} onChange={(e) => setVacForm({ ...vacForm, status: e.target.value as HrVacationStatus })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                      {VACATION_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div><Label>Примечание</Label><Input value={vacForm.note} onChange={(e) => setVacForm({ ...vacForm, note: e.target.value })} /></div>
+                <div className="flex gap-2">
+                  <Button type="submit" className="flex-1"><Plus className="mr-1.5 h-4 w-4" /> {vacForm.id ? "Сохранить" : "Добавить"}</Button>
+                  {vacForm.id && <Button type="button" variant="outline" onClick={() => setVacForm({ id: "", employeeId: "", startDate: "", endDate: "", kind: "Ежегодный", status: "Запланирован", note: "" })}>Отмена</Button>}
+                </div>
+              </form>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Сотрудник</th>
+                      <th className="px-3 py-2">Период</th>
+                      <th className="px-3 py-2 text-center">Дней</th>
+                      <th className="px-3 py-2">Вид</th>
+                      <th className="px-3 py-2">Статус</th>
+                      <th className="px-3 py-2 w-16" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {vacations.map((v) => (
+                      <tr key={v.id} className="hover:bg-slate-50">
+                        <td className="px-3 py-2 font-medium text-slate-900">
+                          {v.employeeName}
+                          {v.employeePosition ? <span className="block text-[10px] font-normal text-slate-400">{v.employeePosition}</span> : null}
+                        </td>
+                        <td className="px-3 py-2 font-mono">{v.startDate} — {v.endDate}</td>
+                        <td className="px-3 py-2 text-center font-semibold">{daysBetween(v.startDate, v.endDate)}</td>
+                        <td className="px-3 py-2">{v.kind}</td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={v.status}
+                            onChange={(e) => void changeStatus(v.id, e.target.value as HrVacationStatus)}
+                            className={cn("cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_BADGE[v.status])}
+                          >
+                            {VACATION_STATUSES.map((s) => <option key={s} value={s} className="bg-white text-slate-800">{s}</option>)}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button type="button" onClick={() => void removeItem("vacation", v.id)} className="cursor-pointer text-rose-600 hover:text-rose-800" title="Удалить">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {vacations.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Записей об отпусках пока нет</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : tab === "employees" ? (
+          <div className="space-y-4">
+            {unlinkedUsers.length > 0 && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <p className="mb-2 text-sm font-semibold text-blue-900">Участники CRM без карточки сотрудника</p>
+                <div className="flex flex-wrap gap-2">
+                  {unlinkedUsers.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => void linkUserToEmployee(u)}
+                      className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs text-blue-800 shadow-xs transition hover:border-blue-400"
+                      title={`Создать карточку сотрудника и связать с ${u.email}`}
+                    >
+                      + {u.fullName} <span className="text-blue-400">({u.email})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h3 className="mb-1 text-sm font-semibold text-slate-900">Справочники кадров</h3>
+            <p className="mb-3 text-xs text-slate-500">Эти списки используются в выпадающих полях приглашений, участников проектов и карточек сотрудников на всех досках.</p>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {([
+                ["position", "Должности", directory.positions],
+                ["department", "Отделы", directory.departments],
+                ["role", "Роли", directory.roles],
+              ] as const).map(([kind, title, items]) => (
+                <div key={kind}>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {items.map((item) => (
+                      <span key={item} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        {item}
+                        <button type="button" onClick={() => void editDirectory(kind, "remove", item)} className="cursor-pointer text-slate-400 hover:text-rose-600" title={`Удалить «${item}»`}>×</button>
+                      </span>
+                    ))}
+                    {items.length === 0 && <span className="text-[11px] text-slate-400">пусто</span>}
+                  </div>
+                  <form
+                    className="flex gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const value = dirInputs[kind].trim();
+                      if (value) void editDirectory(kind, "add", value);
+                    }}
+                  >
+                    <Input
+                      value={dirInputs[kind]}
+                      onChange={(e) => setDirInputs((cur) => ({ ...cur, [kind]: e.target.value }))}
+                      placeholder="Новое значение"
+                      className="h-7 text-xs"
+                    />
+                    <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs">+</Button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+            <form onSubmit={saveEmployee} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-semibold text-slate-900">{empForm.id ? "Редактировать сотрудника" : "Новый сотрудник"}</h3>
+              <div><Label>ФИО *</Label><Input required value={empForm.fullName} onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })} placeholder="Иванов Иван Иванович" /></div>
+              <div>
+                <Label>Должность</Label>
+                <select value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указана —</option>
+                  {directory.positions.map((p) => <option key={p} value={p}>{p}</option>)}
+                  {empForm.position && !directory.positions.includes(empForm.position) && <option value={empForm.position}>{empForm.position}</option>}
+                </select>
+              </div>
+              <div>
+                <Label>Отдел</Label>
+                <select value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указан —</option>
+                  {directory.departments.map((d) => <option key={d} value={d}>{d}</option>)}
+                  {empForm.department && !directory.departments.includes(empForm.department) && <option value={empForm.department}>{empForm.department}</option>}
+                </select>
+              </div>
+              <div>
+                <Label>Роль</Label>
+                <select value={empForm.hrRole} onChange={(e) => setEmpForm({ ...empForm, hrRole: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
+                  <option value="">— не указана —</option>
+                  {directory.roles.map((r) => <option key={r} value={r}>{r}</option>)}
+                  {empForm.hrRole && !directory.roles.includes(empForm.hrRole) && <option value={empForm.hrRole}>{empForm.hrRole}</option>}
+                </select>
+              </div>
+              <div><Label>Контакты</Label><Input value={empForm.contacts} onChange={(e) => setEmpForm({ ...empForm, contacts: e.target.value })} /></div>
+              <div><Label>Примечание</Label><Input value={empForm.note} onChange={(e) => setEmpForm({ ...empForm, note: e.target.value })} /></div>
+              <div className="flex gap-2">
+                <Button type="submit" className="flex-1">{empForm.id ? "Сохранить" : "Добавить"}</Button>
+                {empForm.id && <Button type="button" variant="outline" onClick={() => setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" })}>Отмена</Button>}
+              </div>
+              <p className="text-[11px] leading-snug text-slate-400">Должность, отдел и роль синхронизируются с участниками проектов и их справочниками в настройках досок.</p>
+            </form>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                  <tr><th className="px-3 py-2">ФИО</th><th className="px-3 py-2">Должность</th><th className="px-3 py-2">Отдел</th><th className="px-3 py-2">Роль</th><th className="px-3 py-2 text-center">CRM</th><th className="px-3 py-2 w-24" /></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {employees.map((e) => (
+                    <tr key={e.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 font-medium text-slate-900">
+                        {e.fullName}
+                        {e.contacts ? <span className="block text-[10px] font-normal text-slate-400">{e.contacts}</span> : null}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">{e.position || "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">{e.department || "—"}</td>
+                      <td className="px-3 py-2">
+                        {e.hrRole ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">{e.hrRole}</span> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        {e.userId ? <span className="text-emerald-600" title="Связан с пользователем CRM">●</span> : <span className="text-slate-300" title="Без привязки к пользователю">○</span>}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <button type="button" onClick={() => setEmpForm({ id: e.id, fullName: e.fullName, position: e.position, department: e.department ?? "", hrRole: e.hrRole ?? "", contacts: e.contacts, note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                        <button type="button" onClick={() => void removeItem("employee", e.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {employees.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Сотрудников пока нет</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          </div>
+        ) : (
+          <WorktimeTab />
+        )}
+      </div>
+    </AppShell>
+  );
+}
+
+const WEEKDAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+function WorktimeTab() {
+  const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
+  const [data, setData] = useState<WorklogEmployee[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+
+  const days = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(weekStart);
+      d.setDate(d.getDate() + i);
+      return d;
+    });
+  }, [weekStart]);
+
+  const from = isoDay(days[0]);
+  const to = isoDay(days[6]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingData(true);
+    void fetch(`/api/management/hr/worklog?from=${from}&to=${to}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (!cancelled) setData(json.employees ?? []);
+      })
+      .finally(() => { if (!cancelled) setLoadingData(false); });
+    return () => { cancelled = true; };
+  }, [from, to]);
+
+  const grid = useMemo(() => {
+    return data.map((emp) => {
+      const byDay = new Map<string, { signin: number; comment: number; task: number; first: string; last: string }>();
+      for (const ev of emp.events) {
+        const dayKey = ev.at.slice(0, 10);
+        const slot = byDay.get(dayKey) ?? { signin: 0, comment: 0, task: 0, first: ev.at, last: ev.at };
+        slot[ev.action] += 1;
+        if (ev.at < slot.first) slot.first = ev.at;
+        if (ev.at > slot.last) slot.last = ev.at;
+        byDay.set(dayKey, slot);
+      }
+      return { emp, byDay };
+    });
+  }, [data]);
+
+  const maxActivity = useMemo(() => {
+    let max = 1;
+    for (const row of grid) {
+      for (const slot of row.byDay.values()) {
+        max = Math.max(max, slot.comment + slot.task);
+      }
+    }
+    return max;
+  }, [grid]);
+
+  function fmtTime(iso: string): string {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Учёт рабочего времени — активность в CRM</h2>
+          <p className="text-xs text-slate-500">Входы в систему, работа с задачами и сообщения по дням недели. Интенсивность цвета — объём активности.</p>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="outline" onClick={() => setWeekStart((w) => { const d = new Date(w); d.setDate(d.getDate() - 7); return d; })}>← Неделя</Button>
+          <Button size="sm" variant="outline" onClick={() => setWeekStart(startOfWeek(new Date()))}>Текущая</Button>
+          <Button size="sm" variant="outline" onClick={() => setWeekStart((w) => { const d = new Date(w); d.setDate(d.getDate() + 7); return d; })}>Неделя →</Button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[900px] border-collapse text-xs">
+          <thead>
+            <tr className="border-b text-left text-[11px] text-slate-500">
+              <th className="min-w-[180px] px-2 py-2">Сотрудник</th>
+              {days.map((d, i) => (
+                <th key={isoDay(d)} className="px-1 py-2 text-center">
+                  <div>{WEEKDAYS_RU[i]}</div>
+                  <div className={cn("font-normal", isoDay(d) === isoDay(new Date()) && "font-bold text-blue-600")}>{d.getDate()}.{String(d.getMonth() + 1).padStart(2, "0")}</div>
+                </th>
+              ))}
+              <th className="px-2 py-2 text-center">Итого активность</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {grid.map(({ emp, byDay }) => {
+              let totalActions = 0;
+              const cells = days.map((d) => {
+                const slot = byDay.get(isoDay(d));
+                if (!slot) {
+                  return (
+                    <td key={isoDay(d)} className="px-1 py-1.5 text-center">
+                      <span className="inline-block h-8 w-full rounded bg-slate-50" />
+                    </td>
+                  );
+                }
+                const actions = slot.comment + slot.task;
+                totalActions += actions;
+                const intensity = Math.min(1, actions / maxActivity);
+                return (
+                  <td key={isoDay(d)} className="px-1 py-1.5 text-center">
+                    <div
+                      title={`${fmtTime(slot.first)}–${fmtTime(slot.last)} · задачи: ${slot.task}, сообщения: ${slot.comment}, входы: ${slot.signin}`}
+                      className="flex h-8 w-full cursor-default flex-col items-center justify-center rounded text-[9px] font-semibold leading-tight text-white"
+                      style={{ backgroundColor: `rgba(37, 99, 235, ${0.25 + intensity * 0.75})` }}
+                    >
+                      <span>{fmtTime(slot.first)}–{fmtTime(slot.last)}</span>
+                      <span className="opacity-80">{actions > 0 ? `${actions} действ.` : "вход"}</span>
+                    </div>
+                  </td>
+                );
+              });
+              return (
+                <tr key={emp.id}>
+                  <td className="px-2 py-1.5">
+                    <span className="font-medium text-slate-900">{emp.fullName}</span>
+                    <span className="block text-[10px] text-slate-400">
+                      {[emp.position, emp.department, emp.hrRole].filter(Boolean).join(" · ") || "—"}
+                    </span>
+                  </td>
+                  {cells}
+                  <td className="px-2 py-1.5 text-center font-semibold text-slate-700">{totalActions}</td>
+                </tr>
+              );
+            })}
+            {grid.length === 0 && (
+              <tr>
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                  {loadingData ? "Загрузка активности..." : "Нет привязанных к CRM сотрудников — свяжите карточки на вкладке «Сотрудники»"}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex items-center gap-4 text-[10px] text-slate-500">
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded" style={{ backgroundColor: "rgba(37,99,235,0.3)" }} /> мало активности</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded" style={{ backgroundColor: "rgba(37,99,235,1)" }} /> высокая активность</span>
+        <span>Наведите курсор на ячейку — видны первое/последнее действие и разбивка по типам.</span>
+      </div>
+    </div>
+  );
+}
