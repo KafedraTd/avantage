@@ -850,7 +850,7 @@ export default function ManagementFinancePage() {
                         const nextGoods = Number(e.target.value || 0);
                         setEditingRecord((cur) => {
                           if (!cur) return cur;
-                          if (cur.contractId || Number(cur.extraGoodsPrice || 0) > 0) {
+                          if (cur.paymentStatus !== "Оплачен" && (cur.contractId || Number(cur.extraGoodsPrice || 0) > 0)) {
                             const extraQty = Math.max(0, nextGoods - 1);
                             const mainPrice = Number(cur.mainSheetPrice || 0);
                             const extraPrice = Number(cur.extraGoodsPrice || 0);
