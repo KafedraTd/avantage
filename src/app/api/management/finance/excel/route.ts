@@ -200,8 +200,14 @@ export async function POST(request: Request) {
       if (dtVal) {
         const dtMatches = byDt.get(dtVal);
         if (dtMatches?.length) {
-          const exact = invVal ? dtMatches.filter((r) => r.invoiceNumber.trim().toLowerCase() === invVal) : [];
-          matched = exact.length ? exact : dtMatches;
+          matched = invVal
+            ? dtMatches.filter((r) => {
+                const recInv = r.invoiceNumber.trim().toLowerCase();
+                return !recInv || recInv === invVal;
+              })
+            : dtMatches;
+        } else if (invVal) {
+          matched = (byInvoice.get(invVal) ?? []).filter((r) => !r.dtNumber.trim());
         }
       } else if (invVal) {
         matched = byInvoice.get(invVal);
