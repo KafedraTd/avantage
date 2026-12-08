@@ -20,15 +20,40 @@ export async function GET(request: Request, { params }: Context) {
     const file = await prisma.storedFile.findUnique({ where: { id } });
     if (!file) return badRequest("Файл не найден", 404);
 
+    let allowed = false;
     if (file.projectId) {
-      const membership = await requireMembership(file.projectId, user.id);
-      if (!membership) return badRequest("Нет доступа к файлу", 403);
+      allowed = Boolean(await requireMembership(file.projectId, user.id));
     } else if (file.scope === "company") {
-      const companyMember = await prisma.companyMember.findFirst({ where: { userId: user.id } });
-      if (!companyMember) return badRequest("Нет доступа к файлу", 403);
-    } else if (file.uploadedById !== user.id) {
-      return badRequest("Нет доступа к файлу", 403);
+      allowed = Boolean(await prisma.companyMember.findFirst({ where: { userId: user.id } }));
+    } else if (file.uploadedById === user.id) {
+      allowed = true;
     }
+
+    if (!allowed) {
+      const fileUrl = `/api/files/${file.id}`;
+      const sharedRefs = await prisma.$queryRaw<{ scope: string; project_id: string | null; task_id: string | null }[]>`
+        SELECT scope, project_id, task_id FROM comments
+        WHERE attachments::text LIKE ${`%${fileUrl}%`}
+        LIMIT 25
+      `;
+      if (sharedRefs.length > 0) {
+        const [memberships, companyMember] = await Promise.all([
+          prisma.projectMember.findMany({ where: { userId: user.id }, select: { projectId: true } }),
+          prisma.companyMember.findFirst({ where: { userId: user.id }, select: { userId: true } }),
+        ]);
+        const accessibleProjects = new Set(memberships.map((m) => m.projectId));
+        const taskIds = sharedRefs.filter((r) => r.scope === "task" && r.task_id).map((r) => r.task_id as string);
+        const taskProjects = taskIds.length
+          ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { projectId: true } })
+          : [];
+        allowed =
+          sharedRefs.some((r) => r.scope === "company" && Boolean(companyMember)) ||
+          sharedRefs.some((r) => r.scope === "project" && Boolean(r.project_id && accessibleProjects.has(r.project_id))) ||
+          taskProjects.some((t) => accessibleProjects.has(t.projectId));
+      }
+    }
+
+    if (!allowed) return badRequest("Нет доступа к файлу", 403);
 
     const bytes = await readUploadedBytes(file.storageName);
     if (!bytes) return badRequest("Файл отсутствует на диске", 404);
@@ -46,7 +71,7 @@ export async function GET(request: Request, { params }: Context) {
         "Content-Disposition": `${dispositionType}; filename*=UTF-8''${encodedName}`,
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {
