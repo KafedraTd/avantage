@@ -150,13 +150,11 @@ export async function PATCH(request: Request) {
     const { rebillLines, ...fields } = parsed.data;
     const nextData: Record<string, unknown> = { ...fields };
 
-    if (fields.stage === "paid" && fields.paymentStatus === undefined) {
-      nextData.paymentStatus = "Оплачен";
-    } else if (fields.stage && fields.stage !== "paid" && fields.paymentStatus === undefined) {
-      nextData.paymentStatus = "Не оплачен";
-    } else if (fields.paymentStatus === "Оплачен" && fields.stage === undefined) {
+    if (fields.stage !== undefined && fields.paymentStatus === undefined) {
+      nextData.paymentStatus = fields.stage === "paid" ? "Оплачен" : "Не оплачен";
+    } else if (fields.paymentStatus === "Оплачен") {
       nextData.stage = "paid";
-    } else if (fields.paymentStatus === "Не оплачен" && fields.stage === undefined) {
+    } else if (fields.paymentStatus === "Не оплачен") {
       const existing = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { invoiceNumber: true, totalRub: true } });
       nextData.stage = (fields.invoiceNumber ?? existing?.invoiceNumber) || (fields.totalRub ?? existing?.totalRub ?? 0) > 0 ? "invoiced" : "declarant";
     }

@@ -213,7 +213,6 @@ export default function ManagementFinancePage() {
     if (!editingRecord) return;
     setError(null);
     const payload = {
-      stage: editingRecord.stage,
       dtNumber: editingRecord.dtNumber ?? "",
       dtIssueDate: editingRecord.dtIssueDate || null,
       customer: editingRecord.customer ?? "",
