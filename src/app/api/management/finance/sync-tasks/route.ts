@@ -90,6 +90,29 @@ export async function POST(request: Request) {
 
     if (toCreate.length) {
       await prisma.financeCostRecord.createMany({ data: toCreate });
+      // attach rebill lines from declaration services to the freshly created records
+      const created = await prisma.financeCostRecord.findMany({
+        where: { taskId: { in: [...new Set(toCreate.map((r) => r.taskId))] } },
+        select: { id: true, taskId: true, dtNumber: true },
+      });
+      const lineRows: { costRecordId: string; serviceName: string; incomingAmount: number; paymentStatus: string }[] = [];
+      for (const task of tasks) {
+        for (const decl of normalizeCustomsDeclarations(task.customsDeclaration as never)) {
+          const record = created.find((r) => r.taskId === task.id && r.dtNumber.trim() === formatDtNumber(decl));
+          if (!record) continue;
+          for (const svc of decl.services ?? []) {
+            if (svc.name.trim()) lineRows.push({ costRecordId: record.id, serviceName: svc.name.trim(), incomingAmount: svc.cost, paymentStatus: "Не оплачен" });
+          }
+        }
+      }
+      if (lineRows.length) await prisma.financeRebillLine.createMany({ data: lineRows });
+      // register new service names in the directory
+      const names = [...new Set(lineRows.map((l) => l.serviceName))];
+      if (names.length) {
+        const known = new Set((await prisma.financeService.findMany({ where: { name: { in: names } }, select: { name: true } })).map((e) => e.name));
+        const missing = names.filter((n) => !known.has(n));
+        if (missing.length) await prisma.financeService.createMany({ data: missing.map((name) => ({ name })) });
+      }
     }
 
     return NextResponse.json({ imported: toCreate.length });

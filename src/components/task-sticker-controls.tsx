@@ -210,7 +210,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   const [declarationInput, setDeclarationInput] = useState(value ? `${value.officeCode}/${value.date}/${value.number}` : "");
   const [goodsInputValue, setGoodsInputValue] = useState(value ? String(value.goodsCount) : "");
   const [conditionalRelease, setConditionalRelease] = useState(Boolean(value?.conditionalRelease));
-  const [services, setServices] = useState<{ name: string; cost: number }[]>(value?.services ?? []);
+  const [services, setServices] = useState<{ name: string; cost: string }[]>((value?.services ?? []).map((sv) => ({ name: sv.name, cost: sv.cost ? String(sv.cost).replace(".", ",") : "" })));
   const [serviceDirectory, setServiceDirectory] = useState<{ id: string; name: string; price: number }[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -260,7 +260,12 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     setPending(true);
     setError("");
     try {
-      await onSave({ ...parsed, goodsCount, conditionalRelease, services: services.filter((sv) => sv.name.trim()) });
+      await onSave({
+        ...parsed,
+        goodsCount,
+        conditionalRelease,
+        services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: Number(sv.cost.replace(",", ".")) || 0 })),
+      });
       onClose();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось сохранить номер ДТ");
@@ -311,7 +316,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     <div className="mb-3 border-t border-slate-200 pt-3">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-xs font-medium text-slate-600" title="Услуги, оказанные в связи с этой ДТ (СВХ, досмотр и т.п.) — попадают в «Перевыставление услуг» карточки расчёта стоимости">Услуги по ДТ, руб.</span>
-        <button type="button" onClick={() => setServices((cur) => [...cur, { name: "", cost: 0 }])} className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-blue-600 hover:bg-blue-50">+ услуга</button>
+        <button type="button" onClick={() => setServices((cur) => [...cur, { name: "", cost: "" }])} className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-blue-600 hover:bg-blue-50">+ услуга</button>
       </div>
       <div className="space-y-1.5">
         {services.map((svc, svcIndex) => (
@@ -328,11 +333,11 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
             </div>
             <Input
               inputMode="decimal"
-              value={svc.cost ? String(svc.cost) : ""}
-              placeholder="0"
+              value={svc.cost}
+              placeholder="0,00"
               title="Стоимость услуги, руб."
               className="h-7 text-right text-xs"
-              onChange={(event) => setServices((cur) => cur.map((item, i) => i === svcIndex ? { ...item, cost: Number(event.target.value.replace(",", ".")) || 0 } : item))}
+              onChange={(event) => setServices((cur) => cur.map((item, i) => i === svcIndex ? { ...item, cost: event.target.value.replace(/[^\d,.]/g, "") } : item))}
             />
             <button type="button" aria-label="Убрать услугу" onClick={() => setServices((cur) => cur.filter((_, i) => i !== svcIndex))} className="cursor-pointer text-slate-400 hover:text-red-600">×</button>
           </div>

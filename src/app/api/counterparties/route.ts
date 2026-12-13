@@ -10,6 +10,8 @@ export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
+    const membership = await prisma.companyMember.findUnique({ where: { userId: user.id } }) ?? await prisma.projectMember.findFirst({ where: { userId: user.id } });
+    if (!membership) return NextResponse.json({ counterparties: [] });
     const counterparties = await prisma.financeCounterparty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
     return NextResponse.json({ counterparties });
   } catch (error) {
