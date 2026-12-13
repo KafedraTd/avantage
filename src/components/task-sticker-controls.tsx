@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, CalendarDays, Check, CircleDashed, Clock, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
+import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
@@ -589,7 +589,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
       {customerName && onCustomerChange && (
         <Popover.Root open={menu?.kind === "customer"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customer" } : current?.kind === "customer" ? null : current)}>
           <Popover.Trigger type="button" aria-label={`Заказчик: ${customerName}`} title={`Заказчик: ${customerName}`} className={`-order-2 mb-1 flex h-6 items-center gap-1 rounded-lg border border-indigo-700 bg-indigo-600 px-1.5 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm hover:bg-indigo-500 ${cardButtonFocus}`}>
-            <Stamp aria-hidden className="size-3.5 shrink-0 text-indigo-200" />
+            <Building2 aria-hidden className="size-3.5 shrink-0 text-indigo-200" />
             <span className="max-w-[180px] truncate">{customerName}</span>
           </Popover.Trigger>
           <Popover.Portal>
