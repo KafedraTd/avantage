@@ -210,8 +210,12 @@ function parseMoneyInput(raw: string): number {
   if (!cleaned) return 0;
   let normalized: string;
   if (cleaned.includes(",") && cleaned.includes(".")) {
-    // "1.234,56" — dots are thousands separators, comma is decimal
-    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    // the rightmost separator is the decimal one; the other groups thousands
+    if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
+      normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      normalized = cleaned.replace(/,/g, "");
+    }
   } else if (cleaned.includes(",")) {
     normalized = cleaned.replace(",", ".");
   } else if ((cleaned.match(/\./g) ?? []).length > 1) {

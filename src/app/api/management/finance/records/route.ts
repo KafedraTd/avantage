@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 const rebillLineSchema = z.object({
   serviceName: z.string().trim().max(255).default(""),
+  source: z.string().trim().max(30).default(""),
   incomingInvoice: z.string().trim().max(255).default(""),
   incomingAmount: z.number().min(-1e12).max(1e12).default(0),
   outgoingInvoice: z.string().trim().max(255).default(""),
