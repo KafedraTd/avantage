@@ -23,6 +23,7 @@ const customsDeclarationSchema = z.object({
   number: z.string().regex(/^\d{7}$/),
   goodsCount: z.number().int().min(1).max(999),
   conditionalRelease: z.boolean().default(false),
+  services: z.array(z.object({ name: z.string().trim().min(1).max(255), cost: z.number().min(0).max(100000000) })).max(50).optional(),
 }).refine((value) => {
   const day = Number(value.date.slice(0, 2));
   const month = Number(value.date.slice(2, 4));
@@ -53,6 +54,7 @@ const updateSchema = z.object({
   customsDeclarations: z.array(customsDeclarationSchema).max(30).optional(),
   roleAssignments: z.array(z.object({ role: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(30) })).max(20).optional(),
   customsDeclarationsBase: z.array(customsDeclarationSchema).max(30).optional(),
+  customerName: z.string().trim().max(255).nullable().optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
@@ -164,6 +166,7 @@ export async function PATCH(request: Request, { params }: Context) {
       projectId?: string;
       position?: number;
       customsDeclaration?: Prisma.InputJsonValue | typeof Prisma.JsonNull;
+      customerName?: string;
     } = {};
     if (input.title !== undefined) data.title = input.title;
     if (input.description !== undefined) data.description = input.description || null;
@@ -191,6 +194,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.columnTimeHidden !== undefined) (data as { columnTimeHidden?: boolean }).columnTimeHidden = input.columnTimeHidden;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
     if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
+    if (input.customerName !== undefined) data.customerName = input.customerName ?? "";
 
     const targetProject = await prisma.project.findUnique({
       where: { id: targetProjectId },
@@ -261,6 +265,10 @@ export async function PATCH(request: Request, { params }: Context) {
       if (movingProject) await tx.taskSticker.deleteMany({ where: { taskId: id } });
       return tx.task.findUnique({ where: { id }, include: { stickers: true, assignees: true } });
     });
+    if (updated && (input.customsDeclarations !== undefined || input.customsDeclaration !== undefined || input.customerName !== undefined)) {
+      const { syncTaskToFinance } = await import("@/server/finance-sync");
+      await syncTaskToFinance(id).catch(() => null);
+    }
     if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);
     if (movingProject) publishProjectEvent(targetProjectId);

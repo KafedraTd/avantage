@@ -131,6 +131,7 @@ export function serializeTask(task: Task & { assignees?: { userId: string }[] })
     due_time_zone: task.dueTimeZone,
     reminder_minutes: task.reminderMinutes,
     customs_declaration: task.customsDeclaration,
+    customer_name: task.customerName,
     role_assignments: Array.isArray(task.roleAssignments) ? task.roleAssignments : [],
     column_entered_at: task.columnEnteredAt?.toISOString?.() ?? null,
     column_time_hidden: Boolean(task.columnTimeHidden),

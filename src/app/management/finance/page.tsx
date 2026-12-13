@@ -942,6 +942,16 @@ export default function ManagementFinancePage() {
                     <Plus className="mr-1 h-3.5 w-3.5" /> Добавить услугу
                   </Button>
                 </div>
+                {(editingRecord.rebillLines ?? []).length > 0 && (
+                  <div className="hidden gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 sm:grid sm:grid-cols-6">
+                    <span title="Название услуги из справочника (или новая — добавится в справочник при сохранении)">Услуга</span>
+                    <span title="Сколько услуга стоила вам (расход брокера), руб.">Вх. сумма</span>
+                    <span title="Сколько выставляете заказчику за эту услугу, руб.">Исх. сумма</span>
+                    <span title="Налог с перевыставленной услуги, руб.">Налог усл.</span>
+                    <span title="Оплатил ли заказчик эту услугу">Статус</span>
+                    <span />
+                  </div>
+                )}
                 <div className="space-y-2">
                   {(editingRecord.rebillLines ?? []).map((line, idx) => (
                     <div key={idx} className="grid gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2 sm:grid-cols-6">

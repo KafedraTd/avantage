@@ -40,6 +40,7 @@ export async function POST(request: Request) {
         projectId: true,
         title: true,
         customsDeclaration: true,
+        customerName: true,
         assignees: { include: { user: { select: { fullName: true } } }, take: 1 },
       },
       take: 500,
@@ -60,6 +61,7 @@ export async function POST(request: Request) {
       goodsCount: number;
       declarantName: string;
       declarantNote: string;
+      customer: string;
     }[] = [];
 
     for (const task of tasks) {
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
           goodsCount: decl.goodsCount ?? 1,
           declarantName,
           declarantNote: `Из задачи: ${task.title}`,
+          customer: task.customerName ?? "",
         });
       }
     }

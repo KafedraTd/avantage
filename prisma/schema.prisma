@@ -310,6 +310,7 @@ model Task {
   reminderDismissed Boolean @default(false) @map("reminder_dismissed")
   reminderRevision Int      @default(0) @map("reminder_revision")
   customsDeclaration Json?  @map("customs_declaration")
+  customerName     String  @default("") @map("customer_name")
   roleAssignments Json @default("[]") @map("role_assignments")
   columnEnteredAt DateTime @default(now()) @map("column_entered_at")
   columnTimeHidden Boolean @default(false) @map("column_time_hidden")
