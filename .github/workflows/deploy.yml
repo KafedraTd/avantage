@@ -1,0 +1,47 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - main
+      - devin/1795885411-postgres-prisma-sse
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker images
+        run: |
+          docker build --target migrator -t avantage-migrate:latest .
+          docker build -t avantage-crm:latest .
+
+      - name: Save images
+        run: |
+          docker save avantage-crm:latest avantage-migrate:latest | gzip > /tmp/avantage-images.tar.gz
+
+      - name: Copy images to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.BEGET_HOST }}
+          username: root
+          key: ${{ secrets.BEGET_SSH_KEY }}
+          source: /tmp/avantage-images.tar.gz
+          target: /opt/avantage/
+          strip_components: 1
+
+      - name: Deploy on server
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.BEGET_HOST }}
+          username: root
+          key: ${{ secrets.BEGET_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/avantage
+            docker load -i avantage-images.tar.gz
+            rm -f avantage-images.tar.gz
+            docker compose up -d --remove-orphans
+            docker image prune -f
