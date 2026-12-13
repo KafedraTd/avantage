@@ -84,7 +84,7 @@ export async function POST(request: Request, { params }: Context) {
     const existingEmployee = await prisma.hrEmployee.findUnique({ where: { userId: user.id } });
     if (existingEmployee) {
       const patch: Record<string, string> = {};
-      if (invitation.position) patch.position = invitation.position;
+      if (invitation.position && invitation.position !== "Руководитель") patch.position = invitation.position;
       if (invitation.department) patch.department = invitation.department;
       if (invitation.hrRole) patch.hrRole = invitation.hrRole;
       if (Object.keys(patch).length) {
@@ -95,7 +95,7 @@ export async function POST(request: Request, { params }: Context) {
         data: {
           userId: user.id,
           fullName: user.fullName || user.email,
-          position: invitation.position,
+          position: invitation.position === "Руководитель" ? "" : invitation.position,
           department: invitation.department,
           hrRole: invitation.hrRole,
         },
