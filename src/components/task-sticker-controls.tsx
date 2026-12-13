@@ -252,7 +252,24 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     return () => { cancelled = true; };
   }, []);
 
-  function changeDeclaration(next: string) {
+  function changeDeclaration(rawNext: string) {
+    let next = rawNext;
+    // auto-insert "/" after 8 office-code digits and after 6 date digits while typing
+    const digits = (part: string) => part.replace(/\D/g, "");
+    if (!rawNext.includes(" ") || rawNext.length > declarationInput.length) {
+      const segments = next.split("/");
+      if (segments.length >= 1) {
+        const office = digits(segments[0]);
+        if (segments.length === 1 && office.length === 8 && rawNext.length > declarationInput.length) {
+          next = `${office}/`;
+        } else if (segments.length >= 2) {
+          const dateDigits = digits(segments[1]);
+          if (segments.length === 2 && segments[0].replace(/\D/g, "").length === 8 && dateDigits.length === 6 && rawNext.length > declarationInput.length && !rawNext.endsWith("/")) {
+            next = `${segments[0]}/${dateDigits}/`;
+          }
+        }
+      }
+    }
     setDeclarationInput(next);
     if (parseDeclarationInput(next) && hasCompleteDeclarationNumber(next)) {
       if (!movedFocus.current) {
@@ -330,7 +347,22 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     </div>
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_76px] gap-2">
       <label className="block text-xs font-medium text-slate-600">Номер ДТ
-        <Input value={declarationInput} onChange={(event) => changeDeclaration(event.target.value)} placeholder="10802040/021226/1110000" className="mt-1 h-9 font-mono text-sm" />
+        <Input value={declarationInput} onChange={(event) => changeDeclaration(event.target.value)} onPaste={(event) => {
+          const text = event.clipboardData.getData("text").trim();
+          if (!text) return;
+          if (/^\d{20}$/.test(text)) {
+            // bare 20 digits: insert the required slashes
+            event.preventDefault();
+            changeDeclaration(`${text.slice(0, 8)}/${text.slice(8, 14)}/${text.slice(14)}`);
+          } else if (/^\d{8}\/\d{6}\/\d{1,7}$/.test(text)) {
+            event.preventDefault();
+            changeDeclaration(text);
+          } else if (/^\d{6,20}$/.test(text) || text.includes("/")) {
+            // malformed number: block and show the expected format
+            event.preventDefault();
+            setError("Номер ДТ должен быть в формате xxxxxxxx/ddmmyy/nnnnnnn — с двумя разделителями «/»");
+          }
+        }} placeholder="10802040/021226/1110000" className="mt-1 h-9 font-mono text-sm" />
       </label>
       <label className="block text-xs font-medium text-slate-600">Товаров
         <Input ref={goodsInput} inputMode="numeric" value={goodsInputValue} onChange={(event) => setGoodsInputValue(event.target.value)} placeholder="999" className="mt-1 h-9 font-mono text-sm" />
@@ -344,16 +376,12 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       <div className="space-y-1.5">
         {services.map((svc, svcIndex) => (
           <div key={svcIndex} className="grid grid-cols-[minmax(0,1fr)_84px_20px] items-center gap-1.5">
-            <div className="relative">
-              <Input
-                value={svc.name}
-                placeholder="Досмотр, осмотр…"
-                className="h-7 text-xs"
-                list={`dt-services-${svcIndex}`}
-                onChange={(event) => setServices((cur) => cur.map((item, i) => i === svcIndex ? { ...item, name: event.target.value } : item))}
-              />
-              <datalist id={`dt-services-${svcIndex}`}>{serviceDirectory.map((d) => <option key={d.id} value={d.name} />)}</datalist>
-            </div>
+            <ServiceSuggest
+              value={svc.name}
+              directory={serviceDirectory}
+              inputId={`dt-service-${svcIndex}`}
+              onChange={(name) => setServices((cur) => cur.map((item, i) => i === svcIndex ? { ...item, name } : item))}
+            />
             <Input
               inputMode="decimal"
               value={svc.cost}
@@ -761,6 +789,50 @@ function CustomerEditor({ value, onSave, onClose }: { value: string; onSave: (na
         {value ? <button type="button" disabled={pending} onClick={() => { setPending(true); void onSave(null).finally(() => setPending(false)); }} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Открепить</button> : <span />}
         <button type="button" onClick={onClose} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100">Закрыть</button>
       </div>
+    </div>
+  );
+}
+
+
+function ServiceSuggest({ value, directory, inputId, onChange }: { value: string; directory: { id: string; name: string; price: number }[]; inputId: string; onChange: (name: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const filtered = directory.filter((d) => d.name.toLowerCase().includes(value.trim().toLowerCase()));
+
+  useEffect(() => {
+    function onDocClick(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Input
+        id={inputId}
+        value={value}
+        placeholder="Досмотр, осмотр…"
+        autoComplete="off"
+        className="h-7 text-xs"
+        onFocus={() => setOpen(true)}
+        onChange={(event) => { onChange(event.target.value); setOpen(true); }}
+        onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
+      />
+      {open && filtered.length > 0 && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-36 overflow-y-auto rounded-md border border-slate-200 bg-white py-0.5 shadow-lg">
+          {filtered.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className="block w-full cursor-pointer px-2 py-1 text-left text-xs hover:bg-blue-50"
+              onClick={() => { onChange(d.name); setOpen(false); }}
+            >
+              {d.name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
