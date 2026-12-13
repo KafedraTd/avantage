@@ -11,33 +11,53 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Check secrets configured
+        id: check
+        env:
+          HOST: ${{ secrets.BEGET_HOST }}
+          KEY: ${{ secrets.BEGET_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
+            echo "Deploy secrets not configured yet, skipping deployment"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.check.outputs.skip == 'false'
 
       - name: Build Docker images
+        if: steps.check.outputs.skip == 'false'
         run: |
           docker build --target migrator -t avantage-migrate:latest .
           docker build -t avantage-crm:latest .
 
       - name: Save images
+        if: steps.check.outputs.skip == 'false'
         run: |
           docker save avantage-crm:latest avantage-migrate:latest | gzip > /tmp/avantage-images.tar.gz
 
       - name: Copy images to server
+        if: steps.check.outputs.skip == 'false'
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.BEGET_HOST }}
           username: root
           key: ${{ secrets.BEGET_SSH_KEY }}
+          fingerprint: SHA256:LVExrkCsZtKDsD1tLZz5Sq2KEdWfDN9fqVdrvAh03wQ
           source: /tmp/avantage-images.tar.gz
           target: /opt/avantage/
           strip_components: 1
 
       - name: Deploy on server
+        if: steps.check.outputs.skip == 'false'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.BEGET_HOST }}
           username: root
           key: ${{ secrets.BEGET_SSH_KEY }}
+          fingerprint: SHA256:LVExrkCsZtKDsD1tLZz5Sq2KEdWfDN9fqVdrvAh03wQ
           script: |
             set -e
             cd /opt/avantage
