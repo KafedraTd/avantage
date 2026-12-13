@@ -23,6 +23,7 @@ import {
   type FinanceStage,
   type RebillLineItem,
   type ServiceItem,
+  formatDateRu,
 } from "@/lib/finance";
 
 type TabKey = "cost" | "dictionaries";
@@ -781,7 +782,7 @@ export default function ManagementFinancePage() {
                       {contracts.map((c) => (
                         <tr key={c.id} className="hover:bg-slate-50">
                           <td className="px-3 py-2 font-medium text-slate-900">{c.customer || "—"}</td>
-                          <td className="px-3 py-2">{c.contractNumber || "—"}{c.contractDate ? ` от ${c.contractDate}` : ""}</td>
+                          <td className="px-3 py-2">{c.contractNumber || "—"}{c.contractDate ? ` от ${formatDateRu(c.contractDate)}` : ""}</td>
                           <td className="px-3 py-2 text-right font-semibold">{formatMoney(c.rateDt)} ₽</td>
                           <td className="px-3 py-2 text-right">{formatMoney(c.rateExtra)} ₽</td>
                           <td className="px-3 py-2">
@@ -944,12 +945,12 @@ export default function ManagementFinancePage() {
                 <div className="space-y-2">
                   {(editingRecord.rebillLines ?? []).map((line, idx) => (
                     <div key={idx} className="grid gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2 sm:grid-cols-6">
-                      <Input
-                        placeholder="Услуга"
+                      <ServiceCombobox
                         value={line.serviceName}
-                        onChange={(e) => {
+                        services={services}
+                        onChange={(value) => {
                           const lines = [...(editingRecord.rebillLines ?? [])];
-                          lines[idx] = { ...lines[idx], serviceName: e.target.value };
+                          lines[idx] = { ...lines[idx], serviceName: value };
                           setEditingRecord({ ...editingRecord, rebillLines: lines });
                         }}
                       />
@@ -1039,5 +1040,53 @@ export default function ManagementFinancePage() {
         </DialogContent>
       </Dialog>
     </AppShell>
+  );
+}
+
+
+function ServiceCombobox({ value, services, onChange }: { value: string; services: ServiceItem[]; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const filtered = services.filter((svc) => svc.name.toLowerCase().includes(value.trim().toLowerCase()));
+
+  useEffect(() => {
+    function onDocClick(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Input
+        placeholder="Услуга"
+        value={value}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+      />
+      {open && (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+          {filtered.map((svc) => (
+            <button
+              key={svc.id}
+              type="button"
+              className="flex w-full cursor-pointer items-center justify-between px-2 py-1 text-left text-xs hover:bg-blue-50"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(svc.name);
+                setOpen(false);
+              }}
+            >
+              <span className="truncate">{svc.name}</span>
+              {svc.price > 0 && <span className="ml-2 shrink-0 text-slate-400">{svc.price}</span>}
+            </button>
+          ))}
+          {filtered.length === 0 && (
+            <p className="px-2 py-1 text-[11px] text-slate-400">{value.trim() ? "Новая услуга — добавится в справочник при сохранении" : "Справочник услуг пуст"}</p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

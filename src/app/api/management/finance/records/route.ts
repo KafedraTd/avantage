@@ -55,6 +55,16 @@ function deriveStage(data: { stage?: string; paymentStatus?: string; invoiceNumb
   return "declarant";
 }
 
+
+async function ensureServicesExist(lines: { serviceName?: string }[]) {
+  const names = [...new Set(lines.map((l) => (l.serviceName ?? "").trim()).filter(Boolean))];
+  if (!names.length) return;
+  const existing = await prisma.financeService.findMany({ where: { name: { in: names } }, select: { name: true } });
+  const known = new Set(existing.map((e) => e.name));
+  const missing = names.filter((n) => !known.has(n));
+  if (missing.length) await prisma.financeService.createMany({ data: missing.map((name) => ({ name })) });
+}
+
 export async function GET() {
   try {
     const user = await requireUser();
@@ -84,6 +94,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
 
     const { rebillLines = [], ...fields } = parsed.data;
+    await ensureServicesExist(rebillLines);
     const stage = fields.stage ?? deriveStage(fields);
     const paymentStatus = stage === "paid" ? "Оплачен" : fields.paymentStatus;
 
@@ -148,6 +159,7 @@ export async function PATCH(request: Request) {
     if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
 
     const { rebillLines, ...fields } = parsed.data;
+    if (rebillLines) await ensureServicesExist(rebillLines);
     const nextData: Record<string, unknown> = { ...fields };
 
     if (fields.stage !== undefined && fields.paymentStatus === undefined) {

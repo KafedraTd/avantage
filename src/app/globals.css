@@ -134,6 +134,19 @@ body {
 }
 
 /* Современное поведение курсора для всех интерактивных элементов */
-button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+select:not(:disabled),
+summary,
+label,
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+input[type="file"]:not(:disabled),
+input[type="date"]:not(:disabled),
+[draggable="true"] {
   cursor: pointer;
+}
+input[type="text"], input[type="number"], input[type="email"], input[type="password"], input[type="search"], input:not([type]), textarea {
+  cursor: text;
 }

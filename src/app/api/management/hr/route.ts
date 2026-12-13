@@ -53,6 +53,10 @@ export async function GET() {
       roles: merge(projects.map((p) => p.roleOptions)),
     };
 
+    const companyMembers = await prisma.companyMember.findMany({ select: { userId: true, role: true } });
+    const roleByUserId = new Map(companyMembers.map((cm) => [cm.userId, cm.role]));
+    const requesterRole = roleByUserId.get(user.id) ?? "member";
+
     // CRM users not yet having an employee card
     const linkedUserIds = new Set(employees.filter((e) => e.userId).map((e) => e.userId as string));
     const unlinkedUsers = [...new Map(members.map((m) => [m.user.id, m.user])).values()]
@@ -60,7 +64,8 @@ export async function GET() {
       .map((u) => ({ id: u.id, fullName: u.fullName || u.email, email: u.email }));
 
     return NextResponse.json({
-      employees,
+      employees: employees.map((e) => ({ ...e, companyRole: e.userId ? (roleByUserId.get(e.userId) ?? null) : null })),
+      requesterRole,
       directory,
       unlinkedUsers,
       vacations: vacations.map((v) => ({

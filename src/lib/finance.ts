@@ -93,6 +93,7 @@ export type CostRecordItem = {
 };
 
 export type HrEmployeeItem = {
+  companyRole?: string | null;
   id: string;
   userId?: string | null;
   fullName: string;
@@ -206,4 +207,13 @@ export function sumFinanceSlices(records: CostRecordItem[]): { paid: FinanceSlic
 
 export function formatMoney(value: number): string {
   return new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value || 0);
+}
+
+export function formatDateRu(value?: string | null): string {
+  if (!value) return "";
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
 }

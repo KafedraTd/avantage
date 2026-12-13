@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useRequireAuth } from "@/lib/use-auth";
 import { cn } from "@/lib/utils";
 import {
+  formatDateRu,
   VACATION_KINDS,
   VACATION_STATUSES,
   type HrEmployeeItem,
@@ -63,6 +64,7 @@ export default function ManagementHrPage() {
   const [tab, setTab] = useState<"worktime" | "vacations" | "employees">("vacations");
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
   const [employees, setEmployees] = useState<HrEmployeeItem[]>([]);
+  const [requesterRole, setRequesterRole] = useState("member");
   const [vacations, setVacations] = useState<HrVacationItem[]>([]);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export default function ManagementHrPage() {
     }
     const data = await res.json();
     setEmployees(data.employees ?? []);
+    if (data.requesterRole) setRequesterRole(data.requesterRole);
     setVacations(data.vacations ?? []);
     setDirectory(data.directory ?? { positions: [], departments: [], roles: [] });
     setUnlinkedUsers(data.unlinkedUsers ?? []);
@@ -142,6 +145,21 @@ export default function ManagementHrPage() {
       return;
     }
     setDirInputs((cur) => ({ ...cur, [kind]: "" }));
+    await loadAll();
+  }
+
+  async function toggleAdmin(emp: HrEmployeeItem) {
+    if (!emp.userId) return;
+    const next = emp.companyRole === "admin" ? "member" : "admin";
+    const res = await fetch("/api/management/hr/company-role", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: emp.userId, role: next }),
+    });
+    if (!res.ok) {
+      setError("Не удалось изменить доступ к управлению");
+      return;
+    }
     await loadAll();
   }
 
@@ -278,7 +296,7 @@ export default function ManagementHrPage() {
                             return (
                               <td key={monthIdx} className="px-1 py-1.5 text-center">
                                 {hit ? (
-                                  <span title={`${hit.startDate} — ${hit.endDate} (${hit.kind}, ${hit.status})`} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
+                                  <span title={`${formatDateRu(hit.startDate)} — ${formatDateRu(hit.endDate)} (${hit.kind}, ${hit.status})`} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
                                     {daysBetween(hit.startDate, hit.endDate)}д
                                   </span>
                                 ) : <span className="text-slate-200">·</span>}
@@ -351,7 +369,7 @@ export default function ManagementHrPage() {
                           {v.employeeName}
                           {v.employeePosition ? <span className="block text-[10px] font-normal text-slate-400">{v.employeePosition}</span> : null}
                         </td>
-                        <td className="px-3 py-2 font-mono">{v.startDate} — {v.endDate}</td>
+                        <td className="px-3 py-2 font-mono">{formatDateRu(v.startDate)} — {formatDateRu(v.endDate)}</td>
                         <td className="px-3 py-2 text-center font-semibold">{daysBetween(v.startDate, v.endDate)}</td>
                         <td className="px-3 py-2">{v.kind}</td>
                         <td className="px-3 py-2">
@@ -490,7 +508,21 @@ export default function ManagementHrPage() {
                         {e.hrRole ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">{e.hrRole}</span> : "—"}
                       </td>
                       <td className="px-3 py-2 text-center">
-                        {e.userId ? <span className="text-emerald-600" title="Связан с пользователем CRM">●</span> : <span className="text-slate-300" title="Без привязки к пользователю">○</span>}
+                        <div className="flex items-center justify-center gap-1.5">
+                          {e.userId ? <span className="text-emerald-600" title="Связан с пользователем CRM">●</span> : <span className="text-slate-300" title="Без привязки к пользователю">○</span>}
+                          {e.companyRole === "owner" && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700" title="Владелец компании — полный доступ">владелец</span>}
+                          {e.companyRole === "admin" && <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700" title="Есть доступ к разделу «Управление»">админ</span>}
+                          {requesterRole === "owner" && e.userId && e.companyRole !== "owner" && (
+                            <button
+                              type="button"
+                              title={e.companyRole === "admin" ? "Убрать доступ к разделу «Управление»" : "Дать доступ к разделу «Управление» (Финансы и Кадры)"}
+                              onClick={() => void toggleAdmin(e)}
+                              className="cursor-pointer rounded border border-slate-200 px-1 py-0.5 text-[9px] text-slate-500 hover:bg-slate-100"
+                            >
+                              {e.companyRole === "admin" ? "− управление" : "+ управление"}
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-2 text-right">
                         <button type="button" onClick={() => setEmpForm({ id: e.id, fullName: e.fullName, position: e.position, department: e.department ?? "", hrRole: e.hrRole ?? "", contacts: e.contacts, note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
