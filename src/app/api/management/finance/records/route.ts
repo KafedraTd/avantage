@@ -159,7 +159,11 @@ export async function PATCH(request: Request) {
     if (!parsed.success) return badRequest("Проверьте поля расчёта стоимости");
 
     const { rebillLines, ...fields } = parsed.data;
-    if (rebillLines) await ensureServicesExist(rebillLines);
+    if (rebillLines) {
+      const previous = await prisma.financeRebillLine.findMany({ where: { recordId: body.id }, select: { serviceName: true } });
+      const previousNames = new Set(previous.map((l) => l.serviceName));
+      await ensureServicesExist(rebillLines.filter((l) => !previousNames.has(l.serviceName)));
+    }
     const nextData: Record<string, unknown> = { ...fields };
 
     if (fields.stage !== undefined && fields.paymentStatus === undefined) {
