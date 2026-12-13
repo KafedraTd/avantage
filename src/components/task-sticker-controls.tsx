@@ -253,14 +253,14 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   }, []);
 
   function changeDeclaration(rawNext: string) {
-    let next = rawNext;
+    let next = rawNext.replace(/\/{2,}/g, "/");
     // auto-insert "/" after 8 office-code digits and after 6 date digits while typing
     const digits = (part: string) => part.replace(/\D/g, "");
     if (!rawNext.includes(" ") || rawNext.length > declarationInput.length) {
       const segments = next.split("/");
       if (segments.length >= 1) {
         const office = digits(segments[0]);
-        if (segments.length === 1 && office.length === 8 && rawNext.length > declarationInput.length) {
+        if (segments.length === 1 && office.length === 8 && rawNext.length > declarationInput.length && !rawNext.endsWith("/")) {
           next = `${office}/`;
         } else if (segments.length >= 2) {
           const dateDigits = digits(segments[1]);
@@ -796,6 +796,7 @@ function CustomerEditor({ value, onSave, onClose }: { value: string; onSave: (na
 
 function ServiceSuggest({ value, directory, inputId, onChange }: { value: string; directory: { id: string; name: string; price: number }[]; inputId: string; onChange: (name: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const filtered = directory.filter((d) => d.name.toLowerCase().includes(value.trim().toLowerCase()));
 
@@ -816,16 +817,27 @@ function ServiceSuggest({ value, directory, inputId, onChange }: { value: string
         autoComplete="off"
         className="h-7 text-xs"
         onFocus={() => setOpen(true)}
-        onChange={(event) => { onChange(event.target.value); setOpen(true); }}
-        onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
+        onChange={(event) => { onChange(event.target.value); setOpen(true); setHighlight(0); }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") { setOpen(false); event.stopPropagation(); return; }
+          if (!open || !filtered.length) return;
+          if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); setHighlight((h) => Math.min(h + 1, filtered.length - 1)); }
+          if (event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); setHighlight((h) => Math.max(h - 1, 0)); }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            onChange(filtered[Math.min(highlight, filtered.length - 1)].name);
+            setOpen(false);
+          }
+        }}
       />
       {open && filtered.length > 0 && (
         <div className="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-36 overflow-y-auto rounded-md border border-slate-200 bg-white py-0.5 shadow-lg">
-          {filtered.map((d) => (
+          {filtered.map((d, dIndex) => (
             <button
               key={d.id}
               type="button"
-              className="block w-full cursor-pointer px-2 py-1 text-left text-xs hover:bg-blue-50"
+              className={`block w-full cursor-pointer px-2 py-1 text-left text-xs hover:bg-blue-50 ${dIndex === highlight ? "bg-blue-100" : ""}`}
               onClick={() => { onChange(d.name); setOpen(false); }}
             >
               {d.name}

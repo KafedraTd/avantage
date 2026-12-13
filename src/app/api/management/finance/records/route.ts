@@ -105,7 +105,7 @@ export async function POST(request: Request) {
         stage,
         paymentStatus,
         authorId: user.id,
-        rebillLines: rebillLines.length ? { create: rebillLines } : undefined,
+        rebillLines: rebillLines.length ? { create: rebillLines.map((l) => ({ ...l, source: l.source || "manual" })) } : undefined,
       },
       include: { rebillLines: true },
     });
@@ -190,7 +190,7 @@ export async function PATCH(request: Request) {
         where: { id: body.id },
         data: {
           ...nextData,
-          ...(rebillLines !== undefined ? { rebillLines: { create: rebillLines } } : {}),
+          ...(rebillLines !== undefined ? { rebillLines: { create: rebillLines.map((l) => ({ ...l, source: l.source || "manual" })) } } : {}),
         },
         include: { rebillLines: true },
       });

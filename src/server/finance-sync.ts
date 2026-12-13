@@ -61,7 +61,7 @@ export async function syncTaskToFinance(taskId: string) {
     for (const record of records.filter((r) => r.dtNumber.trim() === dtNumber)) {
       // adopt pristine legacy lines exactly matching a declaration service (pre-migration rows)
       const legacyAdopted = record.rebillLines.filter((l) =>
-        l.source === "" && !l.incomingInvoice && !l.outgoingInvoice && l.outgoingAmount === 0 && l.taxService === 0 &&
+        l.source === "" && l.paymentStatus === "Не оплачен" && !l.incomingInvoice && !l.outgoingInvoice && l.outgoingAmount === 0 && l.taxService === 0 &&
         wantedList.some((s) => s.name === l.serviceName && s.cost === l.incomingAmount)
       );
       if (legacyAdopted.length) {
