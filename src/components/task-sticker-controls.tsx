@@ -204,6 +204,25 @@ function parseGoodsCount(input: string) {
   return value >= 1 && value <= 999 ? value : null;
 }
 
+
+function parseMoneyInput(raw: string): number {
+  const cleaned = raw.replace(/\s/g, "");
+  if (!cleaned) return 0;
+  let normalized: string;
+  if (cleaned.includes(",") && cleaned.includes(".")) {
+    // "1.234,56" — dots are thousands separators, comma is decimal
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (cleaned.includes(",")) {
+    normalized = cleaned.replace(",", ".");
+  } else if ((cleaned.match(/\./g) ?? []).length > 1) {
+    normalized = cleaned.replace(/\./g, "");
+  } else {
+    normalized = cleaned;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDeclaration | null; onSave: (value: CustomsDeclaration | null) => Promise<void>; onClose: () => void }) {
   const initialOffice = value ? customsOfficeByCode(value.officeCode) : undefined;
   const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
@@ -264,7 +283,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
         ...parsed,
         goodsCount,
         conditionalRelease,
-        services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: Number(sv.cost.replace(",", ".")) || 0 })),
+        services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: parseMoneyInput(sv.cost) })),
       });
       onClose();
     } catch (problem) {

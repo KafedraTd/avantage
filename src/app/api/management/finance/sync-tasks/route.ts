@@ -95,13 +95,13 @@ export async function POST(request: Request) {
         where: { taskId: { in: [...new Set(toCreate.map((r) => r.taskId))] } },
         select: { id: true, taskId: true, dtNumber: true },
       });
-      const lineRows: { costRecordId: string; serviceName: string; incomingAmount: number; paymentStatus: string }[] = [];
+      const lineRows: { costRecordId: string; serviceName: string; incomingAmount: number; paymentStatus: string; source: string }[] = [];
       for (const task of tasks) {
         for (const decl of normalizeCustomsDeclarations(task.customsDeclaration as never)) {
           const record = created.find((r) => r.taskId === task.id && r.dtNumber.trim() === formatDtNumber(decl));
           if (!record) continue;
           for (const svc of decl.services ?? []) {
-            if (svc.name.trim()) lineRows.push({ costRecordId: record.id, serviceName: svc.name.trim(), incomingAmount: svc.cost, paymentStatus: "Не оплачен" });
+            if (svc.name.trim()) lineRows.push({ costRecordId: record.id, serviceName: svc.name.trim(), incomingAmount: svc.cost, paymentStatus: "Не оплачен", source: "task" });
           }
         }
       }

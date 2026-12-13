@@ -638,6 +638,7 @@ model FinanceRebillLine {
   outgoingInvoice String @default("") @map("outgoing_invoice")
   outgoingAmount  Float  @default(0) @map("outgoing_amount")
   paymentStatus   String @default("Не оплачен") @map("payment_status")
+  source          String @default("")
   note            String @default("") @db.Text
   taxService      Float  @default(0) @map("tax_service")
 
