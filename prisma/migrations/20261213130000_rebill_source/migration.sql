@@ -1,0 +1,1 @@
+ALTER TABLE "finance_rebill_lines" ADD COLUMN IF NOT EXISTS "source" TEXT NOT NULL DEFAULT '';

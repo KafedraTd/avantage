@@ -16,5 +16,6 @@ export function initials(name?: string | null, email?: string | null) {
 
 export function formatDate(date?: string | null) {
   if (!date) return "Без срока";
-  return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(date));
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00`) : new Date(date);
+  return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(parsed);
 }

@@ -1,0 +1,1 @@
+CREATE TABLE "chat_mutes" ("user_id" UUID NOT NULL, "chat_key" TEXT NOT NULL, CONSTRAINT "chat_mutes_pkey" PRIMARY KEY ("user_id","chat_key"), CONSTRAINT "chat_mutes_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE);
