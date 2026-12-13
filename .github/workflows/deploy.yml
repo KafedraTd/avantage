@@ -36,32 +36,27 @@ jobs:
       - name: Save images
         if: steps.check.outputs.skip == 'false'
         run: |
-          docker save avantage-crm:latest avantage-migrate:latest | gzip > /tmp/avantage-images.tar.gz
+          docker save avantage-crm:latest avantage-migrate:latest | gzip -1 > avantage-images.tar.gz
+          ls -lh avantage-images.tar.gz
 
-      - name: Copy images to server
+      - name: Deploy to server
         if: steps.check.outputs.skip == 'false'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.BEGET_HOST }}
-          username: root
-          key: ${{ secrets.BEGET_SSH_KEY }}
-          fingerprint: SHA256:LVExrkCsZtKDsD1tLZz5Sq2KEdWfDN9fqVdrvAh03wQ
-          source: /tmp/avantage-images.tar.gz
-          target: /opt/avantage/
-          strip_components: 1
-
-      - name: Deploy on server
-        if: steps.check.outputs.skip == 'false'
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.BEGET_HOST }}
-          username: root
-          key: ${{ secrets.BEGET_SSH_KEY }}
-          fingerprint: SHA256:LVExrkCsZtKDsD1tLZz5Sq2KEdWfDN9fqVdrvAh03wQ
-          script: |
-            set -e
-            cd /opt/avantage
-            docker load -i avantage-images.tar.gz
-            rm -f avantage-images.tar.gz
-            docker compose up -d --remove-orphans
-            docker image prune -f
+        env:
+          HOST: ${{ secrets.BEGET_HOST }}
+          KEY: ${{ secrets.BEGET_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          cat > ~/.ssh/known_hosts <<'KH'
+          31.129.97.150 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICBsMW4B0SsSSfIl5QamdVfpAWF5El0rHGlrT64FmNJx
+          KH
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes avantage-images.tar.gz root@$HOST:/opt/avantage/
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes root@$HOST 'bash -s' <<'REMOTE'
+          set -e
+          cd /opt/avantage
+          docker load -i avantage-images.tar.gz
+          rm -f avantage-images.tar.gz
+          docker compose up -d --remove-orphans
+          docker image prune -f
+          REMOTE
