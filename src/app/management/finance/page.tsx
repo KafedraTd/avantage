@@ -1072,8 +1072,7 @@ function ServiceCombobox({ value, services, onChange }: { value: string; service
               key={svc.id}
               type="button"
               className="flex w-full cursor-pointer items-center justify-between px-2 py-1 text-left text-xs hover:bg-blue-50"
-              onMouseDown={(e) => {
-                e.preventDefault();
+              onClick={() => {
                 onChange(svc.name);
                 setOpen(false);
               }}
