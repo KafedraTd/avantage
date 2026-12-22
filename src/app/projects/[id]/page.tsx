@@ -1254,6 +1254,7 @@ export default function ProjectBoardPage() {
                 <select id="invite-position" value={invitePosition} onChange={(event) => setInvitePosition(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
                   <option value="">—</option>
                   {(project?.position_options ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+                  {invitePosition && !(project?.position_options ?? []).includes(invitePosition) && <option value={invitePosition}>{invitePosition}</option>}
                 </select>
                 
               </div>
@@ -1262,6 +1263,7 @@ export default function ProjectBoardPage() {
                 <select id="invite-department" value={inviteDepartment} onChange={(event) => setInviteDepartment(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
                   <option value="">—</option>
                   {(project?.department_options ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
+                  {inviteDepartment && !(project?.department_options ?? []).includes(inviteDepartment) && <option value={inviteDepartment}>{inviteDepartment}</option>}
                 </select>
                 
               </div>
@@ -1270,6 +1272,7 @@ export default function ProjectBoardPage() {
                 <select id="invite-hr-role" value={inviteHrRole} onChange={(event) => setInviteHrRole(event.target.value)} className="h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-xs">
                   <option value="">—</option>
                   {(project?.role_options ?? ["Исполнитель", "Ответственный", "Контролёр"]).map((r) => <option key={r} value={r}>{r}</option>)}
+                  {inviteHrRole && !(project?.role_options ?? ["Исполнитель", "Ответственный", "Контролёр"]).includes(inviteHrRole) && <option value={inviteHrRole}>{inviteHrRole}</option>}
                 </select>
                 
               </div>
