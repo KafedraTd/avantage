@@ -962,6 +962,9 @@ export default function ManagementFinancePage() {
                         >
                           <option value="">{persons.length ? "— не выбран —" : "Нет менеджера"}</option>
                           {persons.map((pp) => <option key={pp.fullName} value={pp.fullName}>{pp.fullName}{pp.position ? ` (${pp.position})` : ""}</option>)}
+                          {contractForm.customerRepresentative && !persons.some((pp) => pp.fullName === contractForm.customerRepresentative) && (
+                            <option value={contractForm.customerRepresentative}>{contractForm.customerRepresentative} (не в списке)</option>
+                          )}
                         </select>
                       </div>
                     );
