@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { badRequest, errorResponse, isResponse, requireUser } from "@/server/api";
+import { badRequest, errorResponse, isResponse, requireManagementAccess, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
 import { readUploadedBytes } from "@/server/storage";
 
@@ -22,6 +22,7 @@ export async function GET(_request: Request, { params }: Context) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
+    if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
     const { id } = await params;
     if (!z.string().uuid().safeParse(id).success) return badRequest("Некорректный ID", 400);
 

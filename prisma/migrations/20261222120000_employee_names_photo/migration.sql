@@ -15,7 +15,7 @@ UPDATE "hr_employees" SET
 -- Backfill contacts: extract email, the rest becomes the phone note
 UPDATE "hr_employees" SET
   "email" = COALESCE(substring("contacts" from '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'), ''),
-  "phone" = btrim(regexp_replace("contacts", '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '', 'g'), ' ,;');
+  "phone" = btrim(regexp_replace("contacts", '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', ''), ' ,;');
 
 ALTER TABLE "hr_employees" DROP COLUMN "contacts";
 
