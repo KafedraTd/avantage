@@ -1215,7 +1215,10 @@ export default function ProjectBoardPage() {
                           type="checkbox"
                           checked={checked}
                           disabled={isCurrent}
-                          onChange={(ev) => setInviteProjectIds((cur) => ev.target.checked ? [...new Set([...cur, pr.id])] : cur.filter((pid) => pid !== pr.id))}
+                          onChange={(ev) => {
+                            setInviteProjectIds((cur) => ev.target.checked ? [...new Set([...cur, pr.id])] : cur.filter((pid) => pid !== pr.id));
+                            setInviteUrl(null);
+                          }}
                           className="cursor-pointer"
                         />
                         <span className="truncate">{pr.name}{isCurrent ? " (текущий)" : ""}</span>

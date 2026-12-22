@@ -79,11 +79,6 @@ export async function POST(request: Request, { params }: Context) {
     if (!parsed.success) return badRequest("Введите корректный email");
 
     const email = parsed.data.email.toLowerCase();
-    const invitedUser = await prisma.user.findUnique({ where: { email } });
-    if (invitedUser) {
-      const existingMember = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: id, userId: invitedUser.id } } });
-      if (existingMember) return badRequest("Пользователь уже участник проекта", 409);
-    }
 
     // Extra projects the invitee should also gain access to (inviter must manage each of them)
     const requestedIds = (parsed.data.projectIds ?? []).filter((pid) => pid !== id);
@@ -95,6 +90,12 @@ export async function POST(request: Request, { params }: Context) {
       });
       const manageable = new Set(extraMemberships.filter((m) => canManageProject(m.role)).map((m) => m.projectId));
       extraProjectIds = requestedIds.filter((pid) => manageable.has(pid));
+    }
+
+    const invitedUser = await prisma.user.findUnique({ where: { email } });
+    if (invitedUser) {
+      const existingMember = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: id, userId: invitedUser.id } } });
+      if (existingMember && extraProjectIds.length === 0) return badRequest("Пользователь уже участник проекта", 409);
     }
 
     const now = new Date();
