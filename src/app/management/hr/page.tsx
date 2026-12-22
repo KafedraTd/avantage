@@ -170,6 +170,10 @@ export default function ManagementHrPage() {
   async function saveEmployee(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (!empForm.lastName.trim() && !empForm.firstName.trim()) {
+      setError("Укажите хотя бы фамилию или имя сотрудника");
+      return;
+    }
     const data = { lastName: empForm.lastName, firstName: empForm.firstName, middleName: empForm.middleName, position: empForm.position, department: empForm.department, hrRole: empForm.hrRole, phone: empForm.phone, email: empForm.email, note: empForm.note };
     const res = await fetch("/api/management/hr", {
       method: empForm.id ? "PATCH" : "POST",
@@ -598,8 +602,8 @@ export default function ManagementHrPage() {
             <form onSubmit={saveEmployee} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="text-sm font-semibold text-slate-900">{empForm.id ? "Редактировать сотрудника" : "Новый сотрудник"}</h3>
               <div className="grid grid-cols-3 gap-2">
-                <div><Label>Фамилия *</Label><Input required value={empForm.lastName} onChange={(e) => setEmpForm({ ...empForm, lastName: e.target.value })} placeholder="Иванов" /></div>
-                <div><Label>Имя *</Label><Input required value={empForm.firstName} onChange={(e) => setEmpForm({ ...empForm, firstName: e.target.value })} placeholder="Иван" /></div>
+                <div><Label>Фамилия *</Label><Input value={empForm.lastName} onChange={(e) => setEmpForm({ ...empForm, lastName: e.target.value })} placeholder="Иванов" /></div>
+                <div><Label>Имя</Label><Input value={empForm.firstName} onChange={(e) => setEmpForm({ ...empForm, firstName: e.target.value })} placeholder="Иван" /></div>
                 <div><Label>Отчество</Label><Input value={empForm.middleName} onChange={(e) => setEmpForm({ ...empForm, middleName: e.target.value })} placeholder="Иванович" /></div>
               </div>
               <div>
