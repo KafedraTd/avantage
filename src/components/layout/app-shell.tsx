@@ -108,11 +108,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
   const [creatingKind, setCreatingKind] = useState<"project" | "folder" | null>(null);
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setCollapsed(window.localStorage.getItem("avantage-sidebar-collapsed") === "1"), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const [collapsed, setCollapsed] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("avantage-sidebar-collapsed") === "1");
   function toggleCollapsed() {
     setCollapsed((current) => {
       window.localStorage.setItem("avantage-sidebar-collapsed", current ? "0" : "1");
@@ -231,7 +227,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
 
   return (
     <div className="min-h-screen bg-[#f5f8fa]">
-      <aside className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-slate-300 bg-white/95 text-slate-700 shadow-sm transition-[width] duration-200 md:flex", collapsed ? "w-14" : "w-60")}>
+      <aside suppressHydrationWarning className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-slate-300 bg-white/95 text-slate-700 shadow-sm transition-[width] duration-200 md:flex", collapsed ? "w-14" : "w-60")}>
         <button type="button" aria-label={collapsed ? "Развернуть панель" : "Свернуть панель"} title={collapsed ? "Развернуть панель" : "Свернуть панель"} onClick={toggleCollapsed} className="absolute -right-3 top-16 z-10 grid size-6 place-items-center rounded-full border border-slate-300 bg-white text-slate-500 shadow-md transition-colors hover:text-blue-700">
           <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200", !collapsed && "rotate-180")} />
         </button>

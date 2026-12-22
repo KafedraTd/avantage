@@ -65,7 +65,11 @@ async function canRestructureProject(userId: string, project: { ownerId: string 
   return hr?.position === "Руководитель";
 }
 
-const updateProjectSchema = z.object({ folderId: z.string().uuid().nullable() });
+const updateProjectSchema = z.object({
+  folderId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(1).max(255).optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
 
 export async function PATCH(request: Request, { params }: Context) {
   try {
@@ -76,16 +80,26 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
     const parsed = updateProjectSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Некорректная папка");
-    if (parsed.data.folderId === null) {
-      const projectRow = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
-      if (!projectRow) return badRequest("Проект не найден", 404);
-      if (!(await canRestructureProject(user.id, projectRow))) return badRequest("Разгруппировать проект может только владелец или руководитель", 403);
-    } else if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
-    if (parsed.data.folderId) {
-      const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
-      if (!folder) return badRequest("Папка не найдена", 404);
+    const data: { folderId?: string | null; name?: string; color?: string } = {};
+    if (parsed.data.folderId !== undefined) {
+      if (parsed.data.folderId === null) {
+        const projectRow = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
+        if (!projectRow) return badRequest("Проект не найден", 404);
+        if (!(await canRestructureProject(user.id, projectRow))) return badRequest("Разгруппировать проект может только владелец или руководитель", 403);
+      } else if (!canManageProject(membership.role)) return badRequest("Только управляющий может перемещать проект", 403);
+      if (parsed.data.folderId) {
+        const folder = await canUseProjectFolder(parsed.data.folderId, user.id);
+        if (!folder) return badRequest("Папка не найдена", 404);
+      }
+      data.folderId = parsed.data.folderId;
     }
-    const project = await prisma.project.update({ where: { id }, data: { folderId: parsed.data.folderId } });
+    if (parsed.data.name !== undefined || parsed.data.color !== undefined) {
+      if (!canManageProject(membership.role)) return badRequest("Название и цвет проекта может менять только владелец или управляющий", 403);
+      if (parsed.data.name !== undefined) data.name = parsed.data.name;
+      if (parsed.data.color !== undefined) data.color = parsed.data.color;
+    }
+    if (!Object.keys(data).length) return badRequest("Нечего обновлять");
+    const project = await prisma.project.update({ where: { id }, data });
     publishProjectEvent(id, "project");
     return NextResponse.json({ project: serializeProject(project) });
   } catch (error) {

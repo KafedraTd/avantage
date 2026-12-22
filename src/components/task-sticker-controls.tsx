@@ -3,6 +3,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useOnlineUsers } from "@/lib/presence";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { StickerChip, StickerIcon } from "@/components/sticker-icon";
 import { Input } from "@/components/ui/input";
@@ -48,8 +49,14 @@ function profileLabel(profile?: Profile) {
 
 export function AssigneeAvatar({ userId, profile, className }: { userId: string; profile?: Profile; className?: string }) {
   const name = profileLabel(profile);
+  const online = useOnlineUsers().has(userId);
   return (
-    <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-full border border-white text-[10px] font-semibold leading-none text-white shadow-sm", className)} style={{ backgroundColor: assigneeColor(userId) }}>
+    <span
+      aria-hidden
+      title={`${name}${online ? " — онлайн" : ""}`}
+      className={cn("grid size-6 shrink-0 place-items-center rounded-full border border-white text-[10px] font-semibold leading-none text-white shadow-sm", online && "ring-2 ring-emerald-500", className)}
+      style={{ backgroundColor: assigneeColor(userId) }}
+    >
       {initials(profile?.full_name, profile?.email) || name.slice(0, 1).toUpperCase()}
     </span>
   );

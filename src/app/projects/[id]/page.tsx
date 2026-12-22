@@ -2,6 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useOnlineUsers } from "@/lib/presence";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, Link2, Loader2, MessageSquare, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2, UserPlus, ZoomIn } from "lucide-react";
@@ -22,12 +23,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { alphaColor, readableForeground, softBackground, yougileColorRows } from "@/lib/color";
+import { alphaColor, counterpartyColorRows, readableForeground, softBackground, yougileColorRows } from "@/lib/color";
 import { normalizeGeneralSettings } from "@/lib/board-settings";
 import { deadlineOverlaps, formatDeadline, taskDeadline, type DateRange, type DeadlineValue } from "@/lib/deadlines";
 import { useRequireAuth } from "@/lib/use-auth";
 import { activeStickerFilters, buildStickerFilters, groupStickers, stickerColors, systemFilterNames } from "@/lib/sticker-filters";
-import { initials } from "@/lib/utils";
+import { cn, initials } from "@/lib/utils";
 import { priorityLabels, type BoardColumn, type Priority, type ProjectRole, type Profile, type Project, type ProjectMember, type BoardGeneralSettings, type Task, type TaskComment, type TaskTemplate, type TaskTransferRule, type Sticker, type StickerAutomation, type SystemStickerAutomation, type SystemStickerGroup, type CustomsDeclaration, normalizeCustomsDeclarations } from "@/lib/types";
 
 type StickerEdit = { sticker?: Sticker; groupName?: string };
@@ -97,6 +98,8 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
 }
 
 export default function ProjectBoardPage() {
+  const onlineUsers = useOnlineUsers();
+  const [projectNameDraft, setProjectNameDraft] = useState("");
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -699,6 +702,30 @@ export default function ProjectBoardPage() {
       .catch(() => null);
   }, [inviteOpen, projectId]);
 
+  useEffect(() => {
+    if (project?.name) setProjectNameDraft(project.name);
+  }, [project?.name]);
+
+  async function renameProject(name: string) {
+    if (!project || !name.trim() || name.trim() === project.name) return;
+    const response = await fetch(`/api/projects/${project.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+    if (response.ok) setProject((current) => current ? { ...current, name: name.trim() } : current);
+  }
+
+  async function changeProjectColor(color: string) {
+    if (!project) return;
+    setProject((current) => current ? { ...current, color } : current);
+    await fetch(`/api/projects/${project.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ color }),
+    });
+  }
+
   async function inviteMember(event: FormEvent) {
     event.preventDefault();
     setInviteLoading(true);
@@ -766,7 +793,39 @@ export default function ProjectBoardPage() {
         <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Button asChild variant="ghost" size="icon"><Link href="/dashboard"><ArrowLeft className="h-4 w-4" /></Link></Button>
-            <div className="h-10 w-2 rounded-full" style={{ backgroundColor: project?.color ?? "#cbd5e1" }} />
+            {canManageStickers ? (
+              <Popover.Root>
+                <Popover.Trigger asChild>
+                  <button type="button" aria-label="Настройки проекта" title="Название и цвет проекта" className="h-10 w-2 cursor-pointer rounded-full transition hover:scale-110" style={{ backgroundColor: project?.color ?? "#cbd5e1" }} />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content align="start" sideOffset={8} className="z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+                    <p className="mb-2 text-[10px] font-semibold uppercase leading-3 text-slate-500">Название проекта</p>
+                    <form className="mb-3 flex gap-1.5" onSubmit={(event) => { event.preventDefault(); void renameProject(projectNameDraft); }}>
+                      <input value={projectNameDraft} onChange={(event) => setProjectNameDraft(event.target.value)} maxLength={120} className="h-8 min-w-0 flex-1 rounded-md border border-slate-200 px-2 text-xs outline-none focus:border-blue-400" />
+                      <Button type="submit" size="sm" className="h-8 px-2 text-xs">OK</Button>
+                    </form>
+                    <p className="mb-2 text-[10px] font-semibold uppercase leading-3 text-slate-500">Цвет проекта</p>
+                    <div className="space-y-2">
+                      {counterpartyColorRows.map((row, rowIdx) => (
+                        <div key={rowIdx} className="flex items-center justify-between gap-1.5">
+                          {row.map((color) => (
+                            <Popover.Close asChild key={color}>
+                              <button type="button" aria-label={`Цвет ${color}`} className="relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full p-1" onClick={() => void changeProjectColor(color)}>
+                                <span className="h-4 w-4 rounded-full" style={{ backgroundColor: color }} />
+                                {project?.color?.toLowerCase() === color && <Check className="absolute h-2.5 w-2.5 text-white" strokeWidth={3} />}
+                              </button>
+                            </Popover.Close>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            ) : (
+              <div className="h-10 w-2 rounded-full" style={{ backgroundColor: project?.color ?? "#cbd5e1" }} />
+            )}
             <div className="min-w-0">
               <h1 className="truncate text-xl font-bold tracking-tight">{project?.name ?? "Проект"}</h1>
               <p className="truncate text-sm text-slate-500">{project?.description || "Kanban-доска проекта"}</p>
@@ -777,7 +836,7 @@ export default function ProjectBoardPage() {
               {members.slice(0, 5).map((member) => {
                 const profile = profilesById.get(member.user_id);
                 const name = profile?.full_name || profile?.email || "Участник";
-                return <Avatar key={member.user_id} className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar>;
+                return <span key={member.user_id} title={name} className={cn("inline-flex rounded-full", onlineUsers.has(member.user_id) && "ring-2 ring-emerald-500 ring-offset-1")}><Avatar className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar></span>;
               })}
             </button>
             <Button variant="outline" size="sm" onClick={() => { setChatTarget(null); setChatListOpen(true); }}><MessageSquare className="h-4 w-4" /> Чаты</Button>
@@ -788,7 +847,7 @@ export default function ProjectBoardPage() {
         </div>
       </div>
 
-      <main className="flex-1 overflow-x-auto px-4 py-5 md:px-6">
+      <main className="flex-1 overflow-x-auto px-1.5 py-2.5 md:px-3.5">
         {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>}
 
@@ -844,7 +903,7 @@ export default function ProjectBoardPage() {
                   onDragOver={(event) => { event.preventDefault(); showDropIndicator({ columnId: column.id, beforeTaskId: null }); }}
                   onDrop={(event) => onColumnDrop(event, column)}
                   style={{ backgroundColor: softBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
-                  className="relative flex max-h-[calc(100vh-13rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
+                  className="relative flex max-h-[calc(100vh-8rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
                 >
                   <Popover.Root>
                     <Popover.Trigger asChild>
