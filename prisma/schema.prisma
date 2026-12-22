@@ -205,6 +205,7 @@ model ProjectInvitation {
   position    String      @default("")
   department  String      @default("")
   hrRole      String      @default("") @map("hr_role")
+  extraProjectIds Json     @default("[]") @map("extra_project_ids")
   projectId   String      @map("project_id") @db.Uuid
   invitedById String      @map("invited_by_id") @db.Uuid
   expiresAt   DateTime    @map("expires_at")
@@ -652,10 +653,15 @@ model HrEmployee {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String?  @unique @map("user_id") @db.Uuid
   fullName  String   @map("full_name")
+  lastName  String   @default("") @map("last_name")
+  firstName String   @default("") @map("first_name")
+  middleName String  @default("") @map("middle_name")
+  phone     String   @default("")
+  email     String   @default("")
+  photoPath String   @default("") @map("photo_path")
   position  String   @default("")
   department String  @default("")
   hrRole    String   @default("") @map("hr_role")
-  contacts  String   @default("") @db.Text
   note      String   @default("") @db.Text
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

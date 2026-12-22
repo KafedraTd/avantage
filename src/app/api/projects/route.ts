@@ -29,6 +29,7 @@ export async function GET() {
     return NextResponse.json({
       projects: memberships.map((membership) => ({
         ...serializeProject(membership.project),
+        membership_role: membership.role,
         tasksCount: membership.project._count.tasks,
         membersCount: membership.project._count.members,
       })),

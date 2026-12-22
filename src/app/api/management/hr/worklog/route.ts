@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireManagementAccess, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
+import { shortName } from "@/server/names";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
 
     const employees = await prisma.hrEmployee.findMany({
       where: { userId: { not: null } },
-      select: { id: true, userId: true, fullName: true, position: true, department: true, hrRole: true },
+      select: { id: true, userId: true, fullName: true, lastName: true, firstName: true, position: true, department: true, hrRole: true },
       orderBy: { fullName: "asc" },
     });
     const userIds = employees.map((e) => e.userId).filter((v): v is string => Boolean(v));
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
       employees: employees.map((e) => ({
         id: e.id,
         userId: e.userId,
-        fullName: e.fullName,
+        fullName: shortName(e),
         position: e.position,
         department: e.department,
         hrRole: e.hrRole,

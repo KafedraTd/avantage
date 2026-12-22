@@ -2,18 +2,34 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireManagementAccess, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
+import { joinFullName, shortName, splitFullName } from "@/server/names";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const nameFields = {
+  lastName: z.string().trim().max(100).default(""),
+  firstName: z.string().trim().max(100).default(""),
+  middleName: z.string().trim().max(100).default(""),
+};
+
 const employeeSchema = z.object({
-  fullName: z.string().trim().min(1).max(255),
+  ...nameFields,
   position: z.string().trim().max(128).default(""),
   department: z.string().trim().max(128).default(""),
   hrRole: z.string().trim().max(128).default(""),
-  contacts: z.string().trim().max(2000).default(""),
+  phone: z.string().trim().max(100).default(""),
+  email: z.string().trim().max(255).default(""),
   note: z.string().trim().max(2000).default(""),
-});
+}).refine((v) => v.lastName || v.firstName, { message: "Укажите фамилию или имя" });
+
+function withDerivedName<T extends { lastName: string; firstName: string; middleName: string }>(data: T) {
+  return { ...data, fullName: joinFullName(data) };
+}
+
+function serializeEmployee<E extends { lastName: string; firstName: string; fullName: string }>(e: E) {
+  return { ...e, shortName: shortName(e) };
+}
 
 const vacationSchema = z.object({
   employeeId: z.string().uuid(),
@@ -33,7 +49,7 @@ export async function GET() {
     const [employees, vacations, members] = await Promise.all([
       prisma.hrEmployee.findMany({ orderBy: { fullName: "asc" } }),
       prisma.hrVacation.findMany({
-        include: { employee: { select: { fullName: true, position: true } } },
+        include: { employee: { select: { fullName: true, lastName: true, firstName: true, position: true } } },
         orderBy: { startDate: "asc" },
       }),
       prisma.projectMember.findMany({
@@ -64,14 +80,14 @@ export async function GET() {
       .map((u) => ({ id: u.id, fullName: u.fullName || u.email, email: u.email }));
 
     return NextResponse.json({
-      employees: employees.map((e) => ({ ...e, companyRole: e.userId ? (roleByUserId.get(e.userId) ?? null) : null })),
+      employees: employees.map((e) => serializeEmployee({ ...e, companyRole: e.userId ? (roleByUserId.get(e.userId) ?? null) : null })),
       requesterRole,
       directory,
       unlinkedUsers,
       vacations: vacations.map((v) => ({
         id: v.id,
         employeeId: v.employeeId,
-        employeeName: v.employee.fullName,
+        employeeName: shortName(v.employee),
         employeePosition: v.employee.position,
         startDate: v.startDate,
         endDate: v.endDate,
@@ -99,8 +115,8 @@ export async function POST(request: Request) {
 
     if (body.kind === "employee") {
       const parsed = employeeSchema.safeParse(body.data);
-      if (!parsed.success) return badRequest("Заполните ФИО сотрудника");
-      const item = await prisma.hrEmployee.create({ data: parsed.data });
+      if (!parsed.success) return badRequest("Заполните фамилию и имя сотрудника");
+      const item = await prisma.hrEmployee.create({ data: withDerivedName(parsed.data) });
       return NextResponse.json({ item }, { status: 201 });
     }
     if (body.kind === "vacation") {
@@ -137,11 +153,14 @@ export async function PATCH(request: Request) {
 
     if (body.kind === "employee") {
       const parsed = z.object({
-        fullName: z.string().trim().min(1).max(255).optional(),
+        lastName: z.string().trim().max(100).optional(),
+        firstName: z.string().trim().max(100).optional(),
+        middleName: z.string().trim().max(100).optional(),
         position: z.string().trim().max(128).optional(),
         department: z.string().trim().max(128).optional(),
         hrRole: z.string().trim().max(128).optional(),
-        contacts: z.string().trim().max(2000).optional(),
+        phone: z.string().trim().max(100).optional(),
+        email: z.string().trim().max(255).optional(),
         note: z.string().trim().max(2000).optional(),
         userId: z.string().uuid().nullable().optional(),
       }).safeParse(body.data);
@@ -150,9 +169,17 @@ export async function PATCH(request: Request) {
       if (fields.department !== undefined && !fields.department) fields.department = "Основной отдел";
       const before = await prisma.hrEmployee.findUnique({ where: { id: body.id } });
       if (!before) return badRequest("Сотрудник не найден", 404);
+      const nameTouched = fields.lastName !== undefined || fields.firstName !== undefined || fields.middleName !== undefined;
+      const fullName = nameTouched
+        ? joinFullName({
+            lastName: fields.lastName ?? before.lastName,
+            firstName: fields.firstName ?? before.firstName,
+            middleName: fields.middleName ?? before.middleName,
+          })
+        : before.fullName;
       const item = await prisma.hrEmployee.update({
         where: { id: body.id },
-        data: { ...fields, ...(userId !== undefined ? { userId } : {}) },
+        data: { ...fields, fullName, ...(userId !== undefined ? { userId } : {}) },
       });
 
       // Sync only fields that actually changed (including deliberate clears) back to project memberships
@@ -199,12 +226,12 @@ export async function PATCH(request: Request) {
       const item = await prisma.hrVacation.update({
         where: { id: body.id },
         data: parsed.data,
-        include: { employee: { select: { fullName: true, position: true } } },
+        include: { employee: { select: { fullName: true, lastName: true, firstName: true, position: true } } },
       });
       return NextResponse.json({
         item: {
           ...item,
-          employeeName: item.employee.fullName,
+          employeeName: shortName(item.employee),
           employeePosition: item.employee.position,
         },
       });

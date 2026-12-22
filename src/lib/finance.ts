@@ -97,10 +97,16 @@ export type HrEmployeeItem = {
   id: string;
   userId?: string | null;
   fullName: string;
+  shortName?: string;
+  lastName?: string;
+  firstName?: string;
+  middleName?: string;
+  phone?: string;
+  email?: string;
+  photoPath?: string;
   position: string;
   department?: string;
   hrRole?: string;
-  contacts: string;
   note: string;
   createdAt: string;
 };

@@ -71,7 +71,9 @@ export default function ManagementHrPage() {
 
   const [directory, setDirectory] = useState<Directory>({ positions: [], departments: [], roles: [] });
   const [unlinkedUsers, setUnlinkedUsers] = useState<UnlinkedUser[]>([]);
-  const [empForm, setEmpForm] = useState({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
+  const emptyEmpForm = { id: "", lastName: "", firstName: "", middleName: "", position: "", department: "", hrRole: "", phone: "", email: "", note: "" };
+
+  const [empForm, setEmpForm] = useState(emptyEmpForm);
   const [vacForm, setVacForm] = useState({
     id: "",
     employeeId: "",
@@ -116,7 +118,7 @@ export default function ManagementHrPage() {
   async function saveEmployee(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const data = { fullName: empForm.fullName, position: empForm.position, department: empForm.department, hrRole: empForm.hrRole, contacts: empForm.contacts, note: empForm.note };
+    const data = { lastName: empForm.lastName, firstName: empForm.firstName, middleName: empForm.middleName, position: empForm.position, department: empForm.department, hrRole: empForm.hrRole, phone: empForm.phone, email: empForm.email, note: empForm.note };
     const res = await fetch("/api/management/hr", {
       method: empForm.id ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -127,7 +129,7 @@ export default function ManagementHrPage() {
       setError(out.error ?? "Не удалось сохранить сотрудника");
       return;
     }
-    setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" });
+    setEmpForm(emptyEmpForm);
     await loadAll();
   }
 
@@ -168,7 +170,10 @@ export default function ManagementHrPage() {
     const res = await fetch("/api/management/hr", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "employee", data: { fullName: linkedUser.fullName } }),
+      body: JSON.stringify({ kind: "employee", data: (() => {
+      const words = linkedUser.fullName.trim().split(/\s+/).filter(Boolean);
+      return { lastName: words[0] ?? "", firstName: words[1] ?? "", middleName: words.slice(2).join(" "), email: linkedUser.email };
+    })() }),
     });
     if (!res.ok) {
       setError("Не удалось создать карточку сотрудника");
@@ -180,6 +185,20 @@ export default function ManagementHrPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: "employee", id: out.item.id, data: { userId: linkedUser.id } }),
     });
+    await loadAll();
+  }
+
+  async function uploadPhoto(employeeId: string, file: File) {
+    setError(null);
+    const formData = new FormData();
+    formData.append("employeeId", employeeId);
+    formData.append("file", file);
+    const res = await fetch("/api/management/hr/photo", { method: "POST", body: formData });
+    if (!res.ok) {
+      const out = await res.json().catch(() => ({}));
+      setError(out.error ?? "Не удалось загрузить фото");
+      return;
+    }
     await loadAll();
   }
 
@@ -288,7 +307,7 @@ export default function ManagementHrPage() {
                       const empVacs = yearVacations.filter((v) => v.employeeId === emp.id && v.status !== "Отменён");
                       return (
                         <tr key={emp.id}>
-                          <td className="px-2 py-2 font-medium text-slate-800">{emp.fullName}</td>
+                          <td className="px-2 py-2 font-medium text-slate-800">{emp.shortName ?? emp.fullName}</td>
                           {MONTHS_RU.map((_, monthIdx) => {
                             const mStart = `${year}-${String(monthIdx + 1).padStart(2, "0")}-01`;
                             const mEnd = `${year}-${String(monthIdx + 1).padStart(2, "0")}-31`;
@@ -322,7 +341,7 @@ export default function ManagementHrPage() {
                   <Label>Сотрудник *</Label>
                   <select required value={vacForm.employeeId} onChange={(e) => setVacForm({ ...vacForm, employeeId: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm">
                     <option value="">— выберите сотрудника —</option>
-                    {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName}{e.position ? ` (${e.position})` : ""}</option>)}
+                    {employees.map((e) => <option key={e.id} value={e.id}>{e.shortName ?? e.fullName}{e.position ? ` (${e.position})` : ""}</option>)}
                   </select>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -457,7 +476,11 @@ export default function ManagementHrPage() {
           <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
             <form onSubmit={saveEmployee} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="text-sm font-semibold text-slate-900">{empForm.id ? "Редактировать сотрудника" : "Новый сотрудник"}</h3>
-              <div><Label>ФИО *</Label><Input required value={empForm.fullName} onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })} placeholder="Иванов Иван Иванович" /></div>
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label>Фамилия *</Label><Input required value={empForm.lastName} onChange={(e) => setEmpForm({ ...empForm, lastName: e.target.value })} placeholder="Иванов" /></div>
+                <div><Label>Имя *</Label><Input required value={empForm.firstName} onChange={(e) => setEmpForm({ ...empForm, firstName: e.target.value })} placeholder="Иван" /></div>
+                <div><Label>Отчество</Label><Input value={empForm.middleName} onChange={(e) => setEmpForm({ ...empForm, middleName: e.target.value })} placeholder="Иванович" /></div>
+              </div>
               <div>
                 <Label>Должность</Label>
                 <select value={empForm.position} onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
@@ -482,11 +505,14 @@ export default function ManagementHrPage() {
                   {empForm.hrRole && !directory.roles.includes(empForm.hrRole) && <option value={empForm.hrRole}>{empForm.hrRole}</option>}
                 </select>
               </div>
-              <div><Label>Контакты</Label><Input value={empForm.contacts} onChange={(e) => setEmpForm({ ...empForm, contacts: e.target.value })} /></div>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Телефон</Label><Input value={empForm.phone} onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })} placeholder="+7 900 000-00-00" /></div>
+                <div><Label>Email</Label><Input type="email" value={empForm.email} onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })} placeholder="ivanov@example.com" /></div>
+              </div>
               <div><Label>Примечание</Label><Input value={empForm.note} onChange={(e) => setEmpForm({ ...empForm, note: e.target.value })} /></div>
               <div className="flex gap-2">
                 <Button type="submit" className="flex-1">{empForm.id ? "Сохранить" : "Добавить"}</Button>
-                {empForm.id && <Button type="button" variant="outline" onClick={() => setEmpForm({ id: "", fullName: "", position: "", department: "", hrRole: "", contacts: "", note: "" })}>Отмена</Button>}
+                {empForm.id && <Button type="button" variant="outline" onClick={() => setEmpForm(emptyEmpForm)}>Отмена</Button>}
               </div>
               <p className="text-[11px] leading-snug text-slate-400">Должность, отдел и роль синхронизируются с участниками проектов и их справочниками в настройках досок.</p>
             </form>
@@ -499,8 +525,32 @@ export default function ManagementHrPage() {
                   {employees.map((e) => (
                     <tr key={e.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2 font-medium text-slate-900">
-                        {e.fullName}
-                        {e.contacts ? <span className="block text-[10px] font-normal text-slate-400">{e.contacts}</span> : null}
+                        <div className="flex items-center gap-2">
+                          <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-[11px] font-bold text-blue-700">
+                            {e.photoPath ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={`/api/management/hr/photo/${e.id}`} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              `${(e.lastName ?? "").charAt(0)}${(e.firstName ?? "").charAt(0)}`.toUpperCase() || "?"
+                            )}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="absolute inset-0 cursor-pointer opacity-0"
+                              title="Загрузить или заменить фото сотрудника"
+                              onChange={(ev) => {
+                                const file = ev.target.files?.[0];
+                                if (file) void uploadPhoto(e.id, file);
+                                ev.target.value = "";
+                              }}
+                            />
+                          </span>
+                          <span>
+                            {e.shortName ?? e.fullName}
+                            {e.middleName ? <span className="block text-[10px] font-normal text-slate-400">{e.middleName}</span> : null}
+                            {(e.phone || e.email) ? <span className="block text-[10px] font-normal text-slate-400">{[e.phone, e.email].filter(Boolean).join(" · ")}</span> : null}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-3 py-2 text-slate-600">{e.position || "—"}</td>
                       <td className="px-3 py-2 text-slate-600">{e.department || "—"}</td>
@@ -525,7 +575,7 @@ export default function ManagementHrPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <button type="button" onClick={() => setEmpForm({ id: e.id, fullName: e.fullName, position: e.position, department: e.department ?? "", hrRole: e.hrRole ?? "", contacts: e.contacts, note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                        <button type="button" onClick={() => setEmpForm({ id: e.id, lastName: e.lastName ?? "", firstName: e.firstName ?? "", middleName: e.middleName ?? "", position: e.position, department: e.department ?? "", hrRole: e.hrRole ?? "", phone: e.phone ?? "", email: e.email ?? "", note: e.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                         <button type="button" onClick={() => void removeItem("employee", e.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                       </td>
                     </tr>

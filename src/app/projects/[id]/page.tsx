@@ -122,6 +122,8 @@ export default function ProjectBoardPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [inviteProjects, setInviteProjects] = useState<{ id: string; name: string; membership_role?: string }[]>([]);
+  const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
   const openedLinkedTask = useRef<string | null>(null);
@@ -684,6 +686,19 @@ export default function ProjectBoardPage() {
     setMembers((current) => current.map((item) => item.user_id === memberId ? { ...item, ...member } : item));
   }
 
+  useEffect(() => {
+    if (!inviteOpen) return;
+    setInviteProjectIds((cur) => cur.length ? cur : [projectId]);
+    void fetch("/api/projects", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const list = (data.projects ?? []) as { id: string; name: string; membership_role?: string }[];
+        setInviteProjects(list.filter((pr) => pr.membership_role === "owner" || pr.membership_role === "manager"));
+      })
+      .catch(() => null);
+  }, [inviteOpen, projectId]);
+
   async function inviteMember(event: FormEvent) {
     event.preventDefault();
     setInviteLoading(true);
@@ -698,6 +713,7 @@ export default function ProjectBoardPage() {
           position: invitePosition.trim(),
           department: inviteDepartment.trim(),
           hrRole: inviteHrRole.trim(),
+          projectIds: inviteProjectIds,
         }),
       });
       const data = await apiJson<{ invite_url: string }>(response, "Не удалось создать приглашение");
@@ -1097,6 +1113,7 @@ export default function ProjectBoardPage() {
           setInviteDepartment("");
           setInviteHrRole("");
           setInviteUrl(null);
+          setInviteProjectIds([]);
         }
       }}>
         <DialogContent className="max-w-md">
@@ -1112,6 +1129,29 @@ export default function ProjectBoardPage() {
                 setInviteUrl(null);
               }} required placeholder="colleague@example.com" />
             </div>
+            {inviteProjects.length > 1 && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Доступ к проектам</Label>
+                <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
+                  {inviteProjects.map((pr) => {
+                    const checked = inviteProjectIds.includes(pr.id);
+                    const isCurrent = pr.id === projectId;
+                    return (
+                      <label key={pr.id} className="flex cursor-pointer items-center gap-2 text-xs text-slate-700" title={isCurrent ? "Текущий проект — приглашение создаётся в нём" : undefined}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isCurrent}
+                          onChange={(ev) => setInviteProjectIds((cur) => ev.target.checked ? [...new Set([...cur, pr.id])] : cur.filter((pid) => pid !== pr.id))}
+                          className="cursor-pointer"
+                        />
+                        <span className="truncate">{pr.name}{isCurrent ? " (текущий)" : ""}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1">
                 <Label htmlFor="invite-position" className="text-xs">Должность</Label>

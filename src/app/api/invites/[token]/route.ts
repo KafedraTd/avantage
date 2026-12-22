@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
+import { joinFullName, splitFullName } from "@/server/names";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,19 +60,28 @@ export async function POST(request: Request, { params }: Context) {
       return badRequest(`Войдите под email ${invitation.email}, чтобы принять приглашение`, 403);
     }
 
+    const extraIds = Array.isArray(invitation.extraProjectIds)
+      ? (invitation.extraProjectIds as unknown[]).filter((v): v is string => typeof v === "string")
+      : [];
+    const allProjectIds = [...new Set([invitation.projectId, ...extraIds])];
+    const existingProjects = await prisma.project.findMany({ where: { id: { in: allProjectIds } }, select: { id: true } });
+    const validProjectIds = existingProjects.map((pr) => pr.id);
+
     await prisma.$transaction([
-      prisma.projectMember.upsert({
-        where: { projectId_userId: { projectId: invitation.projectId, userId: user.id } },
-        create: {
-          projectId: invitation.projectId,
-          userId: user.id,
-          role: invitation.role,
-          position: invitation.position,
-          department: invitation.department || "Основной отдел",
-          hrRole: invitation.hrRole,
-        },
-        update: {},
-      }),
+      ...validProjectIds.map((pid) =>
+        prisma.projectMember.upsert({
+          where: { projectId_userId: { projectId: pid, userId: user.id } },
+          create: {
+            projectId: pid,
+            userId: user.id,
+            role: invitation.role,
+            position: invitation.position,
+            department: invitation.department || "Основной отдел",
+            hrRole: invitation.hrRole,
+          },
+          update: {},
+        })
+      ),
       prisma.companyMember.upsert({
         where: { userId: user.id },
         create: { userId: user.id },
@@ -91,10 +101,12 @@ export async function POST(request: Request, { params }: Context) {
         await prisma.hrEmployee.update({ where: { userId: user.id }, data: patch });
       }
     } else {
+      const parts = splitFullName(user.fullName || user.email);
       await prisma.hrEmployee.create({
         data: {
           userId: user.id,
-          fullName: user.fullName || user.email,
+          ...parts,
+          fullName: joinFullName(parts) || user.email,
           position: invitation.position === "Руководитель" ? "" : invitation.position,
           department: invitation.department,
           hrRole: invitation.hrRole,
@@ -102,18 +114,19 @@ export async function POST(request: Request, { params }: Context) {
       });
     }
 
-    // Add invitation values into project directories
-    const project = await prisma.project.findUnique({
-      where: { id: invitation.projectId },
-      select: { departmentOptions: true, positionOptions: true, roleOptions: true },
-    });
-    if (project) {
+    // Add invitation values into project directories of every invited project
+    for (const pid of validProjectIds) {
+      const project = await prisma.project.findUnique({
+        where: { id: pid },
+        select: { departmentOptions: true, positionOptions: true, roleOptions: true },
+      });
+      if (!project) continue;
       const deptPatch = invitation.department && !project.departmentOptions.includes(invitation.department);
       const posPatch = invitation.position && !project.positionOptions.includes(invitation.position);
       const rolePatch = invitation.hrRole && !project.roleOptions.includes(invitation.hrRole);
       if (deptPatch || posPatch || rolePatch) {
         await prisma.project.update({
-          where: { id: invitation.projectId },
+          where: { id: pid },
           data: {
             departmentOptions: deptPatch ? [...project.departmentOptions, invitation.department].sort() : project.departmentOptions,
             positionOptions: posPatch ? [...project.positionOptions, invitation.position].sort() : project.positionOptions,
@@ -121,9 +134,8 @@ export async function POST(request: Request, { params }: Context) {
           },
         });
       }
+      publishProjectEvent(pid, "project");
     }
-
-    publishProjectEvent(invitation.projectId, "project");
     return NextResponse.json({ project: invitationResponse(invitation).project });
   } catch (error) {
     return errorResponse(error, "Не удалось принять приглашение");

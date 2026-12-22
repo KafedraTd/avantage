@@ -5,6 +5,7 @@ import { z } from "zod";
 import { badRequest, canManageProject, errorResponse, isResponse, rejectCrossSiteRequest, requireMembership, requireUser } from "@/server/api";
 import { publishProjectEvent } from "@/server/events";
 import { prisma } from "@/server/prisma";
+import { joinFullName, splitFullName } from "@/server/names";
 import { serializeMember } from "@/server/serializers";
 
 export const runtime = "nodejs";
@@ -16,6 +17,7 @@ const schema = z.object({
   position: z.string().trim().max(100).default(""),
   department: z.string().trim().max(100).default(""),
   hrRole: z.string().trim().max(100).default(""),
+  projectIds: z.array(z.string().uuid()).max(50).optional(),
 });
 const INVITATION_DAYS = 14;
 
@@ -32,10 +34,12 @@ async function syncHrEmployee(userId: string, patch: { position?: string; depart
     if (patch.hrRole !== undefined) data.hrRole = patch.hrRole;
     if (Object.keys(data).length) await prisma.hrEmployee.update({ where: { userId }, data });
   } else {
+    const parts = splitFullName(user.fullName || user.email);
     await prisma.hrEmployee.create({
       data: {
         userId,
-        fullName: user.fullName || user.email,
+        ...parts,
+        fullName: joinFullName(parts) || user.email,
         position: patch.position === "Руководитель" ? "" : (patch.position ?? ""),
         department: patch.department ?? "",
         hrRole: patch.hrRole ?? "",
@@ -81,22 +85,40 @@ export async function POST(request: Request, { params }: Context) {
       if (existingMember) return badRequest("Пользователь уже участник проекта", 409);
     }
 
+    // Extra projects the invitee should also gain access to (inviter must manage each of them)
+    const requestedIds = (parsed.data.projectIds ?? []).filter((pid) => pid !== id);
+    let extraProjectIds: string[] = [];
+    if (requestedIds.length) {
+      const extraMemberships = await prisma.projectMember.findMany({
+        where: { projectId: { in: requestedIds }, userId: user.id },
+        select: { projectId: true, role: true },
+      });
+      const manageable = new Set(extraMemberships.filter((m) => canManageProject(m.role)).map((m) => m.projectId));
+      extraProjectIds = requestedIds.filter((pid) => manageable.has(pid));
+    }
+
     const now = new Date();
     const existingInvitation = await prisma.projectInvitation.findFirst({
       where: { projectId: id, email, acceptedAt: null, expiresAt: { gt: now } },
     });
-    const invitation = existingInvitation ?? await prisma.projectInvitation.create({
-      data: {
-        token: randomBytes(24).toString("base64url"),
-        email,
-        position: parsed.data.position,
-        department: parsed.data.department,
-        hrRole: parsed.data.hrRole,
-        projectId: id,
-        invitedById: user.id,
-        expiresAt: new Date(now.getTime() + INVITATION_DAYS * 24 * 60 * 60 * 1000),
-      },
-    });
+    const invitation = existingInvitation
+      ? await prisma.projectInvitation.update({
+          where: { id: existingInvitation.id },
+          data: { extraProjectIds },
+        })
+      : await prisma.projectInvitation.create({
+          data: {
+            token: randomBytes(24).toString("base64url"),
+            email,
+            position: parsed.data.position,
+            department: parsed.data.department,
+            hrRole: parsed.data.hrRole,
+            extraProjectIds,
+            projectId: id,
+            invitedById: user.id,
+            expiresAt: new Date(now.getTime() + INVITATION_DAYS * 24 * 60 * 60 * 1000),
+          },
+        });
 
     return NextResponse.json({
       invitation: {
