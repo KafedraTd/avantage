@@ -19,6 +19,7 @@ export type CounterpartyItem = {
   regDate?: string;
   site?: string;
   color?: string;
+  active?: boolean;
   persons?: CounterpartyPerson[];
   contacts: string;
   note: string;

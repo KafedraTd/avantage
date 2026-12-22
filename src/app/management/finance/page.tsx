@@ -110,7 +110,7 @@ export default function ManagementFinancePage() {
   // Dictionary forms
   const emptyCpForm = {
     id: "", name: "", kind: "ЮЛ" as "ЮЛ" | "ИП" | "ФЛ", inn: "", kpp: "", ogrn: "", address: "", email: "",
-    regDate: "", site: "", color: "", persons: [] as { fullName: string; position: string; phone: string; email: string }[],
+    regDate: "", site: "", color: "", active: true, persons: [] as { fullName: string; position: string; phone: string; email: string }[],
     contacts: "", note: "",
   };
   const [cpForm, setCpForm] = useState(emptyCpForm);
@@ -354,7 +354,7 @@ export default function ManagementFinancePage() {
       data = {
         name: cpForm.name, kind: cpForm.kind, inn: cpForm.inn, kpp: cpForm.kpp, ogrn: cpForm.ogrn,
         address: cpForm.address, email: cpForm.email, regDate: cpForm.regDate, site: cpForm.site,
-        color: cpForm.color, persons: cpForm.persons.filter((person) => person.fullName.trim()),
+        color: cpForm.color, active: cpForm.active, persons: cpForm.persons.filter((person) => person.fullName.trim()),
         contacts: cpForm.contacts, note: cpForm.note,
       };
     } else if (kind === "executor") {
@@ -409,6 +409,45 @@ export default function ManagementFinancePage() {
       body: JSON.stringify({ kind, id }),
     });
     if (res.ok) await loadAll();
+  }
+
+  const [pbQuery, setPbQuery] = useState("");
+  const [pbBusy, setPbBusy] = useState(false);
+
+  async function pbLookup() {
+    if (!pbQuery.trim() || pbBusy) return;
+    setPbBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/management/finance/pb-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: pbQuery.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Не удалось найти организацию");
+        return;
+      }
+      const item = data.item ?? {};
+      setCpForm((cur) => ({
+        ...cur,
+        name: item.name || cur.name,
+        kind: item.kind || cur.kind,
+        inn: item.inn || cur.inn,
+        kpp: item.kpp || cur.kpp,
+        ogrn: item.ogrn || cur.ogrn,
+        regDate: item.regDate || cur.regDate,
+        address: item.address || cur.address,
+        active: item.active !== false,
+      }));
+      setNotice(`Данные загружены из «Прозрачного бизнеса»: ${item.name}${item.statusText ? ` — ${item.statusText}` : ""}${item.matches > 1 ? ` (найдено совпадений: ${item.matches}, взято первое)` : ""}`);
+    } catch {
+      setError("Сервис «Прозрачный бизнес» недоступен");
+    } finally {
+      setPbBusy(false);
+    }
   }
 
   async function uploadContractScan(file: File) {
@@ -731,6 +770,16 @@ export default function ManagementFinancePage() {
               <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
                 <form onSubmit={(e) => void saveDictionary("counterparty", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <h3 className="text-sm font-semibold text-slate-900">{cpForm.id ? "Редактировать контрагента" : "Новый контрагент"}</h3>
+                  <div>
+                    <Label>Автозаполнение из «Прозрачного бизнеса»</Label>
+                    <div className="flex gap-1.5">
+                      <Input value={pbQuery} onChange={(e) => setPbQuery(e.target.value)} placeholder="ИНН, КПП, ОГРН или название" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pbLookup(); } }} />
+                      <Button type="button" variant="outline" size="sm" onClick={() => void pbLookup()} disabled={pbBusy || !pbQuery.trim()} title="Найти и заполнить карточку" className="shrink-0 px-2.5">
+                        <Search className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">{pbBusy ? "Запрос к pb.nalog.ru..." : "Заполнит наименование, ИНН, КПП, ОГРН, дату регистрации, адрес и статус."}</p>
+                  </div>
                   <div><Label>Наименование *</Label><Input required value={cpForm.name} onChange={(e) => setCpForm({ ...cpForm, name: e.target.value })} placeholder="ООО «Ромашка»" /></div>
                   <div>
                     <Label>Тип контрагента</Label>
@@ -766,6 +815,10 @@ export default function ManagementFinancePage() {
                     <div><Label>Email</Label><Input type="email" value={cpForm.email} onChange={(e) => setCpForm({ ...cpForm, email: e.target.value })} placeholder="info@romashka.ru" /></div>
                     <div><Label>Сайт</Label><Input value={cpForm.site} onChange={(e) => setCpForm({ ...cpForm, site: e.target.value })} placeholder="example.ru" /></div>
                   </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={cpForm.active} onChange={(e) => setCpForm({ ...cpForm, active: e.target.checked })} className="h-4 w-4 rounded border-slate-300" />
+                    Действующая организация
+                  </label>
                   <div>
                     <Label>Цвет контрагента</Label>
                     <div className="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 p-2">
@@ -819,6 +872,7 @@ export default function ManagementFinancePage() {
                               {c.color ? <span className="h-3 w-3 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: c.color }} title={`Цвет ${c.color}`} /> : null}
                               <span>{c.name}</span>
                               {c.kind && c.kind !== "ЮЛ" ? <span className="rounded bg-slate-100 px-1 text-[9px] font-semibold text-slate-500">{c.kind}</span> : null}
+                              {c.active === false ? <span className="rounded bg-rose-100 px-1 text-[9px] font-semibold text-rose-600" title="Организация ликвидирована или прекратила деятельность">не действует</span> : null}
                             </div>
                             {(c.persons ?? []).length > 0 && (
                               <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
@@ -840,7 +894,7 @@ export default function ManagementFinancePage() {
                             <button type="button" onClick={() => setCpForm({
                               id: c.id, name: c.name, kind: c.kind ?? "ЮЛ", inn: c.inn, kpp: c.kpp, ogrn: c.ogrn ?? "",
                               address: c.address ?? "", email: c.email ?? "", regDate: c.regDate ?? "", site: c.site ?? "",
-                              color: c.color ?? "", persons: (c.persons ?? []).map((pp) => ({ fullName: pp.fullName ?? "", position: pp.position ?? "", phone: pp.phone ?? "", email: pp.email ?? "" })),
+                              color: c.color ?? "", active: c.active ?? true, persons: (c.persons ?? []).map((pp) => ({ fullName: pp.fullName ?? "", position: pp.position ?? "", phone: pp.phone ?? "", email: pp.email ?? "" })),
                               contacts: c.contacts, note: c.note,
                             })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("counterparty", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
