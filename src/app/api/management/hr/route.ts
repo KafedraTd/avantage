@@ -18,7 +18,7 @@ const employeeSchema = z.object({
   position: z.string().trim().max(128).default(""),
   department: z.string().trim().max(128).default(""),
   hrRole: z.string().trim().max(128).default(""),
-  phone: z.string().trim().max(100).default(""),
+  phone: z.string().trim().max(1000).default(""),
   email: z.string().trim().max(255).default(""),
   note: z.string().trim().max(2000).default(""),
 }).refine((v) => v.lastName || v.firstName, { message: "Укажите фамилию или имя" });
@@ -159,7 +159,7 @@ export async function PATCH(request: Request) {
         position: z.string().trim().max(128).optional(),
         department: z.string().trim().max(128).optional(),
         hrRole: z.string().trim().max(128).optional(),
-        phone: z.string().trim().max(100).optional(),
+        phone: z.string().trim().max(1000).optional(),
         email: z.string().trim().max(255).optional(),
         note: z.string().trim().max(2000).optional(),
         userId: z.string().uuid().nullable().optional(),
