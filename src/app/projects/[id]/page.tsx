@@ -77,22 +77,36 @@ function InlineRenameInput({ initialValue, label, onSave, onClose, className }: 
   }
 
   return (
-    <Input
-      ref={inputRef}
+    <textarea
+      ref={(el) => {
+        inputRef.current = el as unknown as HTMLInputElement;
+        if (el) {
+          el.style.height = "auto";
+          el.style.height = `${el.scrollHeight}px`;
+        }
+      }}
       autoFocus
       aria-label={label}
+      rows={1}
       value={value}
-      onChange={(event) => setValue(event.target.value)}
+      onChange={(event) => {
+        setValue(event.target.value);
+        event.target.style.height = "auto";
+        event.target.style.height = `${event.target.scrollHeight}px`;
+      }}
       onBlur={() => finish(true)}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter") finish(true);
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          finish(true);
+        }
         if (event.key === "Escape") finish(false);
       }}
-      className={`min-w-0 flex-1 px-1 py-0 ${className ?? ""}`}
+      className={`min-w-0 flex-1 resize-none overflow-hidden rounded-md border border-slate-200 px-1 py-0.5 text-sm outline-none focus:border-blue-400 ${className ?? ""}`}
     />
   );
 }
@@ -1539,7 +1553,32 @@ function ColumnTaskForm({ requiredGroups, requiredSystems, stickerGroups, templa
   return (
     <form onSubmit={submit} className="mb-3 space-y-2">
       <div className="flex gap-2">
-        <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="+ Добавить задачу" maxLength={300} disabled={pending} className="h-9 border-0 bg-white/85 shadow-sm" />
+        <textarea
+          value={title}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            event.target.style.height = "auto";
+            event.target.style.height = `${event.target.scrollHeight}px`;
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (!pending && title.trim() && hasAllChoices) event.currentTarget.form?.requestSubmit();
+            }
+          }}
+          ref={(el) => {
+            if (el) {
+              el.style.height = "auto";
+              el.style.height = `${el.scrollHeight}px`;
+            }
+          }}
+          placeholder="+ Добавить задачу"
+          maxLength={300}
+          rows={1}
+          disabled={pending}
+          className="min-h-9 w-full resize-none overflow-hidden rounded-md border-0 bg-white/85 px-3 py-2 text-sm shadow-sm outline-none focus:ring-2 focus:ring-blue-300"
+        />
         <Button size="icon" aria-label="Добавить задачу" className="h-9 w-9 shrink-0" variant="secondary" disabled={pending || !title.trim() || !hasAllChoices}><Plus aria-hidden className="h-4 w-4" /></Button>
       </div>
       {title.trim() && templates.length > 0 && (

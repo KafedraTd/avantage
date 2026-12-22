@@ -1,6 +1,8 @@
 "use client";
 
 import { ReactNode, useEffect, useRef, useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { counterpartyColorRows } from "@/lib/color";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, BookOpen, Building2, CalendarDays, ChevronRight, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound, Wallet, FolderOutput, Trash2} from "lucide-react";
@@ -181,6 +183,17 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
     setDropTarget(null);
   }
 
+  async function updateProjectMeta(projectId: string, patch: { name?: string; color?: string }) {
+    const response = await fetch(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (response.ok) {
+      setProjects((current) => current.map((project) => project.id === projectId ? { ...project, ...patch } : project));
+    }
+  }
+
   function dropProject(event: React.DragEvent, folderId: string | null) {
     event.preventDefault();
     const projectId = event.dataTransfer.getData("text/plain");
@@ -214,6 +227,40 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
                 <FolderOutput className="h-3.5 w-3.5" />
               </button>
             )}
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <button type="button" aria-label={`Настройки проекта ${project.name}`} title="Название и цвет проекта" className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-900" onClick={(event) => event.stopPropagation()}>
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content align="start" sideOffset={6} className="z-[70] w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl" onClick={(event) => event.stopPropagation()}>
+                  <p className="mb-2 text-[10px] font-semibold uppercase leading-3 text-slate-500">Название проекта</p>
+                  <form className="mb-3 flex gap-1.5" onSubmit={(event) => {
+                    event.preventDefault();
+                    const input = event.currentTarget.elements.namedItem("project-name") as HTMLInputElement;
+                    if (input.value.trim()) void updateProjectMeta(project.id, { name: input.value.trim() });
+                  }}>
+                    <input name="project-name" defaultValue={project.name} maxLength={120} className="h-8 min-w-0 flex-1 rounded-md border border-slate-200 px-2 text-xs outline-none focus:border-blue-400" />
+                    <button type="submit" className="h-8 cursor-pointer rounded-md bg-blue-600 px-2 text-xs font-medium text-white hover:bg-blue-700">OK</button>
+                  </form>
+                  <p className="mb-2 text-[10px] font-semibold uppercase leading-3 text-slate-500">Цвет проекта</p>
+                  <div className="space-y-2">
+                    {counterpartyColorRows.map((row, rowIdx) => (
+                      <div key={rowIdx} className="flex items-center justify-between gap-1.5">
+                        {row.map((color) => (
+                          <Popover.Close asChild key={color}>
+                            <button type="button" aria-label={`Цвет ${color}`} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full p-1" onClick={() => void updateProjectMeta(project.id, { color })}>
+                              <span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: color }} />
+                            </button>
+                          </Popover.Close>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
             <button type="button" aria-label={`Удалить проект ${project.name}`} title="Удалить проект" className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-rose-100 hover:text-rose-700" onClick={() => setDeletingProject(project)}>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
