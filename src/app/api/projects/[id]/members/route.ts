@@ -107,9 +107,9 @@ export async function POST(request: Request, { params }: Context) {
           where: { id: existingInvitation.id },
           data: {
             extraProjectIds,
-            position: parsed.data.position || existingInvitation.position,
-            department: parsed.data.department || existingInvitation.department,
-            hrRole: parsed.data.hrRole || existingInvitation.hrRole,
+            position: parsed.data.position,
+            department: parsed.data.department,
+            hrRole: parsed.data.hrRole,
           },
         })
       : await prisma.projectInvitation.create({
