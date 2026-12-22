@@ -105,7 +105,12 @@ export async function POST(request: Request, { params }: Context) {
     const invitation = existingInvitation
       ? await prisma.projectInvitation.update({
           where: { id: existingInvitation.id },
-          data: { extraProjectIds },
+          data: {
+            extraProjectIds,
+            position: parsed.data.position,
+            department: parsed.data.department,
+            hrRole: parsed.data.hrRole,
+          },
         })
       : await prisma.projectInvitation.create({
           data: {
