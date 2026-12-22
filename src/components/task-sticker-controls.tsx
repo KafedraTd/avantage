@@ -758,13 +758,13 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
 
 
 function CustomerEditor({ value, onSave, onClose }: { value: string; onSave: (name: string | null) => Promise<void>; onClose: () => void }) {
-  const [counterparties, setCounterparties] = useState<{ id: string; name: string }[]>([]);
+  const [counterparties, setCounterparties] = useState<{ id: string; name: string; color?: string }[]>([]);
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/counterparties", { cache: "no-store" }).then(async (r) => r.ok ? await r.json() as { counterparties?: { id: string; name: string }[] } : {}).then((d) => {
+    fetch("/api/counterparties", { cache: "no-store" }).then(async (r) => r.ok ? await r.json() as { counterparties?: { id: string; name: string; color?: string }[] } : {}).then((d) => {
       if (!cancelled) setCounterparties(d.counterparties ?? []);
     }).catch(() => null);
     return () => { cancelled = true; };
@@ -779,8 +779,9 @@ function CustomerEditor({ value, onSave, onClose }: { value: string; onSave: (na
       <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск контрагента" className="mb-2 h-8 text-xs" />
       <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200">
         {filtered.map((c) => (
-          <button key={c.id} type="button" disabled={pending} onClick={() => { setPending(true); void onSave(c.name).finally(() => setPending(false)); }} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs uppercase hover:bg-blue-50">
-            {c.name}{c.name === value ? " ✓" : ""}
+          <button key={c.id} type="button" disabled={pending} onClick={() => { setPending(true); void onSave(c.name).finally(() => setPending(false)); }} className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs uppercase hover:bg-blue-50">
+            {c.color ? <span className="h-3 w-3 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: c.color }} /> : <span className="h-3 w-3 shrink-0 rounded-full border border-slate-200" />}
+            <span className="min-w-0 flex-1 truncate">{c.name}{c.name === value ? " ✓" : ""}</span>
           </button>
         ))}
         {!filtered.length && <p className="px-2 py-2 text-xs text-slate-500">Контрагенты не найдены — добавьте их в Финансы → Справочники</p>}

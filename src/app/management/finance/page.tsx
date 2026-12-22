@@ -109,6 +109,7 @@ export default function ManagementFinancePage() {
     executor: "",
     customer: "",
     customerId: "",
+    customerRepresentative: "",
     customerInn: "",
     customerKpp: "",
     contractNumber: "",
@@ -340,6 +341,7 @@ export default function ManagementFinancePage() {
       id = contractForm.id;
       data = {
         executor: contractForm.executor,
+        customerRepresentative: contractForm.customerRepresentative,
         customer: contractForm.customer,
         customerId: contractForm.customerId || null,
         customerInn: contractForm.customerInn,
@@ -369,7 +371,7 @@ export default function ManagementFinancePage() {
       return;
     }
     if (kind === "counterparty") setCpForm(emptyCpForm);
-    if (kind === "contract") setContractForm({ id: "", executor: "", customer: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
+    if (kind === "contract") setContractForm({ id: "", executor: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
     if (kind === "service") setServiceForm({ id: "", name: "", price: 0, note: "" });
     await loadAll();
   }
@@ -717,21 +719,25 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div><Label>ИНН</Label><Input value={cpForm.inn} onChange={(e) => setCpForm({ ...cpForm, inn: e.target.value })} /></div>
+                    <div><Label>ИНН</Label><Input value={cpForm.inn} onChange={(e) => setCpForm({ ...cpForm, inn: e.target.value })} placeholder={cpForm.kind === "ЮЛ" ? "10 цифр" : "12 цифр"} /></div>
                     {cpForm.kind === "ЮЛ"
-                      ? <div><Label>КПП</Label><Input value={cpForm.kpp} onChange={(e) => setCpForm({ ...cpForm, kpp: e.target.value })} /></div>
-                      : <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>}
+                      ? <div><Label>КПП</Label><Input value={cpForm.kpp} onChange={(e) => setCpForm({ ...cpForm, kpp: e.target.value })} placeholder="9 цифр" /></div>
+                      : cpForm.kind === "ИП"
+                        ? <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>
+                        : <div />}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <Label>{cpForm.kind === "ИП" ? "ОГРНИП (15 цифр)" : "ОГРН (13 цифр)"}</Label>
-                      <Input value={cpForm.ogrn} onChange={(e) => setCpForm({ ...cpForm, ogrn: e.target.value.replace(/\D/g, "").slice(0, 15) })} inputMode="numeric" placeholder={cpForm.kind === "ИП" ? "15 цифр" : "13 цифр"} />
+                  {cpForm.kind !== "ФЛ" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label>{cpForm.kind === "ИП" ? "ОГРНИП (15 цифр)" : "ОГРН (13 цифр)"}</Label>
+                        <Input value={cpForm.ogrn} onChange={(e) => setCpForm({ ...cpForm, ogrn: e.target.value.replace(/\D/g, "").slice(0, 15) })} inputMode="numeric" placeholder={cpForm.kind === "ИП" ? "15 цифр" : "13 цифр"} />
+                      </div>
+                      {cpForm.kind === "ЮЛ" && <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>}
                     </div>
-                    {cpForm.kind === "ЮЛ" && <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>}
-                  </div>
-                  <div><Label>Адрес</Label><Input value={cpForm.address} onChange={(e) => setCpForm({ ...cpForm, address: e.target.value })} placeholder="Юридический адрес" /></div>
+                  )}
+                  <div><Label>Адрес</Label><Input value={cpForm.address} onChange={(e) => setCpForm({ ...cpForm, address: e.target.value })} placeholder="Юридический/Фактический адрес" /></div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div><Label>Email</Label><Input type="email" value={cpForm.email} onChange={(e) => setCpForm({ ...cpForm, email: e.target.value })} /></div>
+                    <div><Label>Email</Label><Input type="email" value={cpForm.email} onChange={(e) => setCpForm({ ...cpForm, email: e.target.value })} placeholder="info@romashka.ru" /></div>
                     <div><Label>Сайт</Label><Input value={cpForm.site} onChange={(e) => setCpForm({ ...cpForm, site: e.target.value })} placeholder="example.ru" /></div>
                   </div>
                   <div>
@@ -833,12 +839,14 @@ export default function ManagementFinancePage() {
                       value={contractForm.customerId}
                       onChange={(e) => {
                         const cp = counterparties.find((c) => c.id === e.target.value);
+                        const firstPerson = (cp?.persons ?? []).find((pp) => pp.fullName.trim());
                         setContractForm({
                           ...contractForm,
                           customerId: e.target.value,
                           customer: cp ? cp.name : contractForm.customer,
                           customerInn: cp ? cp.inn : contractForm.customerInn,
                           customerKpp: cp ? cp.kpp : contractForm.customerKpp,
+                          customerRepresentative: firstPerson ? firstPerson.fullName : "",
                         });
                       }}
                       className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
@@ -847,6 +855,23 @@ export default function ManagementFinancePage() {
                       {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name} {c.inn ? `(ИНН ${c.inn})` : ""}</option>)}
                     </select>
                   </div>
+                  {contractForm.customerId && (() => {
+                    const cp = counterparties.find((c) => c.id === contractForm.customerId);
+                    const persons = (cp?.persons ?? []).filter((pp) => pp.fullName.trim());
+                    return (
+                      <div>
+                        <Label>Представитель Заказчика</Label>
+                        <select
+                          value={contractForm.customerRepresentative}
+                          onChange={(e) => setContractForm({ ...contractForm, customerRepresentative: e.target.value })}
+                          className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
+                        >
+                          {!persons.length && <option value="">Нет менеджера</option>}
+                          {persons.map((pp) => <option key={pp.fullName} value={pp.fullName}>{pp.fullName}{pp.position ? ` (${pp.position})` : ""}</option>)}
+                        </select>
+                      </div>
+                    );
+                  })()}
                   <div><Label>Заказчик (текст)</Label><Input value={contractForm.customer} onChange={(e) => setContractForm({ ...contractForm, customer: e.target.value })} /></div>
                   <div className="grid grid-cols-2 gap-2">
                     <div><Label>Номер договора</Label><Input value={contractForm.contractNumber} onChange={(e) => setContractForm({ ...contractForm, contractNumber: e.target.value })} /></div>
@@ -864,7 +889,7 @@ export default function ManagementFinancePage() {
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit" className="flex-1">{contractForm.id ? "Сохранить" : "Добавить"}</Button>
-                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", customer: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
+                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
                   </div>
                 </form>
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -883,7 +908,7 @@ export default function ManagementFinancePage() {
                             {c.scanFileId ? <a href={`/api/files/${c.scanFileId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline"><FileText className="h-3.5 w-3.5" /> Скан</a> : "—"}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, customer: c.customer, customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, customer: c.customer, customerRepresentative: (c as { customerRepresentative?: string }).customerRepresentative ?? "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("contract", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                           </td>
                         </tr>

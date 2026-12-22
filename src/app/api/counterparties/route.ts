@@ -12,7 +12,7 @@ export async function GET() {
     if (isResponse(user)) return user;
     const membership = await prisma.companyMember.findUnique({ where: { userId: user.id } }) ?? await prisma.projectMember.findFirst({ where: { userId: user.id } });
     if (!membership) return NextResponse.json({ counterparties: [] });
-    const counterparties = await prisma.financeCounterparty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+    const counterparties = await prisma.financeCounterparty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, color: true } });
     return NextResponse.json({ counterparties });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить контрагентов");

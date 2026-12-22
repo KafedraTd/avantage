@@ -568,6 +568,7 @@ model FinanceContract {
   executorId       String?  @map("executor_id") @db.Uuid
   customerId       String?  @map("customer_id") @db.Uuid
   contractNumber   String   @default("") @map("contract_number")
+  customerRepresentative String @default("") @map("customer_representative")
   contractDate     String?  @map("contract_date")
   scanFileId       String?  @map("scan_file_id") @db.Uuid
   scanName         String?  @map("scan_name")

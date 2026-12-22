@@ -28,6 +28,7 @@ export type CounterpartyItem = {
 export type ContractItem = {
   id: string;
   executor: string;
+  customerRepresentative?: string;
   customer: string;
   customerInn: string;
   customerKpp: string;
