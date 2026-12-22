@@ -60,7 +60,18 @@ export async function GET(request: Request, { params }: Context) {
     const membership = await requireMembership(id, user.id);
     if (!membership) return badRequest("Проект не найден или нет доступа", 404);
     const members = await prisma.projectMember.findMany({ where: { projectId: id }, include: { user: { select: { id: true, fullName: true, email: true, avatarUrl: true } } }, orderBy: { createdAt: "asc" } });
-    return NextResponse.json({ members: members.map((member) => ({ ...serializeMember(member), full_name: member.user.fullName, email: member.user.email, avatar_url: member.user.avatarUrl })) });
+    let invitations: { email: string; position: string; department: string; hrRole: string; extraProjectIds: unknown }[] = [];
+    if (canManageProject(membership.role)) {
+      const pending = await prisma.projectInvitation.findMany({
+        where: { projectId: id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        select: { email: true, position: true, department: true, hrRole: true, extraProjectIds: true },
+      });
+      invitations = pending;
+    }
+    return NextResponse.json({
+      members: members.map((member) => ({ ...serializeMember(member), full_name: member.user.fullName, email: member.user.email, avatar_url: member.user.avatarUrl })),
+      invitations,
+    });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить участников проекта");
   }
