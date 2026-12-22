@@ -960,7 +960,7 @@ export default function ManagementFinancePage() {
                           onChange={(e) => setContractForm({ ...contractForm, customerRepresentative: e.target.value })}
                           className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
                         >
-                          {!persons.length && <option value="">Нет менеджера</option>}
+                          <option value="">{persons.length ? "— не выбран —" : "Нет менеджера"}</option>
                           {persons.map((pp) => <option key={pp.fullName} value={pp.fullName}>{pp.fullName}{pp.position ? ` (${pp.position})` : ""}</option>)}
                         </select>
                       </div>
@@ -1003,10 +1003,8 @@ export default function ManagementFinancePage() {
                           </td>
                           <td className="px-3 py-2 text-right">
                             <button type="button" onClick={() => {
-                              const cp = counterparties.find((x) => x.id === c.customerId);
-                              const firstPerson = (cp?.persons ?? []).find((pp) => pp.fullName.trim());
                               const savedRep = (c as { customerRepresentative?: string }).customerRepresentative ?? "";
-                              setContractForm({ id: c.id, executor: c.executor, executorId: c.executorId ?? "", executorTouched: true, customer: c.customer, customerRepresentative: savedRep || firstPerson?.fullName || "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName });
+                              setContractForm({ id: c.id, executor: c.executor, executorId: c.executorId ?? "", executorTouched: true, customer: c.customer, customerRepresentative: savedRep, customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName });
                             }} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("contract", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                           </td>
