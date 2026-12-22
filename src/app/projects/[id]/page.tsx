@@ -141,6 +141,7 @@ export default function ProjectBoardPage() {
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [inviteProjects, setInviteProjects] = useState<{ id: string; name: string; membership_role?: string }[]>([]);
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<{ email: string; position: string; department: string; hrRole: string; extraProjectIds: string[] }[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
   const openedLinkedTask = useRef<string | null>(null);
@@ -714,6 +715,13 @@ export default function ProjectBoardPage() {
         setInviteProjects(list.filter((pr) => pr.membership_role === "owner" || pr.membership_role === "manager"));
       })
       .catch(() => null);
+    void fetch(`/api/projects/${projectId}/members`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        setPendingInvites((data.invitations ?? []) as { email: string; position: string; department: string; hrRole: string; extraProjectIds: string[] }[]);
+      })
+      .catch(() => null);
   }, [inviteOpen, projectId]);
 
   useEffect(() => {
@@ -1198,9 +1206,21 @@ export default function ProjectBoardPage() {
             <div className="space-y-2">
               <Label htmlFor="invite-email">Email пользователя</Label>
               <Input id="invite-email" type="email" value={inviteEmail} onChange={(event) => {
-                setInviteEmail(event.target.value);
+                const nextEmail = event.target.value;
+                setInviteEmail(nextEmail);
                 setInviteUrl(null);
+                const pending = pendingInvites.find((inv) => inv.email.toLowerCase() === nextEmail.trim().toLowerCase());
+                if (pending) {
+                  setInvitePosition(pending.position ?? "");
+                  setInviteDepartment(pending.department ?? "");
+                  setInviteHrRole(pending.hrRole ?? "");
+                  const extras = Array.isArray(pending.extraProjectIds) ? pending.extraProjectIds : [];
+                  setInviteProjectIds([...new Set([projectId, ...extras])]);
+                }
               }} required placeholder="colleague@example.com" />
+              {pendingInvites.some((inv) => inv.email.toLowerCase() === inviteEmail.trim().toLowerCase()) && (
+                <p className="text-[11px] text-blue-600">Для этого email уже есть активное приглашение — данные подгружены, при создании ссылки оно обновится.</p>
+              )}
             </div>
             {inviteProjects.length > 1 && (
               <div className="space-y-1.5">
