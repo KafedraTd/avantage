@@ -526,25 +526,24 @@ export default function ManagementHrPage() {
                     <tr key={e.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2 font-medium text-slate-900">
                         <div className="flex items-center gap-2">
-                          <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-[11px] font-bold text-blue-700">
+                          <label className="relative inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-blue-100 text-[11px] font-bold text-blue-700" title="Загрузить или заменить фото сотрудника">
                             {e.photoPath ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={`/api/management/hr/photo/${e.id}`} alt="" className="h-full w-full object-cover" />
+                              <img src={`/api/management/hr/photo/${e.id}?v=${e.photoPath}`} alt="" className="h-full w-full object-cover" />
                             ) : (
                               `${(e.lastName ?? "").charAt(0)}${(e.firstName ?? "").charAt(0)}`.toUpperCase() || "?"
                             )}
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp"
-                              className="absolute inset-0 cursor-pointer opacity-0"
-                              title="Загрузить или заменить фото сотрудника"
+                              className="hidden"
                               onChange={(ev) => {
                                 const file = ev.target.files?.[0];
                                 if (file) void uploadPhoto(e.id, file);
                                 ev.target.value = "";
                               }}
                             />
-                          </span>
+                          </label>
                           <span>
                             {e.shortName ?? e.fullName}
                             {e.middleName ? <span className="block text-[10px] font-normal text-slate-400">{e.middleName}</span> : null}

@@ -768,6 +768,16 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     await fetch(`/api/tasks/${target.taskId}/stickers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stickerId, assigned }) }).catch(() => undefined);
   }
 
+  useEffect(() => {
+    if (!rolePickerOpen) return;
+    function onDocClick(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      if (!event.target.closest("[data-role-picker]")) setRolePickerOpen(null);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [rolePickerOpen]);
+
   function infoAvatar(userId: string, cls?: string) {
     const viewer = viewers.find((v) => v.id === userId);
     const profile = profilesById.get(userId) ?? (viewer ? { id: userId, full_name: viewer.name, email: null, avatar_url: null, created_at: "" } : undefined);
@@ -1062,7 +1072,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   <span className="flex items-center">
                     {userIds.length ? userIds.map((id, index) => <button key={id} type="button" title={`${viewers.find((v) => v.id === id)?.name ?? "Участник"} — изменить`} aria-label={`Изменить назначение: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="cursor-pointer rounded-full hover:ring-2 hover:ring-blue-400" style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</button>) : <span className="text-slate-400">—</span>}
                   </span>
-                  <span className="relative">
+                  <span className="relative" data-role-picker>
                     <button type="button" aria-label={`Назначить: ${role}`} title={`Назначить: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="grid size-5 cursor-pointer place-items-center rounded-full border border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600">
                       <Plus className="size-3" />
                     </button>
