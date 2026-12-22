@@ -45,6 +45,14 @@ export type ContractItem = {
   createdAt: string;
 };
 
+export type ExecutorItem = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  note: string;
+  createdAt: string;
+};
+
 export type ServiceItem = {
   id: string;
   name: string;

@@ -61,19 +61,32 @@ const serviceSchema = z.object({
   note: z.string().trim().max(2000).default(""),
 });
 
+const executorSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  isDefault: z.boolean().default(false),
+  note: z.string().trim().max(2000).default(""),
+});
+
+async function applySingleExecutorDefault(id: string, isDefault: boolean) {
+  if (isDefault) {
+    await prisma.financeExecutor.updateMany({ where: { id: { not: id } }, data: { isDefault: false } });
+  }
+}
+
 export async function GET() {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
     if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
-    const [counterparties, contracts, services] = await Promise.all([
+    const [counterparties, contracts, services, executors] = await Promise.all([
       prisma.financeCounterparty.findMany({ orderBy: { name: "asc" } }),
       prisma.financeContract.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.financeService.findMany({ orderBy: { name: "asc" } }),
+      prisma.financeExecutor.findMany({ orderBy: { name: "asc" } }),
     ]);
 
-    return NextResponse.json({ counterparties, contracts, services });
+    return NextResponse.json({ counterparties, contracts, services, executors });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить справочники");
   }
@@ -111,11 +124,19 @@ export async function POST(request: Request) {
         }
       }
       if (data.executorId) {
-        const ex = await prisma.financeCounterparty.findUnique({ where: { id: data.executorId } });
+        const ex = await prisma.financeExecutor.findUnique({ where: { id: data.executorId } });
         if (ex) data.executor = ex.name;
       }
       const item = await prisma.financeContract.create({ data });
       return NextResponse.json({ item }, { status: 201 });
+    }
+    if (body.kind === "executor") {
+      const parsed = executorSchema.safeParse(body.data);
+      if (!parsed.success) return badRequest("Заполните наименование исполнителя");
+      const item = await prisma.financeExecutor.create({ data: parsed.data });
+      await applySingleExecutorDefault(item.id, parsed.data.isDefault);
+      const fresh = await prisma.financeExecutor.findUnique({ where: { id: item.id } });
+      return NextResponse.json({ item: fresh }, { status: 201 });
     }
     if (body.kind === "service") {
       const parsed = serviceSchema.safeParse(body.data);
@@ -196,11 +217,23 @@ export async function PATCH(request: Request) {
         }
       }
       if (data.executorId) {
-        const ex = await prisma.financeCounterparty.findUnique({ where: { id: data.executorId } });
+        const ex = await prisma.financeExecutor.findUnique({ where: { id: data.executorId } });
         if (ex) data.executor = ex.name;
       }
       const item = await prisma.financeContract.update({ where: { id: body.id }, data });
       return NextResponse.json({ item });
+    }
+    if (body.kind === "executor") {
+      const parsed = z.object({
+        name: z.string().trim().min(1).max(255).optional(),
+        isDefault: z.boolean().optional(),
+        note: z.string().trim().max(2000).optional(),
+      }).safeParse(body.data);
+      if (!parsed.success) return badRequest("Проверьте поля исполнителя");
+      const item = await prisma.financeExecutor.update({ where: { id: body.id }, data: parsed.data });
+      await applySingleExecutorDefault(item.id, parsed.data.isDefault === true);
+      const fresh = await prisma.financeExecutor.findUnique({ where: { id: item.id } });
+      return NextResponse.json({ item: fresh });
     }
     if (body.kind === "service") {
       const parsed = z.object({
@@ -232,6 +265,7 @@ export async function DELETE(request: Request) {
     if (body.kind === "counterparty") await prisma.financeCounterparty.delete({ where: { id: body.id } });
     else if (body.kind === "contract") await prisma.financeContract.delete({ where: { id: body.id } });
     else if (body.kind === "service") await prisma.financeService.delete({ where: { id: body.id } });
+    else if (body.kind === "executor") await prisma.financeExecutor.delete({ where: { id: body.id } });
     else return badRequest("Неизвестный справочник");
 
     return NextResponse.json({ ok: true });

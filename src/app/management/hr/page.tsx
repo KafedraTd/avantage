@@ -28,6 +28,24 @@ const STATUS_BADGE: Record<HrVacationStatus, string> = {
   "Отменён": "bg-rose-100 text-rose-700",
 };
 
+const GANTT_BAR: Record<HrVacationStatus, string> = {
+  "Запланирован": "bg-slate-400",
+  "Согласован": "bg-blue-500",
+  "В отпуске": "bg-emerald-500",
+  "Завершён": "bg-slate-300",
+  "Отменён": "bg-rose-400",
+};
+
+function vacationProgress(startDate: string, endDate: string): number {
+  const s = new Date(`${startDate}T00:00:00Z`).getTime();
+  const e = new Date(`${endDate}T00:00:00Z`).getTime() + 86_400_000;
+  if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return 0;
+  const now = Date.now();
+  if (now <= s) return 0;
+  if (now >= e) return 100;
+  return Math.round(((now - s) / (e - s)) * 100);
+}
+
 function daysBetween(start: string, end: string): number {
   const s = new Date(`${start}T00:00:00Z`).getTime();
   const e = new Date(`${end}T00:00:00Z`).getTime();
@@ -61,7 +79,7 @@ function isoDay(d: Date): string {
 
 export default function ManagementHrPage() {
   const { user, loading } = useRequireAuth();
-  const [tab, setTab] = useState<"worktime" | "vacations" | "employees">("vacations");
+  const [tab, setTab] = useState<"worktime" | "vacations" | "employees">(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "employees" ? "employees" : "vacations");
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
   const [employees, setEmployees] = useState<HrEmployeeItem[]>([]);
   const [requesterRole, setRequesterRole] = useState("member");
@@ -110,9 +128,43 @@ export default function ManagementHrPage() {
     void loadAll();
   }, [loadAll]);
 
-  const yearVacations = useMemo(
-    () => vacations.filter((v) => v.startDate.startsWith(String(year)) || v.endDate.startsWith(String(year))),
-    [vacations, year],
+  const [chartMode, setChartMode] = useState<"table" | "gantt">("table");
+
+  const monthColumns = useMemo(() => {
+    let maxY = year;
+    let maxM = 11;
+    for (const v of vacations) {
+      if (v.status === "Отменён") continue;
+      const end = new Date(`${v.endDate}T00:00:00Z`);
+      if (Number.isNaN(end.getTime())) continue;
+      const ey = end.getUTCFullYear();
+      const em = end.getUTCMonth();
+      if (ey > maxY || (ey === maxY && em > maxM)) {
+        maxY = ey;
+        maxM = em;
+      }
+    }
+    const cols: { y: number; m: number }[] = [];
+    let y = year;
+    let m = 0;
+    while ((y < maxY || (y === maxY && m <= maxM)) && cols.length < 60) {
+      cols.push({ y, m });
+      m += 1;
+      if (m > 11) { m = 0; y += 1; }
+    }
+    return cols;
+  }, [vacations, year]);
+
+  const timeline = useMemo(() => {
+    const start = Date.UTC(year, 0, 1);
+    const last = monthColumns[monthColumns.length - 1] ?? { y: year, m: 11 };
+    const end = Date.UTC(last.y, last.m + 1, 1);
+    return { start, end, span: end - start };
+  }, [year, monthColumns]);
+
+  const allYearVacations = useMemo(
+    () => vacations.filter((v) => v.status !== "Отменён" && v.endDate >= `${year}-01-01` && v.startDate <= `${timeline.end ? new Date(timeline.end).toISOString().slice(0, 10) : `${year}-12-31`}`),
+    [vacations, year, timeline],
   );
 
   async function saveEmployee(event: FormEvent) {
@@ -289,31 +341,94 @@ export default function ManagementHrPage() {
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900">График отпусков на {year} год</h2>
-                <div className="flex items-center gap-1">
-                  <Button size="sm" variant="outline" onClick={() => setYear((y) => y - 1)}>← {year - 1}</Button>
-                  <Button size="sm" variant="outline" onClick={() => setYear((y) => y + 1)}>{year + 1} →</Button>
+                <div className="flex items-center gap-2">
+                  <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                    <button type="button" onClick={() => setChartMode("table")} className={cn("cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium", chartMode === "table" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>Таблица</button>
+                    <button type="button" onClick={() => setChartMode("gantt")} className={cn("cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium", chartMode === "gantt" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>Диаграмма</button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="outline" onClick={() => setYear((y) => y - 1)}>← {year - 1}</Button>
+                    <Button size="sm" variant="outline" onClick={() => setYear((y) => y + 1)}>{year + 1} →</Button>
+                  </div>
                 </div>
               </div>
+              {chartMode === "gantt" ? (
+                <div className="overflow-x-auto">
+                  <div className="min-w-[640px]">
+                    <div className="flex border-b text-[11px] text-slate-500">
+                      <div className="w-40 shrink-0 px-2 py-1.5">Сотрудник</div>
+                      <div className="relative flex-1">
+                        {monthColumns.map((col) => {
+                          const tick = Date.UTC(col.y, col.m, 1);
+                          const left = ((tick - timeline.start) / timeline.span) * 100;
+                          return (
+                            <span key={`${col.y}-${col.m}`} className="absolute top-1.5 whitespace-nowrap" style={{ left: `${left}%` }}>
+                              {MONTHS_RU[col.m]}{col.y !== year ? ` ${String(col.y).slice(2)}` : ""}
+                            </span>
+                          );
+                        })}
+                        <div className="h-7" />
+                      </div>
+                    </div>
+                    <div className="divide-y">
+                      {employees.map((emp) => {
+                        const empVacs = allYearVacations.filter((v) => v.employeeId === emp.id);
+                        return (
+                          <div key={emp.id} className="flex items-center py-1">
+                            <div className="w-40 shrink-0 truncate px-2 text-xs font-medium text-slate-800">{emp.shortName ?? emp.fullName}</div>
+                            <div className="relative h-5 flex-1">
+                              {monthColumns.map((col) => {
+                                const tick = Date.UTC(col.y, col.m, 1);
+                                const left = ((tick - timeline.start) / timeline.span) * 100;
+                                return <div key={`${col.y}-${col.m}`} className="absolute inset-y-0 border-l border-slate-100" style={{ left: `${left}%` }} />;
+                              })}
+                              {empVacs.map((v) => {
+                                const s = Math.max(new Date(`${v.startDate}T00:00:00Z`).getTime(), timeline.start);
+                                const e = Math.min(new Date(`${v.endDate}T00:00:00Z`).getTime() + 86_400_000, timeline.end);
+                                if (e <= s) return null;
+                                const left = ((s - timeline.start) / timeline.span) * 100;
+                                const width = ((e - s) / timeline.span) * 100;
+                                return (
+                                  <div
+                                    key={v.id}
+                                    title={`${formatDateRu(v.startDate)} — ${formatDateRu(v.endDate)} (${v.kind}, ${v.status})`}
+                                    className={cn("absolute top-0.5 h-4 rounded", GANTT_BAR[v.status])}
+                                    style={{ left: `${left}%`, width: `${Math.max(width, 0.8)}%` }}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {employees.length === 0 && (
+                        <div className="px-4 py-6 text-center text-xs text-slate-400">Добавьте сотрудников на вкладке «Сотрудники», чтобы планировать отпуска</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-slate-50 text-[11px] text-slate-500">
                     <tr>
                       <th className="px-2 py-1.5 min-w-[160px]">Сотрудник</th>
-                      {MONTHS_RU.map((m) => <th key={m} className="px-1.5 py-1.5 text-center">{m}</th>)}
+                      {monthColumns.map((col) => <th key={`${col.y}-${col.m}`} className="px-1.5 py-1.5 text-center whitespace-nowrap">{MONTHS_RU[col.m]}{col.y !== year ? ` ${String(col.y).slice(2)}` : ""}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {employees.map((emp) => {
-                      const empVacs = yearVacations.filter((v) => v.employeeId === emp.id && v.status !== "Отменён");
+                      const empVacs = vacations.filter((v) => v.employeeId === emp.id && v.status !== "Отменён");
                       return (
                         <tr key={emp.id}>
                           <td className="px-2 py-2 font-medium text-slate-800">{emp.shortName ?? emp.fullName}</td>
-                          {MONTHS_RU.map((_, monthIdx) => {
-                            const mStart = `${year}-${String(monthIdx + 1).padStart(2, "0")}-01`;
-                            const mEnd = `${year}-${String(monthIdx + 1).padStart(2, "0")}-31`;
+                          {monthColumns.map((col) => {
+                            const mm = String(col.m + 1).padStart(2, "0");
+                            const mStart = `${col.y}-${mm}-01`;
+                            const mEnd = `${col.y}-${mm}-31`;
                             const hit = empVacs.find((v) => v.startDate <= mEnd && v.endDate >= mStart);
                             return (
-                              <td key={monthIdx} className="px-1 py-1.5 text-center">
+                              <td key={`${col.y}-${col.m}`} className="px-1 py-1.5 text-center">
                                 {hit ? (
                                   <span title={`${formatDateRu(hit.startDate)} — ${formatDateRu(hit.endDate)} (${hit.kind}, ${hit.status})`} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
                                     {daysBetween(hit.startDate, hit.endDate)}д
@@ -326,11 +441,12 @@ export default function ManagementHrPage() {
                       );
                     })}
                     {employees.length === 0 && (
-                      <tr><td colSpan={13} className="px-4 py-6 text-center text-slate-400">Добавьте сотрудников на вкладке «Сотрудники», чтобы планировать отпуска</td></tr>
+                      <tr><td colSpan={monthColumns.length + 1} className="px-4 py-6 text-center text-slate-400">Добавьте сотрудников на вкладке «Сотрудники», чтобы планировать отпуска</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
 
             {/* Form + list */}
@@ -388,7 +504,12 @@ export default function ManagementHrPage() {
                           {v.employeeName}
                           {v.employeePosition ? <span className="block text-[10px] font-normal text-slate-400">{v.employeePosition}</span> : null}
                         </td>
-                        <td className="px-3 py-2 font-mono">{formatDateRu(v.startDate)} — {formatDateRu(v.endDate)}</td>
+                        <td className="px-3 py-2 font-mono" style={{ background: `linear-gradient(90deg, rgba(16,185,129,0.25) ${vacationProgress(v.startDate, v.endDate)}%, transparent ${vacationProgress(v.startDate, v.endDate)}%)` }}>
+                          {formatDateRu(v.startDate)} — {formatDateRu(v.endDate)}
+                          {v.status !== "Отменён" && v.status !== "Завершён" && vacationProgress(v.startDate, v.endDate) > 0 && vacationProgress(v.startDate, v.endDate) < 100 ? (
+                            <span className="ml-1 text-[10px] font-semibold text-emerald-700">{vacationProgress(v.startDate, v.endDate)}%</span>
+                          ) : null}
+                        </td>
                         <td className="px-3 py-2 text-center font-semibold">{daysBetween(v.startDate, v.endDate)}</td>
                         <td className="px-3 py-2">{v.kind}</td>
                         <td className="px-3 py-2">

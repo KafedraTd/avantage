@@ -21,6 +21,7 @@ import {
   type ContractItem,
   type CostRecordItem,
   type CounterpartyItem,
+  type ExecutorItem,
   type FinanceStage,
   type RebillLineItem,
   type ServiceItem,
@@ -28,8 +29,16 @@ import {
 } from "@/lib/finance";
 
 type TabKey = "cost" | "dictionaries";
-type DictTab = "counterparties" | "contracts" | "services";
+type DictTab = "counterparties" | "contracts" | "services" | "executors";
 type ViewMode = "kanban" | "table";
+
+const DICT_TABS: DictTab[] = ["counterparties", "contracts", "services", "executors"];
+
+function initialDictTab(): DictTab {
+  if (typeof window === "undefined") return "counterparties";
+  const param = new URLSearchParams(window.location.search).get("dict") as DictTab | null;
+  return param && DICT_TABS.includes(param) ? param : "counterparties";
+}
 
 function emptyRecord(): Partial<CostRecordItem> {
   return {
@@ -76,14 +85,15 @@ function emptyRebillLine(): RebillLineItem {
 
 export default function ManagementFinancePage() {
   const { user, loading } = useRequireAuth();
-  const [tab, setTab] = useState<TabKey>("cost");
-  const [dictTab, setDictTab] = useState<DictTab>("counterparties");
+  const [tab, setTab] = useState<TabKey>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dict") ? "dictionaries" : "cost");
+  const [dictTab, setDictTab] = useState<DictTab>(initialDictTab);
   const [viewMode, setViewMode] = useState<ViewMode>("kanban");
 
   const [records, setRecords] = useState<CostRecordItem[]>([]);
   const [counterparties, setCounterparties] = useState<CounterpartyItem[]>([]);
   const [contracts, setContracts] = useState<ContractItem[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
+  const [executors, setExecutors] = useState<ExecutorItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,6 +117,7 @@ export default function ManagementFinancePage() {
   const [contractForm, setContractForm] = useState({
     id: "",
     executor: "",
+    executorId: "",
     customer: "",
     customerId: "",
     customerRepresentative: "",
@@ -122,6 +133,8 @@ export default function ManagementFinancePage() {
     scanName: "" as string | null,
   });
   const [serviceForm, setServiceForm] = useState({ id: "", name: "", price: 0, note: "" });
+  const emptyExForm = { id: "", name: "", isDefault: false, note: "" };
+  const [exForm, setExForm] = useState(emptyExForm);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
@@ -148,6 +161,7 @@ export default function ManagementFinancePage() {
         setCounterparties(d.counterparties ?? []);
         setContracts(d.contracts ?? []);
         setServices(d.services ?? []);
+        setExecutors(d.executors ?? []);
       }
       if (recRes.ok && dictRes.ok) setError(null);
     } catch {
@@ -160,6 +174,12 @@ export default function ManagementFinancePage() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    const def = executors.find((x) => x.isDefault);
+    if (!def) return;
+    setContractForm((cur) => (cur.id || cur.executorId || cur.executor ? cur : { ...cur, executorId: def.id, executor: def.name }));
+  }, [executors]);
 
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -324,7 +344,7 @@ export default function ManagementFinancePage() {
     });
   }
 
-  async function saveDictionary(kind: "counterparty" | "contract" | "service", event: FormEvent) {
+  async function saveDictionary(kind: "counterparty" | "contract" | "service" | "executor", event: FormEvent) {
     event.preventDefault();
     setError(null);
     let id = "";
@@ -337,10 +357,14 @@ export default function ManagementFinancePage() {
         color: cpForm.color, persons: cpForm.persons.filter((person) => person.fullName.trim()),
         contacts: cpForm.contacts, note: cpForm.note,
       };
+    } else if (kind === "executor") {
+      id = exForm.id;
+      data = { name: exForm.name, isDefault: exForm.isDefault, note: exForm.note };
     } else if (kind === "contract") {
       id = contractForm.id;
       data = {
         executor: contractForm.executor,
+        executorId: contractForm.executorId || null,
         customerRepresentative: contractForm.customerRepresentative,
         customer: contractForm.customer,
         customerId: contractForm.customerId || null,
@@ -371,12 +395,13 @@ export default function ManagementFinancePage() {
       return;
     }
     if (kind === "counterparty") setCpForm(emptyCpForm);
-    if (kind === "contract") setContractForm({ id: "", executor: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
+    if (kind === "contract") setContractForm({ id: "", executor: "", executorId: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
     if (kind === "service") setServiceForm({ id: "", name: "", price: 0, note: "" });
+    if (kind === "executor") setExForm(emptyExForm);
     await loadAll();
   }
 
-  async function deleteDictionary(kind: "counterparty" | "contract" | "service", id: string) {
+  async function deleteDictionary(kind: "counterparty" | "contract" | "service" | "executor", id: string) {
     if (!window.confirm("Удалить запись?")) return;
     const res = await fetch("/api/management/finance/dictionaries", {
       method: "DELETE",
@@ -689,6 +714,7 @@ export default function ManagementFinancePage() {
                 ["counterparties", `Контрагенты (${counterparties.length})`],
                 ["contracts", `Договоры (${contracts.length})`],
                 ["services", `Услуги (${services.length})`],
+                ["executors", `Исполнители (${executors.length})`],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}
@@ -832,7 +858,20 @@ export default function ManagementFinancePage() {
               <div className="grid gap-4 lg:grid-cols-[400px_1fr]">
                 <form onSubmit={(e) => void saveDictionary("contract", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <h3 className="text-sm font-semibold text-slate-900">{contractForm.id ? "Редактировать договор" : "Новый договор"}</h3>
-                  <div><Label>Исполнитель</Label><Input value={contractForm.executor} onChange={(e) => setContractForm({ ...contractForm, executor: e.target.value })} placeholder="Наша компания" /></div>
+                  <div>
+                    <Label>Исполнитель (из справочника)</Label>
+                    <select
+                      value={contractForm.executorId}
+                      onChange={(e) => {
+                        const ex = executors.find((x) => x.id === e.target.value);
+                        setContractForm({ ...contractForm, executorId: e.target.value, executor: ex ? ex.name : "" });
+                      }}
+                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
+                    >
+                      <option value="">— не выбран —</option>
+                      {executors.map((x) => <option key={x.id} value={x.id}>{x.name}{x.isDefault ? " (по умолчанию)" : ""}</option>)}
+                    </select>
+                  </div>
                   <div>
                     <Label>Заказчик (из справочника)</Label>
                     <select
@@ -889,7 +928,7 @@ export default function ManagementFinancePage() {
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit" className="flex-1">{contractForm.id ? "Сохранить" : "Добавить"}</Button>
-                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
+                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", executorId: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
                   </div>
                 </form>
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -908,7 +947,7 @@ export default function ManagementFinancePage() {
                             {c.scanFileId ? <a href={`/api/files/${c.scanFileId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline"><FileText className="h-3.5 w-3.5" /> Скан</a> : "—"}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, customer: c.customer, customerRepresentative: (c as { customerRepresentative?: string }).customerRepresentative ?? "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, executorId: c.executorId ?? "", customer: c.customer, customerRepresentative: (c as { customerRepresentative?: string }).customerRepresentative ?? "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("contract", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                           </td>
                         </tr>
@@ -950,6 +989,45 @@ export default function ManagementFinancePage() {
                         </tr>
                       ))}
                       {services.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Услуг пока нет</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {dictTab === "executors" && (
+              <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+                <form onSubmit={(e) => void saveDictionary("executor", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold text-slate-900">{exForm.id ? "Редактировать исполнителя" : "Новый исполнитель"}</h3>
+                  <div><Label>Наименование *</Label><Input required value={exForm.name} onChange={(e) => setExForm({ ...exForm, name: e.target.value })} placeholder="ООО «Наша компания»" /></div>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={exForm.isDefault} onChange={(e) => setExForm({ ...exForm, isDefault: e.target.checked })} className="h-4 w-4 rounded border-slate-300" />
+                    Исполнитель по умолчанию в новых договорах
+                  </label>
+                  <div><Label>Примечание</Label><Input value={exForm.note} onChange={(e) => setExForm({ ...exForm, note: e.target.value })} /></div>
+                  <div className="flex gap-2">
+                    <Button type="submit" className="flex-1">{exForm.id ? "Сохранить" : "Добавить"}</Button>
+                    {exForm.id && <Button type="button" variant="outline" onClick={() => setExForm(emptyExForm)}>Отмена</Button>}
+                  </div>
+                </form>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b bg-slate-50 text-[11px] uppercase text-slate-500">
+                      <tr><th className="px-3 py-2">Наименование</th><th className="px-3 py-2">По умолчанию</th><th className="px-3 py-2">Примечание</th><th className="px-3 py-2 w-20" /></tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {executors.map((x) => (
+                        <tr key={x.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-medium text-slate-900">{x.name}</td>
+                          <td className="px-3 py-2">{x.isDefault ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Да</span> : "—"}</td>
+                          <td className="px-3 py-2 text-slate-600">{x.note || "—"}</td>
+                          <td className="px-3 py-2 text-right">
+                            <button type="button" onClick={() => setExForm({ id: x.id, name: x.name, isDefault: x.isDefault, note: x.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => void deleteDictionary("executor", x.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
+                          </td>
+                        </tr>
+                      ))}
+                      {executors.length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Исполнителей пока нет</td></tr>}
                     </tbody>
                   </table>
                 </div>

@@ -5,7 +5,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { counterpartyColorRows } from "@/lib/color";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, Building2, CalendarDays, ChevronRight, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound, Wallet, FolderOutput, Trash2} from "lucide-react";
+import { BarChart3, BookOpen, Briefcase, Building2, CalendarDays, ChevronRight, FileText, Folder, FolderKanban, FolderPlus, Handshake, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound, Users, Wallet, FolderOutput, Trash2} from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -360,6 +360,11 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
               {projects.filter((project) => project.folder_id === folder.id).map((project) => projectLink(project, true))}
             </div>
           ))}
+          {!collapsed && <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Справочники</div>}
+          <NavLink href="/management/finance?dict=counterparties" icon={Handshake} active={false} collapsed={collapsed}>Контрагенты</NavLink>
+          <NavLink href="/management/finance?dict=executors" icon={Briefcase} active={false} collapsed={collapsed}>Исполнители</NavLink>
+          <NavLink href="/management/hr?tab=employees" icon={Users} active={false} collapsed={collapsed}>Сотрудники</NavLink>
+          <NavLink href="/management/finance?dict=contracts" icon={FileText} active={false} collapsed={collapsed}>Договоры</NavLink>
           {!collapsed && <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Управление</div>}
           <NavLink href="/management/finance" icon={Wallet} active={pathname === "/management/finance"} collapsed={collapsed}>Финансы</NavLink>
           <NavLink href="/management/hr" icon={CalendarDays} active={pathname === "/management/hr"} collapsed={collapsed}>Кадры</NavLink>

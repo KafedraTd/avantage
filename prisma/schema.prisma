@@ -584,6 +584,18 @@ model FinanceContract {
   @@map("finance_contracts")
 }
 
+model FinanceExecutor {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  isDefault Boolean  @default(false) @map("is_default")
+  note      String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([name])
+  @@map("finance_executors")
+}
+
 model FinanceService {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
