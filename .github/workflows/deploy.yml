@@ -7,6 +7,10 @@ on:
       - devin/1795885411-postgres-prisma-sse
   workflow_dispatch:
 
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
