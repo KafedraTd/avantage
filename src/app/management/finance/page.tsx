@@ -118,6 +118,7 @@ export default function ManagementFinancePage() {
     id: "",
     executor: "",
     executorId: "",
+    executorTouched: false,
     customer: "",
     customerId: "",
     customerRepresentative: "",
@@ -178,7 +179,7 @@ export default function ManagementFinancePage() {
   useEffect(() => {
     const def = executors.find((x) => x.isDefault);
     if (!def) return;
-    setContractForm((cur) => (cur.id || cur.executorId || cur.executor ? cur : { ...cur, executorId: def.id, executor: def.name }));
+    setContractForm((cur) => (cur.id || cur.executorTouched ? cur : { ...cur, executorId: def.id, executor: def.name }));
   }, [executors]);
 
   const filteredRecords = useMemo(() => {
@@ -395,7 +396,7 @@ export default function ManagementFinancePage() {
       return;
     }
     if (kind === "counterparty") setCpForm(emptyCpForm);
-    if (kind === "contract") setContractForm({ id: "", executor: "", executorId: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
+    if (kind === "contract") setContractForm({ id: "", executor: "", executorId: "", executorTouched: false, customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
     if (kind === "service") setServiceForm({ id: "", name: "", price: 0, note: "" });
     if (kind === "executor") setExForm(emptyExForm);
     await loadAll();
@@ -436,7 +437,7 @@ export default function ManagementFinancePage() {
         name: item.name || cur.name,
         kind: item.kind || cur.kind,
         inn: item.inn || cur.inn,
-        kpp: item.kpp || cur.kpp,
+        kpp: item.kind === "ЮЛ" ? item.kpp || cur.kpp : "",
         ogrn: item.ogrn || cur.ogrn,
         regDate: item.regDate || cur.regDate,
         address: item.address || cur.address,
@@ -918,7 +919,7 @@ export default function ManagementFinancePage() {
                       value={contractForm.executorId}
                       onChange={(e) => {
                         const ex = executors.find((x) => x.id === e.target.value);
-                        setContractForm({ ...contractForm, executorId: e.target.value, executor: ex ? ex.name : "" });
+                        setContractForm({ ...contractForm, executorId: e.target.value, executor: ex ? ex.name : "", executorTouched: true });
                       }}
                       className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm"
                     >
@@ -982,7 +983,7 @@ export default function ManagementFinancePage() {
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit" className="flex-1">{contractForm.id ? "Сохранить" : "Добавить"}</Button>
-                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", executorId: "", customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
+                    {contractForm.id && <Button type="button" variant="outline" onClick={() => setContractForm({ id: "", executor: "", executorId: "", executorTouched: false, customer: "", customerRepresentative: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null })}>Отмена</Button>}
                   </div>
                 </form>
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -1001,7 +1002,12 @@ export default function ManagementFinancePage() {
                             {c.scanFileId ? <a href={`/api/files/${c.scanFileId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline"><FileText className="h-3.5 w-3.5" /> Скан</a> : "—"}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <button type="button" onClick={() => setContractForm({ id: c.id, executor: c.executor, executorId: c.executorId ?? "", customer: c.customer, customerRepresentative: (c as { customerRepresentative?: string }).customerRepresentative ?? "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => {
+                              const cp = counterparties.find((x) => x.id === c.customerId);
+                              const firstPerson = (cp?.persons ?? []).find((pp) => pp.fullName.trim());
+                              const savedRep = (c as { customerRepresentative?: string }).customerRepresentative ?? "";
+                              setContractForm({ id: c.id, executor: c.executor, executorId: c.executorId ?? "", executorTouched: true, customer: c.customer, customerRepresentative: savedRep || firstPerson?.fullName || "", customerId: c.customerId ?? "", customerInn: c.customerInn, customerKpp: c.customerKpp, contractNumber: c.contractNumber, contractDate: c.contractDate ?? "", rateDt: c.rateDt, rateExtra: c.rateExtra, brokerProcessing: c.brokerProcessing, dtExpenses: c.dtExpenses, scanFileId: c.scanFileId, scanName: c.scanName });
+                            }} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("contract", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                           </td>
                         </tr>
