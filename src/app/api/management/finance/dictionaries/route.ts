@@ -6,13 +6,36 @@ import { prisma } from "@/server/prisma";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const personSchema = z.object({
+  fullName: z.string().trim().max(255).default(""),
+  position: z.string().trim().max(255).default(""),
+  phone: z.string().trim().max(100).default(""),
+  email: z.string().trim().max(255).default(""),
+});
+
 const counterpartySchema = z.object({
   name: z.string().trim().min(1).max(255),
+  kind: z.enum(["ЮЛ", "ИП", "ФЛ"]).default("ЮЛ"),
   inn: z.string().trim().max(32).default(""),
   kpp: z.string().trim().max(32).default(""),
+  ogrn: z.string().trim().max(20).default(""),
+  address: z.string().trim().max(500).default(""),
+  email: z.string().trim().max(255).default(""),
+  regDate: z.string().trim().max(20).default(""),
+  site: z.string().trim().max(255).default(""),
+  color: z.string().trim().max(20).default(""),
+  persons: z.array(personSchema).max(30).default([]),
   contacts: z.string().trim().max(2000).default(""),
   note: z.string().trim().max(2000).default(""),
 });
+
+function validateOgrn(data: { kind: string; ogrn: string }): string | null {
+  if (!data.ogrn) return null;
+  if (!/^\d+$/.test(data.ogrn)) return "ОГРН должен состоять только из цифр";
+  if (data.kind === "ИП" && data.ogrn.length !== 15) return "ОГРНИП должен содержать 15 цифр";
+  if (data.kind !== "ИП" && data.ogrn.length !== 13) return "ОГРН должен содержать 13 цифр";
+  return null;
+}
 
 const contractSchema = z.object({
   executor: z.string().trim().max(255).default(""),
@@ -69,6 +92,8 @@ export async function POST(request: Request) {
     if (body.kind === "counterparty") {
       const parsed = counterpartySchema.safeParse(body.data);
       if (!parsed.success) return badRequest("Заполните наименование контрагента");
+      const ogrnError = validateOgrn(parsed.data);
+      if (ogrnError) return badRequest(ogrnError);
       const item = await prisma.financeCounterparty.create({ data: parsed.data });
       return NextResponse.json({ item }, { status: 201 });
     }
@@ -119,10 +144,25 @@ export async function PATCH(request: Request) {
         name: z.string().trim().min(1).max(255).optional(),
         inn: z.string().trim().max(32).optional(),
         kpp: z.string().trim().max(32).optional(),
+        kind: z.enum(["ЮЛ", "ИП", "ФЛ"]).optional(),
+        ogrn: z.string().trim().max(20).optional(),
+        address: z.string().trim().max(500).optional(),
+        email: z.string().trim().max(255).optional(),
+        regDate: z.string().trim().max(20).optional(),
+        site: z.string().trim().max(255).optional(),
+        color: z.string().trim().max(20).optional(),
+        persons: z.array(personSchema).max(30).optional(),
         contacts: z.string().trim().max(2000).optional(),
         note: z.string().trim().max(2000).optional(),
       }).safeParse(body.data);
       if (!parsed.success) return badRequest("Проверьте поля контрагента");
+      const existing = await prisma.financeCounterparty.findUnique({ where: { id: body.id } });
+      if (!existing) return badRequest("Контрагент не найден", 404);
+      const ogrnError = validateOgrn({
+        kind: parsed.data.kind ?? existing.kind,
+        ogrn: parsed.data.ogrn ?? existing.ogrn,
+      });
+      if (ogrnError) return badRequest(ogrnError);
       const item = await prisma.financeCounterparty.update({ where: { id: body.id }, data: parsed.data });
       return NextResponse.json({ item });
     }

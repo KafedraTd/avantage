@@ -194,7 +194,17 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.columnTimeHidden !== undefined) (data as { columnTimeHidden?: boolean }).columnTimeHidden = input.columnTimeHidden;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
     if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
-    if (input.customerName !== undefined) data.customerName = input.customerName ?? "";
+    if (input.customerName !== undefined) {
+      data.customerName = input.customerName ?? "";
+      // Assigning a customer recolors the whole task card with the counterparty's color
+      if (input.customerName) {
+        const cp = await prisma.financeCounterparty.findFirst({
+          where: { name: { equals: input.customerName, mode: "insensitive" } },
+          select: { color: true },
+        });
+        if (cp?.color && /^#[0-9a-fA-F]{6}$/.test(cp.color)) data.color = cp.color;
+      }
+    }
 
     const targetProject = await prisma.project.findUnique({
       where: { id: targetProjectId },

@@ -3,6 +3,15 @@ export const yougileColorRows = [
   ["#667085", "#eb3737", "#f2732b", "#f5cc00", "#5cdc11", "#08a7a9", "#5089f2", "#e25ef2"],
 ] as const;
 
+// Extended palette: the 16 YouGile colors plus 16 additional soft/deep variants.
+export const counterpartyColorRows = [
+  ...yougileColorRows.map((row) => [...row]),
+  ["#94a3b8", "#fca5a5", "#fdba74", "#fde68a", "#86efac", "#5eead4", "#93c5fd", "#d8b4fe"],
+  ["#475569", "#b91c1c", "#c2410c", "#a16207", "#15803d", "#0f766e", "#1d4ed8", "#a21caf"],
+] as const;
+
+export const counterpartyColors: string[] = counterpartyColorRows.flat() as unknown as string[];
+
 export function hexToHsl(hex: string) {
   const value = hex.replace("#", "");
   if (!/^[0-9a-fA-F]{6}$/.test(value)) return { h: 220, s: 0.15, l: 0.55 };

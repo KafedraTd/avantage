@@ -1,10 +1,25 @@
 export type FinanceStage = "declarant" | "invoiced" | "paid";
 
+export type CounterpartyPerson = {
+  fullName: string;
+  position: string;
+  phone: string;
+  email: string;
+};
+
 export type CounterpartyItem = {
   id: string;
   name: string;
+  kind?: "ЮЛ" | "ИП" | "ФЛ";
   inn: string;
   kpp: string;
+  ogrn?: string;
+  address?: string;
+  email?: string;
+  regDate?: string;
+  site?: string;
+  color?: string;
+  persons?: CounterpartyPerson[];
   contacts: string;
   note: string;
   createdAt: string;

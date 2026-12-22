@@ -539,8 +539,16 @@ model Notification {
 model FinanceCounterparty {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
+  kind      String   @default("ЮЛ")
   inn       String   @default("")
   kpp       String   @default("")
+  ogrn      String   @default("")
+  address   String   @default("")
+  email     String   @default("")
+  regDate   String   @default("") @map("reg_date")
+  site      String   @default("")
+  color     String   @default("")
+  persons   Json     @default("[]")
   contacts  String   @default("") @db.Text
   note      String   @default("") @db.Text
   createdAt DateTime @default(now()) @map("created_at")

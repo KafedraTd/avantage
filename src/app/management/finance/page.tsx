@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRequireAuth } from "@/lib/use-auth";
 import { cn } from "@/lib/utils";
+import { counterpartyColorRows } from "@/lib/color";
 import {
   CUSTOMS_CONTROL_OPTIONS,
   FINANCE_STAGES,
@@ -97,7 +98,12 @@ export default function ManagementFinancePage() {
   const excelInputRef = useRef<HTMLInputElement>(null);
 
   // Dictionary forms
-  const [cpForm, setCpForm] = useState({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" });
+  const emptyCpForm = {
+    id: "", name: "", kind: "ЮЛ" as "ЮЛ" | "ИП" | "ФЛ", inn: "", kpp: "", ogrn: "", address: "", email: "",
+    regDate: "", site: "", color: "", persons: [] as { fullName: string; position: string; phone: string; email: string }[],
+    contacts: "", note: "",
+  };
+  const [cpForm, setCpForm] = useState(emptyCpForm);
   const [contractForm, setContractForm] = useState({
     id: "",
     executor: "",
@@ -324,7 +330,12 @@ export default function ManagementFinancePage() {
     let data: Record<string, unknown> = {};
     if (kind === "counterparty") {
       id = cpForm.id;
-      data = { name: cpForm.name, inn: cpForm.inn, kpp: cpForm.kpp, contacts: cpForm.contacts, note: cpForm.note };
+      data = {
+        name: cpForm.name, kind: cpForm.kind, inn: cpForm.inn, kpp: cpForm.kpp, ogrn: cpForm.ogrn,
+        address: cpForm.address, email: cpForm.email, regDate: cpForm.regDate, site: cpForm.site,
+        color: cpForm.color, persons: cpForm.persons.filter((person) => person.fullName.trim()),
+        contacts: cpForm.contacts, note: cpForm.note,
+      };
     } else if (kind === "contract") {
       id = contractForm.id;
       data = {
@@ -357,7 +368,7 @@ export default function ManagementFinancePage() {
       setError(out.error ?? "Не удалось сохранить запись справочника");
       return;
     }
-    if (kind === "counterparty") setCpForm({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" });
+    if (kind === "counterparty") setCpForm(emptyCpForm);
     if (kind === "contract") setContractForm({ id: "", executor: "", customer: "", customerId: "", customerInn: "", customerKpp: "", contractNumber: "", contractDate: "", rateDt: 0, rateExtra: 0, brokerProcessing: false, dtExpenses: 0, scanFileId: null, scanName: null });
     if (kind === "service") setServiceForm({ id: "", name: "", price: 0, note: "" });
     await loadAll();
@@ -693,15 +704,74 @@ export default function ManagementFinancePage() {
                 <form onSubmit={(e) => void saveDictionary("counterparty", e)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <h3 className="text-sm font-semibold text-slate-900">{cpForm.id ? "Редактировать контрагента" : "Новый контрагент"}</h3>
                   <div><Label>Наименование *</Label><Input required value={cpForm.name} onChange={(e) => setCpForm({ ...cpForm, name: e.target.value })} placeholder="ООО «Ромашка»" /></div>
+                  <div>
+                    <Label>Тип контрагента</Label>
+                    <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      {(["ЮЛ", "ИП", "ФЛ"] as const).map((kind) => (
+                        <button key={kind} type="button" onClick={() => setCpForm({ ...cpForm, kind, kpp: kind === "ЮЛ" ? cpForm.kpp : "" })}
+                          className={cn("flex-1 cursor-pointer rounded-md px-2 py-1 text-xs font-medium", cpForm.kind === kind ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}
+                          title={kind === "ЮЛ" ? "Юридическое лицо" : kind === "ИП" ? "Индивидуальный предприниматель" : "Физическое лицо"}>
+                          {kind}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div><Label>ИНН</Label><Input value={cpForm.inn} onChange={(e) => setCpForm({ ...cpForm, inn: e.target.value })} /></div>
-                    <div><Label>КПП</Label><Input value={cpForm.kpp} onChange={(e) => setCpForm({ ...cpForm, kpp: e.target.value })} /></div>
+                    {cpForm.kind === "ЮЛ"
+                      ? <div><Label>КПП</Label><Input value={cpForm.kpp} onChange={(e) => setCpForm({ ...cpForm, kpp: e.target.value })} /></div>
+                      : <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>}
                   </div>
-                  <div><Label>Контакты</Label><Input value={cpForm.contacts} onChange={(e) => setCpForm({ ...cpForm, contacts: e.target.value })} /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label>{cpForm.kind === "ИП" ? "ОГРНИП (15 цифр)" : "ОГРН (13 цифр)"}</Label>
+                      <Input value={cpForm.ogrn} onChange={(e) => setCpForm({ ...cpForm, ogrn: e.target.value.replace(/\D/g, "").slice(0, 15) })} inputMode="numeric" placeholder={cpForm.kind === "ИП" ? "15 цифр" : "13 цифр"} />
+                    </div>
+                    {cpForm.kind === "ЮЛ" && <div><Label>Дата регистр.</Label><Input type="date" value={cpForm.regDate} onChange={(e) => setCpForm({ ...cpForm, regDate: e.target.value })} /></div>}
+                  </div>
+                  <div><Label>Адрес</Label><Input value={cpForm.address} onChange={(e) => setCpForm({ ...cpForm, address: e.target.value })} placeholder="Юридический адрес" /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><Label>Email</Label><Input type="email" value={cpForm.email} onChange={(e) => setCpForm({ ...cpForm, email: e.target.value })} /></div>
+                    <div><Label>Сайт</Label><Input value={cpForm.site} onChange={(e) => setCpForm({ ...cpForm, site: e.target.value })} placeholder="example.ru" /></div>
+                  </div>
+                  <div>
+                    <Label>Цвет контрагента</Label>
+                    <div className="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 p-2">
+                      <button type="button" onClick={() => setCpForm({ ...cpForm, color: "" })} title="Без цвета"
+                        className={cn("h-6 w-6 cursor-pointer rounded-full border border-slate-300 bg-white text-center text-[10px] leading-5 text-slate-400", !cpForm.color && "ring-2 ring-blue-500")}>✕</button>
+                      {counterpartyColorRows.flat().map((color) => (
+                        <button key={color} type="button" onClick={() => setCpForm({ ...cpForm, color })} title={color}
+                          className={cn("h-6 w-6 cursor-pointer rounded-full border border-black/10", cpForm.color === color && "ring-2 ring-blue-500 ring-offset-1")}
+                          style={{ backgroundColor: color }} />
+                      ))}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">Задачи с этим заказчиком будут перекрашиваться в выбранный цвет.</p>
+                  </div>
+                  <div>
+                    <Label>Представители контрагента</Label>
+                    <div className="space-y-2">
+                      {cpForm.persons.map((person, idx) => (
+                        <div key={idx} className="rounded-lg border border-slate-200 p-2">
+                          <div className="mb-1 flex items-center justify-between">
+                            <span className="text-[10px] font-semibold uppercase text-slate-400">Представитель {idx + 1}</span>
+                            <button type="button" onClick={() => setCpForm({ ...cpForm, persons: cpForm.persons.filter((_, i) => i !== idx) })} className="cursor-pointer text-rose-500 hover:text-rose-700" title="Убрать представителя">×</button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Input value={person.fullName} onChange={(e) => setCpForm({ ...cpForm, persons: cpForm.persons.map((pp, i) => i === idx ? { ...pp, fullName: e.target.value } : pp) })} placeholder="ФИО" className="h-7 text-xs" />
+                            <Input value={person.position} onChange={(e) => setCpForm({ ...cpForm, persons: cpForm.persons.map((pp, i) => i === idx ? { ...pp, position: e.target.value } : pp) })} placeholder="Должность" className="h-7 text-xs" />
+                            <Input value={person.phone} onChange={(e) => setCpForm({ ...cpForm, persons: cpForm.persons.map((pp, i) => i === idx ? { ...pp, phone: e.target.value } : pp) })} placeholder="Телефон" className="h-7 text-xs" />
+                            <Input value={person.email} onChange={(e) => setCpForm({ ...cpForm, persons: cpForm.persons.map((pp, i) => i === idx ? { ...pp, email: e.target.value } : pp) })} placeholder="Email" className="h-7 text-xs" />
+                          </div>
+                        </div>
+                      ))}
+                      <Button type="button" variant="outline" size="sm" onClick={() => setCpForm({ ...cpForm, persons: [...cpForm.persons, { fullName: "", position: "", phone: "", email: "" }] })}>+ Добавить представителя</Button>
+                    </div>
+                  </div>
+                  <div><Label>Телефон контрагента</Label><Input value={cpForm.contacts} onChange={(e) => setCpForm({ ...cpForm, contacts: e.target.value })} /></div>
                   <div><Label>Примечание</Label><Input value={cpForm.note} onChange={(e) => setCpForm({ ...cpForm, note: e.target.value })} /></div>
                   <div className="flex gap-2">
                     <Button type="submit" className="flex-1">{cpForm.id ? "Сохранить" : "Добавить"}</Button>
-                    {cpForm.id && <Button type="button" variant="outline" onClick={() => setCpForm({ id: "", name: "", inn: "", kpp: "", contacts: "", note: "" })}>Отмена</Button>}
+                    {cpForm.id && <Button type="button" variant="outline" onClick={() => setCpForm(emptyCpForm)}>Отмена</Button>}
                   </div>
                 </form>
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -712,11 +782,35 @@ export default function ManagementFinancePage() {
                     <tbody className="divide-y">
                       {counterparties.map((c) => (
                         <tr key={c.id} className="hover:bg-slate-50">
-                          <td className="px-3 py-2 font-medium text-slate-900">{c.name}</td>
-                          <td className="px-3 py-2 font-mono text-slate-600">{c.inn}{c.kpp ? ` / ${c.kpp}` : ""}</td>
-                          <td className="px-3 py-2 text-slate-600">{c.contacts || "—"}</td>
+                          <td className="px-3 py-2 font-medium text-slate-900">
+                            <div className="flex items-center gap-1.5">
+                              {c.color ? <span className="h-3 w-3 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: c.color }} title={`Цвет ${c.color}`} /> : null}
+                              <span>{c.name}</span>
+                              {c.kind && c.kind !== "ЮЛ" ? <span className="rounded bg-slate-100 px-1 text-[9px] font-semibold text-slate-500">{c.kind}</span> : null}
+                            </div>
+                            {(c.persons ?? []).length > 0 && (
+                              <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
+                                {(c.persons ?? []).map((pp) => pp.fullName).filter(Boolean).join(", ")}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-slate-600">
+                            {c.inn}{c.kpp ? ` / ${c.kpp}` : ""}
+                            {c.ogrn ? <span className="block text-[10px] text-slate-400" title={c.kind === "ИП" ? "ОГРНИП" : "ОГРН"}>ОГРН {c.ogrn}</span> : null}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600">
+                            {[c.contacts, c.email].filter(Boolean).join(" · ") || "—"}
+                            {(c.persons ?? []).filter((pp) => pp.phone || pp.email).map((pp, i) => (
+                              <span key={i} className="block text-[10px] text-slate-400" title={pp.position || undefined}>{pp.fullName}: {[pp.phone, pp.email].filter(Boolean).join(" · ")}</span>
+                            ))}
+                          </td>
                           <td className="px-3 py-2 text-right">
-                            <button type="button" onClick={() => setCpForm({ id: c.id, name: c.name, inn: c.inn, kpp: c.kpp, contacts: c.contacts, note: c.note })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
+                            <button type="button" onClick={() => setCpForm({
+                              id: c.id, name: c.name, kind: c.kind ?? "ЮЛ", inn: c.inn, kpp: c.kpp, ogrn: c.ogrn ?? "",
+                              address: c.address ?? "", email: c.email ?? "", regDate: c.regDate ?? "", site: c.site ?? "",
+                              color: c.color ?? "", persons: (c.persons ?? []).map((pp) => ({ fullName: pp.fullName ?? "", position: pp.position ?? "", phone: pp.phone ?? "", email: pp.email ?? "" })),
+                              contacts: c.contacts, note: c.note,
+                            })} className="mr-2 cursor-pointer text-blue-600 hover:underline">Изм.</button>
                             <button type="button" onClick={() => void deleteDictionary("counterparty", c.id)} className="cursor-pointer text-rose-600 hover:underline">Удал.</button>
                           </td>
                         </tr>
