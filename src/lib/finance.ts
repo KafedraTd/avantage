@@ -66,6 +66,8 @@ export type RebillLineItem = {
   id?: string;
   serviceName: string;
   kind?: string;
+  markId?: string | null;
+  source?: string;
   incomingInvoice: string;
   incomingAmount: number;
   outgoingInvoice: string;
