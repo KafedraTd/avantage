@@ -90,6 +90,8 @@ export type TaskMarkItem = {
   title: string;
   listKind: string;
   listName: string;
+  dtNumber?: string;
+  shared?: boolean;
   cost: number;
   createdAt: string;
 };

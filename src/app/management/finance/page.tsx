@@ -1291,7 +1291,7 @@ export default function ManagementFinancePage() {
                   <p className="text-xs font-semibold text-slate-700">Расходы исполнителя по меткам задачи</p>
                   {(editingRecord.taskMarks ?? []).map((mark) => (
                     <div key={mark.id} className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                      <span className="min-w-0 truncate">{mark.title} <span className="text-slate-400">({mark.listKind === "services" ? "Услуги" : mark.listName || "Прочие"})</span></span>
+                      <span className="min-w-0 truncate">{mark.title} <span className="text-slate-400">({mark.listKind === "services" ? "Услуги" : mark.listName || "Прочие"}{mark.dtNumber ? ` · ДТ ${mark.dtNumber}` : mark.shared ? " · доля общей стоимости" : ""})</span></span>
                       <span className="shrink-0 font-medium text-slate-800">{formatMoney(mark.cost)} ₽</span>
                     </div>
                   ))}

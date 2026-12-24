@@ -370,6 +370,7 @@ model TaskMilestoneMark {
   taskId    String   @map("task_id") @db.Uuid
   listKind  String   @default("custom") @map("list_kind")
   listName  String   @default("") @map("list_name")
+  dtNumber  String   @default("") @map("dt_number")
   title     String   @default("")
   cost      BigInt   @default(0)
   createdBy String   @default("") @map("created_by")

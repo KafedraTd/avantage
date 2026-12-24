@@ -64,6 +64,16 @@ export async function POST(request: Request) {
       customer: string;
     }[] = [];
 
+    // a non-empty DT number is a globally unique declaration identifier:
+    // never create a second record for it, adopt orphan manual records instead
+    const adoptableByDt = new Map<string, { taskId: string | null }>();
+    for (const record of existing) {
+      const dt = record.dtNumber.trim();
+      if (!dt) continue;
+      const prev = adoptableByDt.get(dt);
+      if (!prev || (!prev.taskId && record.taskId)) adoptableByDt.set(dt, { taskId: record.taskId });
+    }
+
     for (const task of tasks) {
       const declarations = normalizeCustomsDeclarations(task.customsDeclaration as never);
       if (!declarations.length) continue;
@@ -72,6 +82,16 @@ export async function POST(request: Request) {
         const dtNumber = formatDtNumber(decl);
         const key = `${task.id}::${dtNumber}`;
         if (existingKeys.has(key)) continue;
+        const existingForDt = adoptableByDt.get(dtNumber);
+        if (existingForDt) {
+          if (!existingForDt.taskId) {
+            await prisma.financeCostRecord.updateMany({ where: { dtNumber, taskId: null }, data: { taskId: task.id, projectId: task.projectId } });
+            existingForDt.taskId = task.id;
+          }
+          existingKeys.add(key);
+          continue;
+        }
+        adoptableByDt.set(dtNumber, { taskId: task.id });
         existingKeys.add(key);
         toCreate.push({
           stage: "declarant",

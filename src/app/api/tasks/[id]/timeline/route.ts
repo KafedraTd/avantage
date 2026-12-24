@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, errorResponse, isResponse, requireMembership, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
+import { normalizeCustomsDeclarations } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function GET(_request: Request, { params }: Context) {
     const { id } = await params;
     if (!z.string().uuid().safeParse(id).success) return badRequest("Некорректный ID задачи", 400);
 
-    const task = await prisma.task.findUnique({ where: { id }, select: { id: true, projectId: true, columnId: true, columnEnteredAt: true, createdAt: true, archivedAt: true } });
+    const task = await prisma.task.findUnique({ where: { id }, select: { id: true, projectId: true, columnId: true, columnEnteredAt: true, createdAt: true, archivedAt: true, customsDeclaration: true } });
     if (!task) return badRequest("Задача не найдена", 404);
     const membership = await requireMembership(task.projectId, user.id);
     if (!membership) return badRequest("Нет доступа к проекту", 403);
@@ -55,6 +56,7 @@ export async function GET(_request: Request, { params }: Context) {
           listName: mark.listName,
           title: mark.title,
           cost: Number(mark.cost),
+          dtNumber: mark.dtNumber,
           createdBy: mark.createdBy,
           createdAt: mark.createdAt.toISOString(),
         })),
@@ -62,6 +64,7 @@ export async function GET(_request: Request, { params }: Context) {
       columns,
       archivedAt: task.archivedAt?.toISOString() ?? null,
       currentColumnId: task.columnId,
+      dtNumbers: normalizeCustomsDeclarations(task.customsDeclaration as never).map((decl) => `${decl.officeCode}/${decl.date}/${decl.number}`),
     });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить историю задачи");

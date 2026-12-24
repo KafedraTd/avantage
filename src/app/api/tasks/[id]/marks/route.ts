@@ -15,6 +15,7 @@ const markSchema = z.object({
   listName: z.string().trim().max(120).default(""),
   title: z.string().trim().min(1).max(255),
   cost: z.number().int().min(0).max(1_000_000_000_000).default(0),
+  dtNumber: z.string().trim().max(40).default(""),
 });
 
 const patchSchema = z.object({
@@ -55,6 +56,7 @@ export async function POST(request: Request, { params }: Context) {
         taskId: id,
         listKind: parsed.data.listKind,
         listName: parsed.data.listName,
+        dtNumber: parsed.data.dtNumber,
         title: parsed.data.title,
         cost: BigInt(parsed.data.cost),
         createdBy: actorName,
@@ -62,7 +64,7 @@ export async function POST(request: Request, { params }: Context) {
     });
     publishProjectEvent(access.task.projectId);
     return NextResponse.json({
-      mark: { id: mark.id, listKind: mark.listKind, listName: mark.listName, title: mark.title, cost: Number(mark.cost), createdBy: mark.createdBy, createdAt: mark.createdAt.toISOString() },
+      mark: { id: mark.id, listKind: mark.listKind, listName: mark.listName, dtNumber: mark.dtNumber, title: mark.title, cost: Number(mark.cost), createdBy: mark.createdBy, createdAt: mark.createdAt.toISOString() },
     }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось создать метку");

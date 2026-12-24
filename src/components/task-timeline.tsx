@@ -20,6 +20,7 @@ export type MilestoneMark = {
   id: string;
   listKind: string;
   listName: string;
+  dtNumber?: string;
   title: string;
   cost: number;
   createdBy: string;
@@ -39,6 +40,7 @@ type TimelineData = {
   columns: { id: string; title: string; color: string; position: number }[];
   archivedAt: string | null;
   currentColumnId: string;
+  dtNumbers?: string[];
 };
 
 type CustomList = { id: string; name: string; items: string[] };
@@ -103,7 +105,7 @@ function plural(n: number, one: string, few: string, many: string) {
 
 function MarkChip({ mark, editable, onDelete }: { mark: MilestoneMark; editable: boolean; onDelete?: (markId: string) => void }) {
   const stamp = formatDateTime(mark.createdAt);
-  const stampText = stamp ? `\nНазначена ${stamp.date} ${stamp.time}` : "";
+  const stampText = `${stamp ? `\nНазначена ${stamp.date} ${stamp.time}` : ""}${mark.dtNumber ? `\nДТ: ${mark.dtNumber}` : ""}`;
   return (
     <span className="group/mark inline-flex max-w-full items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 shadow-sm" title={`${mark.listName ? `${mark.listName}: ` : ""}${mark.title}${stampText}`}>
       <span className="truncate">{mark.title}</span>
@@ -113,18 +115,20 @@ function MarkChip({ mark, editable, onDelete }: { mark: MilestoneMark; editable:
   );
 }
 
-function MarkForm({ moveId, customLists, services, pending, onSubmit, onCancel }: {
+function MarkForm({ moveId, customLists, services, dtNumbers, pending, onSubmit, onCancel }: {
   moveId: string;
   customLists: CustomList[];
   services: FinanceServiceItem[];
+  dtNumbers: string[];
   pending: boolean;
-  onSubmit: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number }) => void;
+  onSubmit: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }) => void;
   onCancel: () => void;
 }) {
   const [listKey, setListKey] = useState("");
   const [item, setItem] = useState("");
   const [title, setTitle] = useState("");
   const [costRaw, setCostRaw] = useState("");
+  const [dtNumber, setDtNumber] = useState(dtNumbers.length === 1 ? dtNumbers[0] : "");
   const costTouched = useRef(false);
 
   const listOptions = [
@@ -150,7 +154,7 @@ function MarkForm({ moveId, customLists, services, pending, onSubmit, onCancel }
       onSubmit={(event) => {
         event.preventDefault();
         if (!selected || !title.trim() || pending) return;
-        onSubmit(moveId, { listKind: selected.kind, listName: selected.label, title: title.trim(), cost: parseCostInput(costRaw) });
+        onSubmit(moveId, { listKind: selected.kind, listName: selected.label, title: title.trim(), cost: parseCostInput(costRaw), dtNumber: dtNumbers.length === 1 ? dtNumbers[0] : dtNumber });
       }}
     >
       <div className="flex gap-1.5">
@@ -167,6 +171,15 @@ function MarkForm({ moveId, customLists, services, pending, onSubmit, onCancel }
           </SelectContent>
         </Select>
       </div>
+      {dtNumbers.length > 1 && (
+        <Select value={dtNumber || "__shared__"} onValueChange={(value) => setDtNumber(value === "__shared__" ? "" : value)}>
+          <SelectTrigger aria-label="Привязка к номеру ДТ" className="h-7 text-xs"><SelectValue placeholder="Номер ДТ" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__shared__" className="text-xs">Вся задача — разделить поровну</SelectItem>
+            {dtNumbers.map((dt) => <SelectItem key={dt} value={dt} className="text-xs">ДТ {dt}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      )}
       <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Название метки" maxLength={255} aria-label="Название метки" className="h-7 text-xs" />
       <div className="flex items-center gap-1.5">
         <Input
@@ -191,7 +204,7 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
   editable: boolean;
   customLists: CustomList[];
   services: FinanceServiceItem[];
-  onAddMark?: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number }) => Promise<boolean>;
+  onAddMark?: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }) => Promise<boolean>;
   onDeleteMark?: (markId: string) => void;
   actionPending: boolean;
 }) {
@@ -245,6 +258,7 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
                   moveId={move.id}
                   customLists={customLists}
                   services={services}
+                  dtNumbers={data.dtNumbers ?? []}
                   pending={actionPending}
                   onCancel={() => setFormMoveId(null)}
                   onSubmit={(targetMoveId, value) => { void onAddMark(targetMoveId, value).then((ok) => { if (ok) setFormMoveId(null); }); }}
@@ -316,7 +330,7 @@ export function TaskTimelineButton({ taskId, projectId, customLists }: { taskId:
     void loadServices();
   }
 
-  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number }): Promise<boolean> {
+  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }): Promise<boolean> {
     setActionPending(true);
     try {
       const response = await fetch(`/api/tasks/${taskId}/marks`, {

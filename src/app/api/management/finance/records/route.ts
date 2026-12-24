@@ -88,17 +88,41 @@ export async function GET() {
       list.push(mark);
       marksByTask.set(mark.taskId, list);
     }
+    // task-level costs (no DT binding) split evenly across the task's declaration records
+    const recordCountByTask = new Map<string, number>();
+    for (const record of records) {
+      if (record.taskId) recordCountByTask.set(record.taskId, (recordCountByTask.get(record.taskId) ?? 0) + 1);
+    }
+    const recordDtNumbers = new Map<string, Set<string>>();
+    for (const record of records) {
+      if (!record.taskId) continue;
+      const set = recordDtNumbers.get(record.taskId) ?? new Set<string>();
+      if (record.dtNumber.trim()) set.add(record.dtNumber.trim());
+      recordDtNumbers.set(record.taskId, set);
+    }
+    function marksForRecord(record: (typeof records)[number]) {
+      if (!record.taskId) return [];
+      const all = marksByTask.get(record.taskId) ?? [];
+      const knownDts = recordDtNumbers.get(record.taskId) ?? new Set<string>();
+      const shareCount = Math.max(1, recordCountByTask.get(record.taskId) ?? 1);
+      const ownDt = record.dtNumber.trim();
+      const result: { id: string; title: string; listKind: string; listName: string; dtNumber: string; cost: number; shared: boolean; createdAt: Date }[] = [];
+      for (const mark of all) {
+        const kopecks = Number(mark.cost);
+        const bound = mark.dtNumber.trim();
+        if (bound && bound === ownDt) {
+          result.push({ id: mark.id, title: mark.title, listKind: mark.listKind, listName: mark.listName, dtNumber: bound, cost: kopecks / 100, shared: false, createdAt: mark.createdAt });
+        } else if (!bound || !knownDts.has(bound)) {
+          // unbound (or bound to a since-removed DT) — split evenly across the task's records
+          result.push({ id: mark.id, title: mark.title, listKind: mark.listKind, listName: mark.listName, dtNumber: "", cost: kopecks / 100 / shareCount, shared: shareCount > 1, createdAt: mark.createdAt });
+        }
+      }
+      return result;
+    }
     return NextResponse.json({
       records: records.map((record) => ({
         ...record,
-        taskMarks: (record.taskId ? marksByTask.get(record.taskId) ?? [] : []).map((mark) => ({
-          id: mark.id,
-          title: mark.title,
-          listKind: mark.listKind,
-          listName: mark.listName,
-          cost: Number(mark.cost) / 100,
-          createdAt: mark.createdAt,
-        })),
+        taskMarks: marksForRecord(record),
       })),
     });
   } catch (error) {
