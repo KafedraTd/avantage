@@ -160,7 +160,10 @@ export async function syncMarksToFinance(taskId: string) {
     orderBy: { createdAt: "asc" },
   });
 
-  const knownDts = new Set(records.map((r) => r.dtNumber.trim()).filter(Boolean));
+  // knownDts covers every record of the task (paid ones too): a DT-bound mark whose own
+  // record is paid is allocated nowhere rather than being split across other declarations
+  const allRecords = await prisma.financeCostRecord.findMany({ where: { taskId }, select: { dtNumber: true } });
+  const knownDts = new Set(allRecords.map((r) => r.dtNumber.trim()).filter(Boolean));
   const shareCount = records.length;
 
   // per-record wanted lines: markId -> {title, kopecksShare, kind}
