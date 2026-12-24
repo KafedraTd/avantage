@@ -56,6 +56,12 @@ export async function POST(request: Request, { params }: Context) {
       await Promise.all(orderedIds.map((taskId, index) =>
         tx.task.updateMany({ where: { id: taskId, projectId: id }, data: { columnId: effectiveColumnId, position: index, ...(taskId === task.id && effectiveColumnId !== task.columnId ? { columnEnteredAt: new Date() } : {}), ...(taskId === task.id ? automated : {}) } })
       ));
+      if (effectiveColumnId !== task.columnId) {
+        const target = effectiveColumnId === column.id ? column : await tx.boardColumn.findUnique({ where: { id: effectiveColumnId }, select: { title: true } });
+        await tx.taskColumnMove.create({
+          data: { taskId: task.id, columnId: effectiveColumnId, columnTitle: target?.title ?? "" },
+        }).catch(() => null);
+      }
       return true;
     });
     if (!reordered) return badRequest("Задача была перемещена в другой проект. Обновите страницу.", 409);

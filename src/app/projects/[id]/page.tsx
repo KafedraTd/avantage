@@ -9,6 +9,7 @@ import { ChevronDown, Archive, ArrowLeft, ArrowRight, Check, ChevronLeft, Chevro
 import { ChatListPanel, chatKeyFor, type ChatTarget } from "@/components/chat-list-panel";
 import { ChatPanel } from "@/components/chat-panel";
 import { BoardStickerPanel, type BackgroundResult } from "@/components/board-sticker-panel";
+import { TaskTimelineButton } from "@/components/task-timeline";
 import { DeadlinePanel } from "@/components/deadline-picker";
 import { AppShell } from "@/components/layout/app-shell";
 import { ImageLightbox } from "@/components/image-lightbox";
@@ -354,6 +355,16 @@ export default function ProjectBoardPage() {
     });
     const data = await apiJson<{ pinLabelOptions: string[] }>(response, "Не удалось сохранить справочники доски");
     setProject((current) => current ? { ...current, pin_label_options: data.pinLabelOptions } : current);
+  }
+
+  async function saveCustomLists(customLists: { id: string; name: string; items: string[] }[]) {
+    const response = await fetch(`/api/projects/${projectId}/directories`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customLists }),
+    });
+    const data = await apiJson<{ customLists: { id: string; name: string; items: string[] }[] }>(response, "Не удалось сохранить перечни доски");
+    setProject((current) => current ? { ...current, custom_lists: data.customLists } : current);
   }
 
   async function saveBoardBackground(url: string | null, forAll: boolean) {
@@ -910,6 +921,8 @@ export default function ProjectBoardPage() {
           onTransferRuleDeleted={(ruleId) => setTransferRules((current) => current.filter((item) => item.id !== ruleId))}
           pinLabelOptions={project.pin_label_options ?? []}
           onPinLabelOptions={savePinLabelOptions}
+          customLists={project.custom_lists ?? []}
+          onCustomLists={saveCustomLists}
         />}
 
         {dataLoading ? (
@@ -1031,17 +1044,20 @@ export default function ProjectBoardPage() {
                           </div>}
                           <div className="p-3">
                             <div className="mb-2 flex items-start gap-2">
-                              <button
-                                type="button"
-                                aria-label={task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
-                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${task.completed_at ? "border-green-600 bg-green-500 text-white" : "border-slate-300 bg-white text-transparent hover:border-green-500"}`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void updateTask(task.id, { completed: !task.completed_at });
-                                }}
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                              </button>
+                              <span className="flex shrink-0 flex-col items-center">
+                                <button
+                                  type="button"
+                                  aria-label={task.completed_at ? "Снять отметку выполнения" : "Отметить выполненной"}
+                                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${task.completed_at ? "border-green-600 bg-green-500 text-white" : "border-slate-300 bg-white text-transparent hover:border-green-500"}`}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void updateTask(task.id, { completed: !task.completed_at });
+                                  }}
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </button>
+                                <TaskTimelineButton taskId={task.id} projectId={projectId} customLists={project?.custom_lists ?? []} />
+                              </span>
                               {renamingTaskId === task.id ? (
                                 <InlineRenameInput
                                   label={`Название задачи ${task.title}`}

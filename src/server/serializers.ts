@@ -74,6 +74,21 @@ export function serializePublicSettings(project: Project) {
   };
 }
 
+export type CustomList = { id: string; name: string; items: string[] };
+
+export function serializeCustomLists(raw: unknown): CustomList[] {
+  if (!Array.isArray(raw)) return [];
+  const lists: CustomList[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const candidate = entry as { id?: unknown; name?: unknown; items?: unknown };
+    if (typeof candidate.id !== "string" || typeof candidate.name !== "string" || !candidate.id || !candidate.name) continue;
+    const items = Array.isArray(candidate.items) ? candidate.items.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
+    lists.push({ id: candidate.id, name: candidate.name, items });
+  }
+  return lists;
+}
+
 export function serializeProject(project: Project) {
   return {
     id: project.id,
@@ -88,6 +103,7 @@ export function serializeProject(project: Project) {
     position_options: project.positionOptions,
     role_options: project.roleOptions,
     pin_label_options: project.pinLabelOptions,
+    custom_lists: serializeCustomLists(project.customLists),
     public_settings: serializePublicSettings(project),
     created_at: project.createdAt.toISOString(),
   };

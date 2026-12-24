@@ -76,6 +76,7 @@ export type Project = {
   position_options?: string[];
   role_options?: string[];
   pin_label_options?: string[];
+  custom_lists?: { id: string; name: string; items: string[] }[];
   public_settings?: BoardPublicSettings;
   created_at: string;
 };

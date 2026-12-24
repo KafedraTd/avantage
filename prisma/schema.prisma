@@ -107,6 +107,7 @@ model Project {
   positionOptions String[] @default([]) @map("position_options")
   roleOptions      String[] @default(["Исполнитель", "Ответственный", "Контролёр"]) @map("role_options")
   pinLabelOptions String[] @default(["Путь", "Расчет ТП", "Остатки", "ДТ"]) @map("pin_label_options")
+  customLists   Json     @default("[]") @map("custom_lists")
   createdAt   DateTime @default(now()) @map("created_at")
 
   owner       User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
@@ -338,6 +339,8 @@ model Task {
   chatFavorites ChatFavorite[]
   linksFrom     TaskLink[] @relation("TaskLinksFrom")
   linksTo       TaskLink[] @relation("TaskLinksTo")
+  columnMoves   TaskColumnMove[]
+  milestoneMarks TaskMilestoneMark[]
 
   @@index([projectId])
   @@index([columnId, position])
@@ -345,6 +348,39 @@ model Task {
   @@index([assigneeId, remindAt])
   @@index([responsibleId])
   @@map("tasks")
+}
+
+model TaskColumnMove {
+  id          String   @id @default(uuid()) @db.Uuid
+  taskId      String   @map("task_id") @db.Uuid
+  columnId    String   @map("column_id") @db.Uuid
+  columnTitle String   @default("") @map("column_title")
+  enteredAt   DateTime @default(now()) @map("entered_at")
+
+  task  Task                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  marks TaskMilestoneMark[]
+
+  @@index([taskId, enteredAt])
+  @@map("task_column_moves")
+}
+
+model TaskMilestoneMark {
+  id        String   @id @default(uuid()) @db.Uuid
+  moveId    String   @map("move_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  listKind  String   @default("custom") @map("list_kind")
+  listName  String   @default("") @map("list_name")
+  title     String   @default("")
+  cost      BigInt   @default(0)
+  createdBy String   @default("") @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  move TaskColumnMove @relation(fields: [moveId], references: [id], onDelete: Cascade)
+  task Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([moveId])
+  @@map("task_milestone_marks")
 }
 
 model TaskLink {

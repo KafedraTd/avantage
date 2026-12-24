@@ -96,6 +96,10 @@ export async function POST(request: Request, { params }: Context) {
     });
     if (isResponse(task)) return task;
     publishProjectEvent(projectId);
+    const createdColumn = await prisma.boardColumn.findUnique({ where: { id: task.columnId }, select: { title: true } });
+    await prisma.taskColumnMove.create({
+      data: { taskId: task.id, columnId: task.columnId, columnTitle: createdColumn?.title ?? "", enteredAt: task.createdAt },
+    }).catch(() => null);
     await logActivity(`task:${task.id}`, { id: user.id, name: (user as { fullName?: string | null }).fullName ?? "" }, "create", `создал задачу «${task.title}»`);
     await logActivity(`project:${projectId}`, { id: user.id, name: (user as { fullName?: string | null }).fullName ?? "" }, "create", `создал задачу «${task.title}»`);
     return NextResponse.json({ task: { ...serializeTask(task), sticker_ids: task.stickers.map((sticker) => sticker.stickerId) } }, { status: 201 });

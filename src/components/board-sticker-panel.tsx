@@ -53,6 +53,8 @@ type PanelProps = {
   onTransferRuleSaved: (rule: TaskTransferRule) => void;
   onTransferRuleDeleted: (ruleId: string) => void;
   pinLabelOptions: string[];
+  customLists: { id: string; name: string; items: string[] }[];
+  onCustomLists: (lists: { id: string; name: string; items: string[] }[]) => Promise<void>;
   onPinLabelOptions: (options: string[]) => Promise<void>;
 };
 
@@ -564,7 +566,106 @@ function PinLabelDirectorySettings({ options, onSave }: { options: string[]; onS
   </div>;
 }
 
-export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onManageMembers, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted, pinLabelOptions, onPinLabelOptions }: PanelProps) {
+function CustomListsSettings({ lists, onSave }: { lists: { id: string; name: string; items: string[] }[]; onSave: (lists: { id: string; name: string; items: string[] }[]) => Promise<void> }) {
+  const [newName, setNewName] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function persist(next: { id: string; name: string; items: string[] }[]) {
+    setPending(true);
+    setError("");
+    try {
+      await onSave(next);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось сохранить перечень");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function createList(event: FormEvent) {
+    event.preventDefault();
+    const name = newName.trim();
+    if (!name || pending) return;
+    if (lists.some((list) => list.name.toLowerCase() === name.toLowerCase())) return setError("Перечень с таким названием уже есть");
+    setNewName("");
+    await persist([...lists, { id: `list-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name, items: [] }].sort((a, b) => a.name.localeCompare(b.name, "ru")));
+  }
+
+  async function addItem(listId: string) {
+    const value = (drafts[listId] ?? "").trim();
+    if (!value || pending) return;
+    const list = lists.find((entry) => entry.id === listId);
+    if (!list) return;
+    if (list.items.some((item) => item.toLowerCase() === value.toLowerCase())) return setError(`В перечне «${list.name}» уже есть такой элемент`);
+    setDrafts((current) => ({ ...current, [listId]: "" }));
+    await persist(lists.map((entry) => entry.id === listId ? { ...entry, items: [...entry.items, value].sort((a, b) => a.localeCompare(b, "ru")) } : entry));
+  }
+
+  async function removeItem(listId: string, item: string) {
+    if (pending) return;
+    await persist(lists.map((entry) => entry.id === listId ? { ...entry, items: entry.items.filter((existing) => existing !== item) } : entry));
+  }
+
+  async function renameList(listId: string) {
+    const value = (drafts[`rename-${listId}`] ?? "").trim();
+    const list = lists.find((entry) => entry.id === listId);
+    if (!value || !list || value === list.name || pending) return;
+    if (lists.some((entry) => entry.id !== listId && entry.name.toLowerCase() === value.toLowerCase())) return setError("Перечень с таким названием уже есть");
+    await persist(lists.map((entry) => entry.id === listId ? { ...entry, name: value } : entry));
+    setDrafts((current) => ({ ...current, [`rename-${listId}`]: "" }));
+  }
+
+  return <div className="max-w-2xl space-y-4">
+    <div>
+      <h3 className="text-sm font-semibold">Перечни доски</h3>
+      <p className="mt-1 text-sm text-slate-500">Свои перечни с элементами. Они доступны при добавлении меток к этапам задач (иконка-дерево на карточке задачи).</p>
+    </div>
+    <form onSubmit={(event) => void createList(event)} className="flex gap-2">
+      <Input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Название нового перечня" maxLength={80} className="h-9" />
+      <Button type="submit" size="sm" disabled={pending || !newName.trim()} className="h-9 shrink-0"><Plus className="size-4" /> Создать перечень</Button>
+    </form>
+    {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+    {lists.map((list) => <section key={list.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <div className="flex items-center gap-2">
+        <Input
+          value={drafts[`rename-${list.id}`] ?? list.name}
+          onChange={(event) => setDrafts((current) => ({ ...current, [`rename-${list.id}`]: event.target.value }))}
+          onBlur={() => void renameList(list.id)}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void renameList(list.id); } }}
+          maxLength={80}
+          aria-label={`Название перечня ${list.name}`}
+          className="h-8 max-w-xs text-sm font-semibold"
+        />
+        <button type="button" aria-label={`Удалить перечень ${list.name}`} disabled={pending} onClick={() => void persist(lists.filter((entry) => entry.id !== list.id))} className="cursor-pointer rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"><X className="size-4" /></button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {list.items.map((item) => <span key={item} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
+          {item}
+          <button type="button" aria-label={`Удалить элемент ${item}`} disabled={pending} onClick={() => void removeItem(list.id, item)} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-200 disabled:opacity-50"><X className="size-3" /></button>
+        </span>)}
+        {!list.items.length && <p className="text-xs text-slate-400">Элементов пока нет.</p>}
+      </div>
+      <form onSubmit={(event) => { event.preventDefault(); void addItem(list.id); }} className="flex gap-2">
+        <Input value={drafts[list.id] ?? ""} onChange={(event) => setDrafts((current) => ({ ...current, [list.id]: event.target.value }))} placeholder="Новый элемент" maxLength={120} className="h-8 text-xs" />
+        <Button type="submit" size="sm" variant="outline" disabled={pending || !(drafts[list.id] ?? "").trim()} className="h-8 shrink-0 text-xs"><Plus className="size-3.5" /> Добавить</Button>
+      </form>
+    </section>)}
+    {!lists.length && <p className="text-sm text-slate-500">Перечней пока нет — создайте первый.</p>}
+  </div>;
+}
+
+function DirectoriesSettings({ pinLabelOptions, onPinLabelOptions, customLists, onCustomLists }: { pinLabelOptions: string[]; onPinLabelOptions: (options: string[]) => Promise<void>; customLists: { id: string; name: string; items: string[] }[]; onCustomLists: (lists: { id: string; name: string; items: string[] }[]) => Promise<void> }) {
+  return <div className="space-y-8">
+    <CustomListsSettings key={customLists.map((list) => `${list.id}:${list.name}:${list.items.join(",")}`).join("\u001e")} lists={customLists} onSave={onCustomLists} />
+    <div className="border-t border-slate-200 pt-6">
+      <DirectoriesSettings pinLabelOptions={pinLabelOptions} onPinLabelOptions={onPinLabelOptions} customLists={customLists} onCustomLists={onCustomLists} />
+    </div>
+  </div>;
+}
+
+export function BoardStickerPanel({ boardName, filters, hidden, selection, deadlineRange, automations, systemAutomations, canManage, onSelect, onClear, onCreate, onEdit, onVisibility, onManageMembers, onDeadlineRange, onAutomation, columns, projectId, templates, transferRules, tasks, members, profiles, stickers, backgroundUrl, generalSettings, onGeneralSettings, onBackgroundSave, onBackgroundSearch, onTemplateSaved, onTemplateDeleted, onTransferRuleSaved, onTransferRuleDeleted, pinLabelOptions, onPinLabelOptions, customLists, onCustomLists }: PanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [section, setSection] = useState<"general" | "appearance" | "stickers" | "directories" | "link" | "templates" | "transfer">(canManage ? "stickers" : "appearance");
   const [details, setDetails] = useState<string | null>(null);
@@ -637,7 +738,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
               ["general", "Основные", canManage],
               ["appearance", "Внешний вид", true],
               ["stickers", "Стикеры", canManage],
-              ["directories", "Справочники", canManage],
+              ["directories", "Перечни", canManage],
               ["link", "Доступ по ссылке", canManage],
               ["transfer", "Передача задач", canManage],
               ["templates", "Шаблоны задач", canManage],

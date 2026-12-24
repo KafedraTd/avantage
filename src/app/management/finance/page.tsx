@@ -519,7 +519,7 @@ export default function ManagementFinancePage() {
           <>
             {/* Director Finance Summary Bar (paid / unpaid) */}
             <div className="mb-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-              <div className="grid grid-cols-2 gap-2 border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-8">
+              <div className="grid grid-cols-2 gap-2 border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-9">
                 <div className="font-semibold text-emerald-800">Оплачено</div>
                 <div><span className="text-slate-500">ДТ:</span> <span className="font-semibold text-slate-900">{formatMoney(totals.paid.dt)} ₽</span></div>
                 <div><span className="text-slate-500">Услуги исх.:</span> <span className="font-semibold">{formatMoney(totals.paid.servicesOut)} ₽</span></div>
@@ -527,9 +527,10 @@ export default function ManagementFinancePage() {
                 <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.paid.taxDt)} ₽</span></div>
                 <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.paid.taxServices)} ₽</span></div>
                 <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.paid.bkt)} ₽</span></div>
+                <div><span className="text-slate-500">Прочие:</span> <span className="font-semibold">{formatMoney(totals.paid.other)} ₽</span></div>
                 <div><span className="text-emerald-700">Прибыль:</span> <span className="font-bold text-emerald-800">{formatMoney(totals.paid.profit)} ₽</span></div>
               </div>
-              <div className="grid grid-cols-2 gap-2 bg-rose-50/60 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-8">
+              <div className="grid grid-cols-2 gap-2 bg-rose-50/60 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-9">
                 <div className="font-semibold text-rose-800">Не оплачено</div>
                 <div><span className="text-slate-500">ДТ:</span> <span className="font-semibold text-slate-900">{formatMoney(totals.unpaid.dt)} ₽</span></div>
                 <div><span className="text-slate-500">Услуги исх.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.servicesOut)} ₽</span></div>
@@ -537,6 +538,7 @@ export default function ManagementFinancePage() {
                 <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxDt)} ₽</span></div>
                 <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxServices)} ₽</span></div>
                 <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.bkt)} ₽</span></div>
+                <div><span className="text-slate-500">Прочие:</span> <span className="font-semibold">{formatMoney(totals.unpaid.other)} ₽</span></div>
                 <div><span className="text-rose-700">Прибыль:</span> <span className="font-bold text-rose-800">{formatMoney(totals.unpaid.profit)} ₽</span></div>
               </div>
             </div>
@@ -1283,6 +1285,19 @@ export default function ManagementFinancePage() {
                   )}
                 </div>
               </div>
+
+              {(editingRecord.taskMarks ?? []).length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
+                  <p className="text-xs font-semibold text-slate-700">Расходы исполнителя по меткам задачи</p>
+                  {(editingRecord.taskMarks ?? []).map((mark) => (
+                    <div key={mark.id} className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                      <span className="min-w-0 truncate">{mark.title} <span className="text-slate-400">({mark.listKind === "services" ? "Услуги" : mark.listName || "Прочие"})</span></span>
+                      <span className="shrink-0 font-medium text-slate-800">{formatMoney(mark.cost)} ₽</span>
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-slate-400">Учитываются автоматически: услуги — в «Услуги вх.», остальные — в «Прочие».</p>
+                </div>
+              )}
 
               {editingSlices && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">

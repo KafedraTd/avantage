@@ -285,6 +285,9 @@ export async function PATCH(request: Request, { params }: Context) {
     const actorName = (user as { fullName?: string | null }).fullName ?? "";
     if (updated.columnId !== task.columnId) {
       const targetColumn = await prisma.boardColumn.findUnique({ where: { id: updated.columnId }, select: { title: true } });
+      await prisma.taskColumnMove.create({
+        data: { taskId: id, columnId: updated.columnId, columnTitle: targetColumn?.title ?? "" },
+      }).catch(() => null);
       await logActivity(`task:${id}`, { id: user.id, name: actorName }, "move", `перенёс задачу в колонку «${targetColumn?.title ?? "?"}»`);
     }
     if (Boolean(updated.archivedAt) !== Boolean(task.archivedAt)) {

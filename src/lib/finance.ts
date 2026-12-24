@@ -81,7 +81,17 @@ export type FinanceSlice = {
   taxDt: number;
   taxServices: number;
   bkt: number;
+  other: number;
   profit: number;
+};
+
+export type TaskMarkItem = {
+  id: string;
+  title: string;
+  listKind: string;
+  listName: string;
+  cost: number;
+  createdAt: string;
 };
 
 export type CostRecordItem = {
@@ -113,6 +123,7 @@ export type CostRecordItem = {
   bktPaid: number;
   bktUnpaid: number;
   rebillLines: RebillLineItem[];
+  taskMarks?: TaskMarkItem[];
   createdAt: string;
   updatedAt: string;
 };
@@ -162,7 +173,7 @@ export const CUSTOMS_CONTROL_OPTIONS = ["", "Досмотр", "Осмотр", "�
 export const VACATION_KINDS = ["Ежегодный", "Без сохранения з/п", "Учебный", "Больничный", "Отгул"] as const;
 export const VACATION_STATUSES: HrVacationStatus[] = ["Запланирован", "Согласован", "В отпуске", "Завершён", "Отменён"];
 
-export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "paymentStatus" | "taxDt" | "bktPaid" | "bktUnpaid" | "rebillLines">): {
+export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "paymentStatus" | "taxDt" | "bktPaid" | "bktUnpaid" | "rebillLines" | "taskMarks">): {
   paid: FinanceSlice;
   unpaid: FinanceSlice;
   totalBkt: number;
@@ -195,23 +206,39 @@ export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "p
     }
   }
 
+  // Milestone mark costs: services-kind count as incoming services, the rest as other executor expenses
+  let markServices = 0;
+  let markOther = 0;
+  for (const mark of record.taskMarks ?? []) {
+    const cost = Number(mark.cost || 0);
+    if (!(cost > 0)) continue;
+    if (mark.listKind === "services") markServices += cost;
+    else markOther += cost;
+  }
+  const markServicesPaid = isPaid ? markServices : 0;
+  const markServicesUnpaid = !isPaid ? markServices : 0;
+  const markOtherPaid = isPaid ? markOther : 0;
+  const markOtherUnpaid = !isPaid ? markOther : 0;
+
   const paid: FinanceSlice = {
     dt: dtPaid,
     servicesOut: outPaid,
-    servicesIn: inPaid,
+    servicesIn: inPaid + markServicesPaid,
     taxDt: taxPaid,
     taxServices: taxSvcPaid,
     bkt: bktPaid,
-    profit: dtPaid + outPaid - inPaid - taxPaid - taxSvcPaid - bktPaid,
+    other: markOtherPaid,
+    profit: dtPaid + outPaid - inPaid - markServicesPaid - taxPaid - taxSvcPaid - bktPaid - markOtherPaid,
   };
   const unpaid: FinanceSlice = {
     dt: dtUnpaid,
     servicesOut: outUnpaid,
-    servicesIn: inUnpaid,
+    servicesIn: inUnpaid + markServicesUnpaid,
     taxDt: taxUnpaid,
     taxServices: taxSvcUnpaid,
     bkt: bktUnpaid,
-    profit: dtUnpaid + outUnpaid - inUnpaid - taxUnpaid - taxSvcUnpaid - bktUnpaid,
+    other: markOtherUnpaid,
+    profit: dtUnpaid + outUnpaid - inUnpaid - markServicesUnpaid - taxUnpaid - taxSvcUnpaid - bktUnpaid - markOtherUnpaid,
   };
 
   return {
@@ -223,7 +250,7 @@ export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "p
 }
 
 export function sumFinanceSlices(records: CostRecordItem[]): { paid: FinanceSlice; unpaid: FinanceSlice } {
-  const empty = (): FinanceSlice => ({ dt: 0, servicesOut: 0, servicesIn: 0, taxDt: 0, taxServices: 0, bkt: 0, profit: 0 });
+  const empty = (): FinanceSlice => ({ dt: 0, servicesOut: 0, servicesIn: 0, taxDt: 0, taxServices: 0, bkt: 0, other: 0, profit: 0 });
   const paid = empty();
   const unpaid = empty();
   for (const record of records) {
