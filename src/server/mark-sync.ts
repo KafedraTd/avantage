@@ -332,6 +332,45 @@ export async function backfillManualLinesToMarks(recordId: string) {
 }
 
 /** Convenience: run all finance-facing mark synchronization for a task. */
+/**
+ * Reverse direction of the rebill sync: manual edits of a mark-linked line's service name
+ * or incoming amount in the finance editor are written back into the task mark (and the
+ * backing declaration service when applicable), so the next projection does not revert them.
+ */
+export async function writeBackLineEdits(recordId: string) {
+  const record = await prisma.financeCostRecord.findUnique({ where: { id: recordId }, include: { rebillLines: true } });
+  if (!record?.taskId) return;
+  const taskId = record.taskId;
+  let mutatedDeclaration = false;
+  for (const line of record.rebillLines) {
+    if (!line.markId) continue;
+    const mark = await prisma.taskMilestoneMark.findUnique({ where: { id: line.markId } });
+    if (!mark) continue;
+    const newCost = round2(Number(line.incomingAmount));
+    const newTitle = (line.serviceName ?? "").trim() || mark.title;
+    const costDiff = Math.round(newCost * 100) !== Number(mark.cost);
+    const titleDiff = newTitle !== mark.title;
+    if (!costDiff && !titleDiff) continue;
+    if (mark.listKind === "services" && mark.dtNumber) {
+      const ok = await mutateDeclarationService(taskId, {
+        type: "update",
+        dtNumber: mark.dtNumber,
+        oldTitle: mark.title,
+        oldCost: Number(mark.cost) / 100,
+        newTitle,
+        newCost,
+      });
+      if (ok) mutatedDeclaration = true;
+    } else {
+      await prisma.taskMilestoneMark.update({
+        where: { id: mark.id },
+        data: { title: newTitle, cost: BigInt(Math.round(newCost * 100)) },
+      });
+    }
+  }
+  if (mutatedDeclaration) await projectDeclarationServicesToMarks(taskId).catch(() => null);
+}
+
 export async function resyncTaskMarks(taskId: string) {
   await projectDeclarationServicesToMarks(taskId).catch(() => null);
   await syncMarksToFinance(taskId).catch(() => null);

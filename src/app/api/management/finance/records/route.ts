@@ -112,7 +112,8 @@ export async function POST(request: Request) {
       include: { rebillLines: true },
     });
     if (record.taskId) {
-      const { backfillManualLinesToMarks } = await import("@/server/mark-sync");
+      const { backfillManualLinesToMarks, writeBackLineEdits } = await import("@/server/mark-sync");
+      await writeBackLineEdits(record.id).catch(() => null);
       await backfillManualLinesToMarks(record.id).catch(() => null);
     }
     const fresh = await prisma.financeCostRecord.findUnique({ where: { id: record.id }, include: { rebillLines: true } });
@@ -204,7 +205,8 @@ export async function PATCH(request: Request) {
     });
 
     if (record.taskId) {
-      const { backfillManualLinesToMarks } = await import("@/server/mark-sync");
+      const { backfillManualLinesToMarks, writeBackLineEdits } = await import("@/server/mark-sync");
+      await writeBackLineEdits(record.id).catch(() => null);
       await backfillManualLinesToMarks(record.id).catch(() => null);
     }
     const fresh = await prisma.financeCostRecord.findUnique({ where: { id: record.id }, include: { rebillLines: true } });
