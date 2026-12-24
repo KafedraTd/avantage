@@ -667,10 +667,10 @@ model FinanceCostRecord {
   contractDate    String?  @map("contract_date")
   invoiceNumber   String   @default("") @map("invoice_number")
   actNumber       String   @default("") @map("act_number")
-  mainSheetPrice  Int      @default(0) @map("main_sheet_price")
+  mainSheetPrice  Float    @default(0) @map("main_sheet_price")
   extraGoodsQty   Int      @default(0) @map("extra_goods_qty")
-  extraGoodsPrice Int      @default(0) @map("extra_goods_price")
-  totalRub        Int      @default(0) @map("total_rub")
+  extraGoodsPrice Float    @default(0) @map("extra_goods_price")
+  totalRub        Float    @default(0) @map("total_rub")
   paymentStatus   String   @default("Не оплачен") @map("payment_status")
   accountantNote  String   @default("") @map("accountant_note") @db.Text
   taxDt           Float    @default(0) @map("tax_dt")
@@ -701,10 +701,13 @@ model FinanceRebillLine {
   source          String @default("")
   note            String @default("") @db.Text
   taxService      Float  @default(0) @map("tax_service")
+  markId          String? @map("mark_id") @db.Uuid
+  kind            String @default("")
 
   costRecord FinanceCostRecord @relation(fields: [costRecordId], references: [id], onDelete: Cascade)
 
   @@index([costRecordId])
+  @@index([markId])
   @@map("finance_rebill_lines")
 }
 

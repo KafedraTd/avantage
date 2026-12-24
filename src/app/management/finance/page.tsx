@@ -8,6 +8,8 @@ import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/money-input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { useRequireAuth } from "@/lib/use-auth";
 import { cn } from "@/lib/utils";
@@ -314,6 +316,10 @@ export default function ManagementFinancePage() {
     }
   }
 
+  function withAutoTax<T extends { totalRub?: number; taxDt?: number }>(rec: T): T {
+    return { ...rec, taxDt: Math.round(Number(rec.totalRub || 0) * 0.08 * 100) / 100 };
+  }
+
   function applyContractToEditing(contractId: string) {
     const contract = contracts.find((c) => c.id === contractId);
     setEditingRecord((cur) => {
@@ -323,7 +329,7 @@ export default function ManagementFinancePage() {
       const extraQty = Math.max(0, goods - 1);
       const mainPrice = contract.rateDt;
       const extraPrice = contract.rateExtra;
-      return {
+      return withAutoTax({
         ...cur,
         contractId: contract.id,
         contractNumber: contract.contractNumber,
@@ -332,7 +338,7 @@ export default function ManagementFinancePage() {
         extraGoodsQty: extraQty,
         extraGoodsPrice: extraPrice,
         totalRub: mainPrice + extraQty * extraPrice,
-      };
+      });
     });
   }
 
@@ -341,8 +347,32 @@ export default function ManagementFinancePage() {
       if (!cur) return cur;
       const next = { ...cur, [field]: value };
       next.totalRub = Number(next.mainSheetPrice || 0) + Number(next.extraGoodsQty || 0) * Number(next.extraGoodsPrice || 0);
+      return withAutoTax(next);
+    });
+  }
+
+  function applyCustomerToEditing(customerId: string) {
+    const cp = counterparties.find((c) => c.id === customerId);
+    setEditingRecord((cur) => {
+      if (!cur) return cur;
+      if (!cp) return { ...cur, customerId: null, clientManager: "", contractId: null };
+      const firstPerson = (cp.persons ?? [])[0]?.fullName ?? "";
+      const customerContracts = contracts.filter((c) => c.customerId === cp.id || c.customer === cp.name);
+      const keepContract = cur.contractId && customerContracts.some((c) => c.id === cur.contractId);
+      const next = {
+        ...cur,
+        customerId: cp.id,
+        customer: cp.name,
+        clientManager: firstPerson,
+        contractId: keepContract ? cur.contractId : null,
+      };
       return next;
     });
+    // single contract with this customer — auto-apply its rates
+    if (cp) {
+      const customerContracts = contracts.filter((c) => c.customerId === cp.id || c.customer === cp.name);
+      if (customerContracts.length === 1) applyContractToEditing(customerContracts[0].id);
+    }
   }
 
   async function saveDictionary(kind: "counterparty" | "contract" | "service" | "executor", event: FormEvent) {
@@ -463,6 +493,20 @@ export default function ManagementFinancePage() {
     }
     setContractForm((cur) => ({ ...cur, scanFileId: data.id, scanName: data.name }));
   }
+
+  // auto-apply the contract when it is the only one with this customer
+  useEffect(() => {
+    if (!editingRecord || editingRecord.contractId) return;
+    const customerId = editingRecord.customerId;
+    const customerName = editingRecord.customer;
+    if (!customerId && !customerName) return;
+    const matches = contracts.filter((c) => (customerId && c.customerId === customerId) || (customerName && c.customer === customerName));
+    if (matches.length === 1) applyContractToEditing(matches[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingRecord?.id, editingRecord?.customerId, editingRecord?.customer]);
+
+  const hrPosition = ((user as { hr_position?: string } | null)?.hr_position ?? "").toLowerCase();
+  const canSeeProfitAndBkt = !hrPosition || hrPosition.includes("владелец") || hrPosition.includes("руководитель");
 
   if (loading || !user) return <LoadingScreen />;
 
@@ -1136,50 +1180,52 @@ export default function ManagementFinancePage() {
                       }}
                     />
                   </div>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
                     <Label>Заказчик</Label>
                     <select
                       value={editingRecord.customerId ?? ""}
-                      onChange={(e) => {
-                        const cp = counterparties.find((c) => c.id === e.target.value);
-                        setEditingRecord({ ...editingRecord, customerId: e.target.value || null, customer: cp ? cp.name : editingRecord.customer });
-                      }}
+                      onChange={(e) => applyCustomerToEditing(e.target.value)}
                       className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm"
                     >
                       <option value="">— выбрать контрагента —</option>
                       {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </div>
-                  <div><Label>Заказчик (вручную)</Label><Input value={editingRecord.customer ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, customer: e.target.value })} /></div>
-                  <div>
-                    <Label>Таможенный контроль</Label>
-                    <select value={editingRecord.customsControl ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, customsControl: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
-                      {CUSTOMS_CONTROL_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt || "— нет —"}</option>)}
+                      {editingRecord.customerId && !counterparties.some((c) => c.id === editingRecord.customerId) && editingRecord.customer ? <option value={editingRecord.customerId}>{editingRecord.customer}</option> : null}
                     </select>
                   </div>
                   <div><Label>Декларант</Label><Input value={editingRecord.declarantName ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantName: e.target.value })} /></div>
                   <div><Label>Менеджер клиента</Label><Input value={editingRecord.clientManager ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, clientManager: e.target.value })} /></div>
-                  <div><Label>Примечание декларанта</Label><Input value={editingRecord.declarantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantNote: e.target.value })} /></div>
+                </div>
+                <div className="mt-3">
+                  <Label>Примечание декларанта</Label><Input value={editingRecord.declarantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantNote: e.target.value })} />
                 </div>
               </div>
 
               {/* Accountant section */}
               <div className="rounded-xl border border-blue-100 bg-blue-50/30 p-3.5">
                 <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-blue-700">Расчёт бухгалтера и счета</p>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-4">
                   <div>
                     <Label>Договор (подставит ставки)</Label>
-                    <select value={editingRecord.contractId ?? ""} onChange={(e) => applyContractToEditing(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
-                      <option value="">— выбрать договор —</option>
-                      {contracts.map((c) => <option key={c.id} value={c.id}>{c.customer} · №{c.contractNumber} ({c.rateDt}/{c.rateExtra} ₽)</option>)}
-                    </select>
+                    <Select value={editingRecord.contractId ?? ""} onValueChange={(value) => applyContractToEditing(value)}>
+                      <SelectTrigger aria-label="Договор" className="h-9 w-full">
+                        <SelectValue placeholder="— выбрать договор —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {contracts.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            <span className="flex flex-col items-start gap-0.5 py-0.5">
+                              <span>№{c.contractNumber}{c.contractDate ? ` от ${formatDateRu(c.contractDate)}` : ""} · {c.rateDt}/{c.rateExtra} ₽</span>
+                              <span className="text-[10px] text-slate-400">{c.customer}</span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
-                  <div><Label>Осн. лист, ₽</Label><Input type="number" min={0} value={editingRecord.mainSheetPrice ?? 0} onChange={(e) => updatePriceField("mainSheetPrice", Number(e.target.value || 0))} /></div>
-                  <div><Label>Доп. товар — кол-во</Label><Input type="number" min={0} value={editingRecord.extraGoodsQty ?? 0} onChange={(e) => updatePriceField("extraGoodsQty", Number(e.target.value || 0))} /></div>
-                  <div><Label>Доп. товар — цена, ₽</Label><Input type="number" min={0} value={editingRecord.extraGoodsPrice ?? 0} onChange={(e) => updatePriceField("extraGoodsPrice", Number(e.target.value || 0))} /></div>
-                  <div><Label>Итого за ДТ, ₽</Label><Input type="number" min={0} value={editingRecord.totalRub ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, totalRub: Number(e.target.value || 0) })} className="font-semibold" /></div>
                   <div>
                     <Label>Статус оплаты</Label>
                     <select value={editingRecord.paymentStatus ?? "Не оплачен"} onChange={(e) => setEditingRecord({ ...editingRecord, paymentStatus: e.target.value as "Оплачен" | "Не оплачен" })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm">
@@ -1187,12 +1233,17 @@ export default function ManagementFinancePage() {
                       <option value="Оплачен">Оплачен</option>
                     </select>
                   </div>
-                  <div><Label>Налог за ДТ, ₽</Label><Input type="number" step="0.01" value={editingRecord.taxDt ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, taxDt: Number(e.target.value || 0) })} /></div>
-                  <div><Label>БКТ (оплачено), ₽</Label><Input type="number" step="0.01" value={editingRecord.bktPaid ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, bktPaid: Number(e.target.value || 0) })} /></div>
-                  <div><Label>БКТ (не оплачено), ₽</Label><Input type="number" step="0.01" value={editingRecord.bktUnpaid ?? 0} onChange={(e) => setEditingRecord({ ...editingRecord, bktUnpaid: Number(e.target.value || 0) })} /></div>
-                  <div><Label>Примечание бухгалтера</Label><Input value={editingRecord.accountantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, accountantNote: e.target.value })} /></div>
                 </div>
-              </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-5">
+                  <div><Label>Осн. лист, ₽</Label><MoneyInput value={editingRecord.mainSheetPrice ?? 0} onChange={(value) => updatePriceField("mainSheetPrice", value)} ariaLabel="Основной лист, руб." /></div>
+                  <div><Label>Доп. товар — кол-во</Label><Input type="number" min={0} value={editingRecord.extraGoodsQty ?? 0} onChange={(e) => updatePriceField("extraGoodsQty", Number(e.target.value || 0))} /></div>
+                  <div><Label>Доп. товар — цена, ₽</Label><MoneyInput value={editingRecord.extraGoodsPrice ?? 0} onChange={(value) => updatePriceField("extraGoodsPrice", value)} ariaLabel="Цена доп. товара, руб." /></div>
+                  <div><Label>Итого за ДТ, ₽</Label><MoneyInput value={editingRecord.totalRub ?? 0} onChange={(value) => setEditingRecord((cur) => cur ? withAutoTax({ ...cur, totalRub: value }) : cur)} ariaLabel="Итого за ДТ, руб." className="font-semibold" /></div>
+                  <div><Label>Налог за ДТ, ₽ (8%)</Label><MoneyInput value={editingRecord.taxDt ?? 0} onChange={(value) => setEditingRecord((cur) => cur ? { ...cur, taxDt: value } : cur)} ariaLabel="Налог за ДТ, руб." /></div>
+                </div>
+                <div className="mt-3">
+                  <Label>Примечание бухгалтера</Label><Input value={editingRecord.accountantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, accountantNote: e.target.value })} />
+                </div>
 
               {/* Rebill lines */}
               <div className="rounded-xl border border-slate-200 p-3.5">
@@ -1224,36 +1275,33 @@ export default function ManagementFinancePage() {
                           setEditingRecord({ ...editingRecord, rebillLines: lines });
                         }}
                       />
-                      <Input
-                        type="number"
-                        step="0.01"
+                      <MoneyInput
                         placeholder="Вх. сумма"
+                        ariaLabel="Входящая сумма"
                         value={line.incomingAmount}
-                        onChange={(e) => {
+                        onChange={(value) => {
                           const lines = [...(editingRecord.rebillLines ?? [])];
-                          lines[idx] = { ...lines[idx], incomingAmount: Number(e.target.value || 0) };
+                          lines[idx] = { ...lines[idx], incomingAmount: value };
                           setEditingRecord({ ...editingRecord, rebillLines: lines });
                         }}
                       />
-                      <Input
-                        type="number"
-                        step="0.01"
+                      <MoneyInput
                         placeholder="Исх. сумма"
+                        ariaLabel="Исходящая сумма"
                         value={line.outgoingAmount}
-                        onChange={(e) => {
+                        onChange={(value) => {
                           const lines = [...(editingRecord.rebillLines ?? [])];
-                          lines[idx] = { ...lines[idx], outgoingAmount: Number(e.target.value || 0) };
+                          lines[idx] = { ...lines[idx], outgoingAmount: value, taxService: Math.round(value * 0.08 * 100) / 100 };
                           setEditingRecord({ ...editingRecord, rebillLines: lines });
                         }}
                       />
-                      <Input
-                        type="number"
-                        step="0.01"
+                      <MoneyInput
                         placeholder="Налог усл."
+                        ariaLabel="Налог услуги"
                         value={line.taxService}
-                        onChange={(e) => {
+                        onChange={(value) => {
                           const lines = [...(editingRecord.rebillLines ?? [])];
-                          lines[idx] = { ...lines[idx], taxService: Number(e.target.value || 0) };
+                          lines[idx] = { ...lines[idx], taxService: value };
                           setEditingRecord({ ...editingRecord, rebillLines: lines });
                         }}
                       />
@@ -1286,18 +1334,41 @@ export default function ManagementFinancePage() {
                 </div>
               </div>
 
-              {(editingRecord.taskMarks ?? []).length > 0 && (
-                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-xs font-semibold text-slate-700">Расходы исполнителя по меткам задачи</p>
-                  {(editingRecord.taskMarks ?? []).map((mark) => (
-                    <div key={mark.id} className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                      <span className="min-w-0 truncate">{mark.title} <span className="text-slate-400">({mark.listKind === "services" ? "Услуги" : mark.listName || "Прочие"}{mark.dtNumber ? ` · ДТ ${mark.dtNumber}` : mark.shared ? " · доля общей стоимости" : ""})</span></span>
-                      <span className="shrink-0 font-medium text-slate-800">{formatMoney(mark.cost)} ₽</span>
+              {canSeeProfitAndBkt && editingSlices && (
+                <div className="mt-4 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
+                  <p className="text-xs font-semibold text-slate-700">Итого по ДТ</p>
+                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    <span /><span className="text-right">Расход, ₽</span><span className="text-right">Доход, ₽</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                    <span>Итого за ДТ</span><span /><span className="text-right font-medium">{formatMoney(Number(editingRecord.totalRub || 0))}</span>
+                  </div>
+                  {(editingRecord.rebillLines ?? []).map((line, idx) => (
+                    <div key={idx} className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                      <span className="min-w-0 truncate">{line.serviceName || "Услуга"}{line.kind === "custom" ? " (прочие)" : ""}</span>
+                      <span className="text-right">{formatMoney(Number(line.incomingAmount || 0))}</span>
+                      <span className="text-right font-medium">{formatMoney(Number(line.outgoingAmount || 0))}</span>
                     </div>
                   ))}
-                  <p className="text-[10px] text-slate-400">Учитываются автоматически: услуги — в «Услуги вх.», остальные — в «Прочие».</p>
+                  <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 text-xs text-slate-700">
+                    <span>Расход БКТ, ₽</span>
+                    <span className="w-32"><MoneyInput ariaLabel="Расход БКТ, руб." value={editingRecord.paymentStatus === "Оплачен" ? Number(editingRecord.bktPaid || 0) : Number(editingRecord.bktUnpaid || 0)} onChange={(value) => setEditingRecord((cur) => cur ? { ...cur, ...(cur.paymentStatus === "Оплачен" ? { bktPaid: value } : { bktUnpaid: value }) } : cur)} /></span>
+                    <span />
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                    <span>Налог за ДТ</span><span className="text-right">{formatMoney(Number(editingRecord.taxDt || 0))}</span><span />
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                    <span>Налоги за услуги</span><span className="text-right">{formatMoney((editingRecord.rebillLines ?? []).reduce((sum, line) => sum + Number(line.taxService || 0), 0))}</span><span />
+                  </div>
+                  <div className="mt-1 grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 border-t border-slate-200 pt-1.5 text-xs">
+                    <span className="font-semibold text-slate-800">Прибыль по ДТ</span>
+                    <span />
+                    <span className={cn("text-right text-sm font-bold", editingSlices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>{formatMoney(editingSlices.totalProfit)} ₽</span>
+                  </div>
                 </div>
               )}
+              </div>
 
               {editingSlices && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">

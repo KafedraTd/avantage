@@ -65,6 +65,7 @@ export type ServiceItem = {
 export type RebillLineItem = {
   id?: string;
   serviceName: string;
+  kind?: string;
   incomingInvoice: string;
   incomingAmount: number;
   outgoingInvoice: string;
@@ -175,7 +176,7 @@ export const CUSTOMS_CONTROL_OPTIONS = ["", "Досмотр", "Осмотр", "�
 export const VACATION_KINDS = ["Ежегодный", "Без сохранения з/п", "Учебный", "Больничный", "Отгул"] as const;
 export const VACATION_STATUSES: HrVacationStatus[] = ["Запланирован", "Согласован", "В отпуске", "Завершён", "Отменён"];
 
-export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "paymentStatus" | "taxDt" | "bktPaid" | "bktUnpaid" | "rebillLines" | "taskMarks">): {
+export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "paymentStatus" | "taxDt" | "bktPaid" | "bktUnpaid" | "rebillLines">): {
   paid: FinanceSlice;
   unpaid: FinanceSlice;
   totalBkt: number;
@@ -196,51 +197,43 @@ export function computeRecordSlices(record: Pick<CostRecordItem, "totalRub" | "p
   let inUnpaid = 0;
   let taxSvcUnpaid = 0;
 
+  let otherInPaid = 0;
+  let otherInUnpaid = 0;
   for (const line of record.rebillLines ?? []) {
+    const incoming = Number(line.incomingAmount || 0);
+    const isOther = line.kind === "custom";
     if (line.paymentStatus === "Оплачен") {
       outPaid += Number(line.outgoingAmount || 0);
-      inPaid += Number(line.incomingAmount || 0);
+      inPaid += incoming;
       taxSvcPaid += Number(line.taxService || 0);
+      if (isOther) otherInPaid += incoming;
     } else {
       outUnpaid += Number(line.outgoingAmount || 0);
-      inUnpaid += Number(line.incomingAmount || 0);
+      inUnpaid += incoming;
       taxSvcUnpaid += Number(line.taxService || 0);
+      if (isOther) otherInUnpaid += incoming;
     }
   }
-
-  // Milestone mark costs: services-kind count as incoming services, the rest as other executor expenses
-  let markServices = 0;
-  let markOther = 0;
-  for (const mark of record.taskMarks ?? []) {
-    const cost = Number(mark.cost || 0);
-    if (!(cost > 0)) continue;
-    if (mark.listKind === "services") markServices += cost;
-    else markOther += cost;
-  }
-  const markServicesPaid = isPaid ? markServices : 0;
-  const markServicesUnpaid = !isPaid ? markServices : 0;
-  const markOtherPaid = isPaid ? markOther : 0;
-  const markOtherUnpaid = !isPaid ? markOther : 0;
 
   const paid: FinanceSlice = {
     dt: dtPaid,
     servicesOut: outPaid,
-    servicesIn: inPaid + markServicesPaid,
+    servicesIn: inPaid - otherInPaid,
     taxDt: taxPaid,
     taxServices: taxSvcPaid,
     bkt: bktPaid,
-    other: markOtherPaid,
-    profit: dtPaid + outPaid - inPaid - markServicesPaid - taxPaid - taxSvcPaid - bktPaid - markOtherPaid,
+    other: otherInPaid,
+    profit: dtPaid + outPaid - inPaid - taxPaid - taxSvcPaid - bktPaid,
   };
   const unpaid: FinanceSlice = {
     dt: dtUnpaid,
     servicesOut: outUnpaid,
-    servicesIn: inUnpaid + markServicesUnpaid,
+    servicesIn: inUnpaid - otherInUnpaid,
     taxDt: taxUnpaid,
     taxServices: taxSvcUnpaid,
     bkt: bktUnpaid,
-    other: markOtherUnpaid,
-    profit: dtUnpaid + outUnpaid - inUnpaid - markServicesUnpaid - taxUnpaid - taxSvcUnpaid - bktUnpaid - markOtherUnpaid,
+    other: otherInUnpaid,
+    profit: dtUnpaid + outUnpaid - inUnpaid - taxUnpaid - taxSvcUnpaid - bktUnpaid,
   };
 
   return {

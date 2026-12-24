@@ -510,6 +510,18 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   const newDeadline = menu?.kind === "add" && menu.deadline;
   const newCustoms = menu?.kind === "add" && menu.customs;
   const newCustomer = menu?.kind === "add" && menu.customer;
+
+  const [customerColor, setCustomerColor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!customerName) { setCustomerColor(null); return; }
+    let cancelled = false;
+    fetch("/api/counterparties", { cache: "no-store" }).then(async (r) => r.ok ? await r.json() as { counterparties?: { name: string; color?: string }[] } : {}).then((d) => {
+      if (cancelled) return;
+      const match = (d.counterparties ?? []).find((c) => c.name.toLowerCase() === customerName.toLowerCase());
+      setCustomerColor(match?.color && /^#[0-9a-fA-F]{6}$/.test(match.color) ? match.color : null);
+    }).catch(() => null);
+    return () => { cancelled = true; };
+  }, [customerName]);
   const visibleGroups = groups.filter((group) => !hidden.includes(group.id));
   const canAddDeadline = !hidden.includes("deadline");
   const assigneeGroup = groups.find((group) => group.id === "assignee");
@@ -597,6 +609,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         <Popover.Root open={menu?.kind === "customer"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customer" } : current?.kind === "customer" ? null : current)}>
           <Popover.Trigger type="button" aria-label={`Заказчик: ${customerName}`} title={`Заказчик: ${customerName}`} className={`-order-2 mb-1 flex h-6 items-center gap-1 rounded-lg border border-indigo-700 bg-indigo-600 px-1.5 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm hover:bg-indigo-500 ${cardButtonFocus}`}>
             <Building2 aria-hidden className="size-3.5 shrink-0 text-indigo-200" />
+            {customerColor && <span aria-hidden className="size-3 shrink-0 rounded-full border border-white/60" style={{ backgroundColor: customerColor }} />}
             <span className="max-w-[180px] truncate">{customerName}</span>
           </Popover.Trigger>
           <Popover.Portal>
