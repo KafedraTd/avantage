@@ -55,7 +55,32 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
     if (left > 0) remaining.set(k, left - 1);
     else staleIds.push(mark.id);
   }
-  if (staleIds.length) await prisma.taskMilestoneMark.deleteMany({ where: { id: { in: staleIds } } });
+  // a stale mark whose dt+title still exists at a different cost is a price edit:
+  // update it in place so its identity (and the linked rebill line) survives
+  const staleMarks = existing.filter((m) => staleIds.includes(m.id));
+  const trulyStale: string[] = [];
+  for (const mark of staleMarks) {
+    if (!validDts.has(mark.dtNumber)) {
+      trulyStale.push(mark.id);
+      continue;
+    }
+    let reused = false;
+    for (const [k, count] of remaining) {
+      if (count <= 0) continue;
+      const sep = k.indexOf("|");
+      const dt = k.slice(0, sep);
+      const [name] = JSON.parse(k.slice(sep + 1)) as [string, number];
+      if (dt === mark.dtNumber && name === mark.title) {
+        const [, newCost] = JSON.parse(k.slice(sep + 1)) as [string, number];
+        await prisma.taskMilestoneMark.update({ where: { id: mark.id }, data: { cost: BigInt(Math.round(newCost * 100)) } });
+        remaining.set(k, count - 1);
+        reused = true;
+        break;
+      }
+    }
+    if (!reused) trulyStale.push(mark.id);
+  }
+  if (trulyStale.length) await prisma.taskMilestoneMark.deleteMany({ where: { id: { in: trulyStale } } });
 
   // create missing marks on the latest move
   const toCreate: { dt: string; name: string; cost: number }[] = [];
