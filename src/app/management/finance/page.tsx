@@ -286,6 +286,9 @@ export default function ManagementFinancePage() {
         paymentStatus: line.paymentStatus ?? "Не оплачен",
         note: line.note ?? "",
         taxService: Number(line.taxService || 0),
+        markId: line.markId ?? null,
+        kind: line.kind ?? "",
+        source: line.source ?? "",
       })),
     };
 
