@@ -111,7 +111,12 @@ export async function POST(request: Request) {
       },
       include: { rebillLines: true },
     });
-    return NextResponse.json({ record }, { status: 201 });
+    if (record.taskId) {
+      const { backfillManualLinesToMarks } = await import("@/server/mark-sync");
+      await backfillManualLinesToMarks(record.id).catch(() => null);
+    }
+    const fresh = await prisma.financeCostRecord.findUnique({ where: { id: record.id }, include: { rebillLines: true } });
+    return NextResponse.json({ record: fresh ?? record }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "Не удалось создать расчёт стоимости");
   }
@@ -198,7 +203,12 @@ export async function PATCH(request: Request) {
       });
     });
 
-    return NextResponse.json({ record });
+    if (record.taskId) {
+      const { backfillManualLinesToMarks } = await import("@/server/mark-sync");
+      await backfillManualLinesToMarks(record.id).catch(() => null);
+    }
+    const fresh = await prisma.financeCostRecord.findUnique({ where: { id: record.id }, include: { rebillLines: true } });
+    return NextResponse.json({ record: fresh ?? record });
   } catch (error) {
     return errorResponse(error, "Не удалось обновить расчёт стоимости");
   }

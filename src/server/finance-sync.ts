@@ -28,6 +28,13 @@ export async function syncTaskToFinance(taskId: string) {
         ...(counterparty ? { customerId: counterparty.id } : {}),
       },
     });
+    if (counterparty) {
+      // backfill the counterparty link on records that already carry the customer name
+      await prisma.financeCostRecord.updateMany({
+        where: { taskId, customerId: null, customer: counterparty.name, stage: { not: "paid" } },
+        data: { customerId: counterparty.id },
+      });
+    }
     if (firstPerson) {
       await prisma.financeCostRecord.updateMany({
         where: { taskId, clientManager: "", stage: { not: "paid" } },

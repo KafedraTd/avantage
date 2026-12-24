@@ -1,5 +1,6 @@
 "use client";
 
+import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, ExternalLink, FileSpreadsheet, FileText, Kanban, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
@@ -506,7 +507,10 @@ export default function ManagementFinancePage() {
   }, [editingRecord?.id, editingRecord?.customerId, editingRecord?.customer]);
 
   const hrPosition = ((user as { hr_position?: string } | null)?.hr_position ?? "").toLowerCase();
-  const canSeeProfitAndBkt = !hrPosition || hrPosition.includes("владелец") || hrPosition.includes("руководитель");
+  const isOwnerOrUnknown = !hrPosition || hrPosition.includes("владелец");
+  const canSeeDeclarantBlock = isOwnerOrUnknown || hrPosition.includes("декларант") || hrPosition.includes("бухгалтер") || hrPosition.includes("руководитель");
+  const canSeeAccountantBlock = isOwnerOrUnknown || hrPosition.includes("бухгалтер") || hrPosition.includes("руководитель");
+  const canSeeProfitAndBkt = isOwnerOrUnknown || hrPosition.includes("руководитель");
 
   if (loading || !user) return <LoadingScreen />;
 
@@ -1154,6 +1158,7 @@ export default function ManagementFinancePage() {
           {editingRecord && (
             <form onSubmit={saveRecord} className="space-y-4 text-sm">
               {/* Declarant section */}
+              {canSeeDeclarantBlock && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                 <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Данные декларанта</p>
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -1201,15 +1206,17 @@ export default function ManagementFinancePage() {
                   <Label>Примечание декларанта</Label><Input value={editingRecord.declarantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantNote: e.target.value })} />
                 </div>
               </div>
+              )}
 
               {/* Accountant section */}
-              <div className="rounded-xl border border-blue-100 bg-blue-50/30 p-3.5">
-                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-blue-700">Расчёт бухгалтера и счета</p>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <div>
+              {canSeeAccountantBlock && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Данные бухгалтера</p>
+                <div className="grid gap-3 sm:grid-cols-5">
+                  <div className="sm:col-span-2">
                     <Label>Договор (подставит ставки)</Label>
                     <Select value={editingRecord.contractId ?? ""} onValueChange={(value) => applyContractToEditing(value)}>
-                      <SelectTrigger aria-label="Договор" className="h-9 w-full">
+                      <SelectTrigger aria-label="Договор" className="h-9 w-full truncate [&>span]:block [&>span]:truncate">
                         <SelectValue placeholder="— выбрать договор —" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1246,7 +1253,7 @@ export default function ManagementFinancePage() {
                 </div>
 
               {/* Rebill lines */}
-              <div className="rounded-xl border border-slate-200 p-3.5">
+              <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3.5">
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Перевыставление услуг</p>
                   <Button type="button" size="sm" variant="outline" onClick={() => setEditingRecord({ ...editingRecord, rebillLines: [...(editingRecord.rebillLines ?? []), emptyRebillLine()] })}>
@@ -1333,10 +1340,12 @@ export default function ManagementFinancePage() {
                   )}
                 </div>
               </div>
+              </div>
+              )}
 
               {canSeeProfitAndBkt && editingSlices && (
-                <div className="mt-4 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-xs font-semibold text-slate-700">Итого по ДТ</p>
+                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Итого по ДТ</p>
                   <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     <span /><span className="text-right">Расход, ₽</span><span className="text-right">Доход, ₽</span>
                   </div>
@@ -1351,8 +1360,11 @@ export default function ManagementFinancePage() {
                     </div>
                   ))}
                   <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 text-xs text-slate-700">
-                    <span>Расход БКТ, ₽</span>
-                    <span className="w-32"><MoneyInput ariaLabel="Расход БКТ, руб." value={editingRecord.paymentStatus === "Оплачен" ? Number(editingRecord.bktPaid || 0) : Number(editingRecord.bktUnpaid || 0)} onChange={(value) => setEditingRecord((cur) => cur ? { ...cur, ...(cur.paymentStatus === "Оплачен" ? { bktPaid: value } : { bktUnpaid: value }) } : cur)} /></span>
+                    <span>Расход БКТ</span>
+                    <BktEditor
+                      value={editingRecord.paymentStatus === "Оплачен" ? Number(editingRecord.bktPaid || 0) : Number(editingRecord.bktUnpaid || 0)}
+                      onSave={(value) => setEditingRecord((cur) => cur ? { ...cur, ...(cur.paymentStatus === "Оплачен" ? { bktPaid: value } : { bktUnpaid: value }) } : cur)}
+                    />
                     <span />
                   </div>
                   <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
@@ -1368,7 +1380,6 @@ export default function ManagementFinancePage() {
                   </div>
                 </div>
               )}
-              </div>
 
               {editingSlices && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">
@@ -1441,5 +1452,28 @@ function ServiceCombobox({ value, services, onChange }: { value: string; service
         </div>
       )}
     </div>
+  );
+}
+
+function BktEditor({ value, onSave }: { value: number; onSave: (value: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { if (open) setDraft(value); }, [open, value]);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger type="button" aria-label="Изменить расход БКТ" title="Нажмите, чтобы ввести расход БКТ" className="cursor-pointer text-right font-medium text-rose-600 hover:underline">
+        {value ? formatMoney(value) : "0"}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} align="end" collisionPadding={10} className="z-50 w-56 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <p className="mb-2 text-xs font-semibold text-slate-700">Расход БКТ, ₽</p>
+          <MoneyInput ariaLabel="Расход БКТ, руб." value={draft} onChange={setDraft} />
+          <div className="mt-2 flex justify-end gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)} className="h-7 px-2 text-xs">Отмена</Button>
+            <Button type="button" size="sm" className="h-7 px-3 text-xs" onClick={() => { onSave(draft); setOpen(false); }}>Ок</Button>
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

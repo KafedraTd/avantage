@@ -227,6 +227,82 @@ export async function syncMarksToFinance(taskId: string) {
   }
 }
 
+/**
+ * Reverse direction of prompt-32: manual rebill lines added in the record editor
+ * become milestone marks on the task's current column. DT-bound where the record's
+ * DT matches a declaration (also written into that declaration, keeping one dataset),
+ * task-level otherwise. The originating line is linked to the created mark.
+ */
+export async function backfillManualLinesToMarks(recordId: string) {
+  const record = await prisma.financeCostRecord.findUnique({
+    where: { id: recordId },
+    include: { rebillLines: true },
+  });
+  if (!record?.taskId) return;
+  const taskId = record.taskId;
+  const candidates = record.rebillLines.filter((l) => !l.markId && l.serviceName.trim() && l.incomingAmount > 0);
+  if (!candidates.length) return;
+
+  const task = await prisma.task.findUnique({ where: { id: taskId }, select: { customsDeclaration: true } });
+  if (!task) return;
+  const declarations = normalizeCustomsDeclarations(task.customsDeclaration as never);
+  const recordDt = record.dtNumber.trim();
+  const declIndex = declarations.findIndex((decl) => formatDtNumber(decl) === recordDt);
+  let declarationsChanged = false;
+
+  for (const line of candidates) {
+    if (declIndex >= 0) {
+      const decl = declarations[declIndex];
+      const services = [...(decl.services ?? [])];
+      const already = services.some((svc) => svc.name === line.serviceName.trim() && svc.cost === line.incomingAmount);
+      if (!already) {
+        services.push({ name: line.serviceName.trim(), cost: line.incomingAmount });
+        declarations[declIndex] = { ...decl, services };
+        declarationsChanged = true;
+      }
+    }
+  }
+  if (declarationsChanged) {
+    await prisma.task.update({ where: { id: taskId }, data: { customsDeclaration: declarations as never } });
+    await projectDeclarationServicesToMarks(taskId).catch(() => null);
+  }
+
+  // link each manual line to its mark: existing after projection or newly created here
+  const lastMove = await prisma.taskColumnMove.findFirst({ where: { taskId }, orderBy: { enteredAt: "desc" }, select: { id: true } });
+  if (!lastMove) return;
+  for (const line of candidates) {
+    const dtBound = declIndex >= 0 ? recordDt : "";
+    const costKopecks = BigInt(Math.round(line.incomingAmount * 100));
+    let mark = await prisma.taskMilestoneMark.findFirst({
+      where: { taskId, listKind: "services", title: line.serviceName.trim(), cost: costKopecks, dtNumber: dtBound },
+    });
+    if (!mark && !dtBound) {
+      mark = await prisma.taskMilestoneMark.findFirst({
+        where: { taskId, listKind: "services", title: line.serviceName.trim(), cost: costKopecks, dtNumber: "" },
+      });
+    }
+    if (!mark) {
+      mark = await prisma.taskMilestoneMark.create({
+        data: {
+          moveId: lastMove.id,
+          taskId,
+          listKind: "services",
+          listName: "Услуги",
+          dtNumber: dtBound,
+          title: line.serviceName.trim(),
+          cost: costKopecks,
+          createdBy: "Перевыставление услуг",
+        },
+      });
+    }
+    await prisma.financeRebillLine.update({
+      where: { id: line.id },
+      data: { markId: mark.id, source: "mark", kind: "services" },
+    });
+  }
+  await syncMarksToFinance(taskId).catch(() => null);
+}
+
 /** Convenience: run all finance-facing mark synchronization for a task. */
 export async function resyncTaskMarks(taskId: string) {
   await projectDeclarationServicesToMarks(taskId).catch(() => null);
