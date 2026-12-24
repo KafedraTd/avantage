@@ -65,18 +65,28 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
       continue;
     }
     let reused = false;
+    // collect unmatched wanted entries of the same DT that share the title (price edit)
+    // or the cost (rename) — a unique candidate means the service was edited, not replaced
+    const nameMatches: string[] = [];
+    const costMatches: string[] = [];
     for (const [k, count] of remaining) {
       if (count <= 0) continue;
       const sep = k.indexOf("|");
-      const dt = k.slice(0, sep);
-      const [name] = JSON.parse(k.slice(sep + 1)) as [string, number];
-      if (dt === mark.dtNumber && name === mark.title) {
-        const [, newCost] = JSON.parse(k.slice(sep + 1)) as [string, number];
-        await prisma.taskMilestoneMark.update({ where: { id: mark.id }, data: { cost: BigInt(Math.round(newCost * 100)) } });
-        remaining.set(k, count - 1);
-        reused = true;
-        break;
-      }
+      if (k.slice(0, sep) !== mark.dtNumber) continue;
+      const [name, cost] = JSON.parse(k.slice(sep + 1)) as [string, number];
+      if (name === mark.title) nameMatches.push(k);
+      else if (Math.round(cost * 100) === Number(mark.cost)) costMatches.push(k);
+    }
+    const chosen = nameMatches[0] ?? (costMatches.length === 1 ? costMatches[0] : undefined);
+    if (chosen) {
+      const sep = chosen.indexOf("|");
+      const [newName, newCost] = JSON.parse(chosen.slice(sep + 1)) as [string, number];
+      await prisma.taskMilestoneMark.update({
+        where: { id: mark.id },
+        data: { title: newName, cost: BigInt(Math.round(newCost * 100)) },
+      });
+      remaining.set(chosen, (remaining.get(chosen) ?? 1) - 1);
+      reused = true;
     }
     if (!reused) trulyStale.push(mark.id);
   }
@@ -340,6 +350,9 @@ export async function backfillManualLinesToMarks(recordId: string) {
 export async function writeBackLineEdits(recordId: string) {
   const record = await prisma.financeCostRecord.findUnique({ where: { id: recordId }, include: { rebillLines: true } });
   if (!record?.taskId) return;
+  // paid calculations are frozen: the finance sync no longer mirrors mark costs into them,
+  // so their lines may legitimately diverge — writing those stale values back would revert corrections
+  if (record.stage === "paid") return;
   const taskId = record.taskId;
   let mutatedDeclaration = false;
   for (const line of record.rebillLines) {
