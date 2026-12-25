@@ -150,3 +150,10 @@ input[type="date"]:not(:disabled),
 input[type="text"], input[type="number"], input[type="email"], input[type="password"], input[type="search"], input:not([type]), textarea {
   cursor: text;
 }
+
+.date-compact::-webkit-calendar-picker-indicator {
+  margin-left: 5px;
+}
+.date-compact::-webkit-datetime-edit-fields-wrapper {
+  padding-right: 0;
+}

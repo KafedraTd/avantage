@@ -5,8 +5,35 @@ import { computeRecordSlices, formatMoney, type CostRecordItem } from "@/lib/fin
 import { cn } from "@/lib/utils";
 
 type Period = "day" | "month" | "year";
+type StatusFilter = "all" | "paid" | "unpaid";
+type Metric = "income" | "expense" | "profit";
+type ChartKind = "bar" | "line";
 
 const PERIOD_LABELS: Record<Period, string> = { day: "Дни", month: "Месяцы", year: "Годы" };
+const STATUS_LABELS: Record<StatusFilter, string> = { all: "Все", paid: "Оплачено", unpaid: "Не оплачено" };
+const METRIC_LABELS: Record<Metric, string> = { income: "Доходы", expense: "Расходы", profit: "Прибыль" };
+const METRIC_COLORS: Record<Metric, string> = { income: "#3b82f6", expense: "#fb7185", profit: "#10b981" };
+
+function Segmented<T extends string>({ options, value, onChange, ariaLabel }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; ariaLabel: string }) {
+  return (
+    <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white" role="group" aria-label={ariaLabel}>
+      {options.map((opt, index) => (
+        <button
+          key={opt.id}
+          type="button"
+          onClick={() => onChange(opt.id)}
+          className={cn(
+            "cursor-pointer px-3 py-1 text-xs font-medium transition",
+            index > 0 && "border-l border-slate-200",
+            value === opt.id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function releaseDateOf(rec: CostRecordItem): string | null {
   const mid = rec.dtNumber.split("/")[1] ?? "";
@@ -35,12 +62,17 @@ function sortKeyOf(iso: string, period: Period): string {
 
 export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
   const [period, setPeriod] = useState<Period>("month");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [metric, setMetric] = useState<Metric | "all">("all");
+  const [chartKind, setChartKind] = useState<ChartKind>("bar");
   const [rangeFrom, setRangeFrom] = useState("");
   const [rangeTo, setRangeTo] = useState("");
 
   const series = useMemo(() => {
     const buckets = new Map<string, { sortKey: string; income: number; expense: number; profit: number }>();
     for (const rec of records) {
+      if (status === "paid" && rec.paymentStatus !== "Оплачен") continue;
+      if (status === "unpaid" && rec.paymentStatus === "Оплачен") continue;
       const iso = dateKeyOf(rec);
       const key = bucketOf(iso, period);
       const slices = computeRecordSlices(rec);
@@ -63,9 +95,10 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
     return [...buckets.entries()]
       .map(([key, v]) => ({ key, ...v }))
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [records, period]);
+  }, [records, period, status]);
 
-  const maxValue = useMemo(() => Math.max(1, ...series.flatMap((b) => [b.income, b.expense, Math.abs(b.profit)])), [series]);
+  const metrics: Metric[] = metric === "all" ? ["income", "expense", "profit"] : [metric];
+  const maxValue = useMemo(() => Math.max(1, ...series.flatMap((b) => metrics.map((m) => Math.abs(b[m])))), [series, metric]);
 
   const customerProfitability = useMemo(() => {
     const from = rangeFrom ? new Date(rangeFrom + "T00:00:00") : null;
@@ -93,47 +126,93 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
 
   const maxRate = Math.max(1, ...customerProfitability.map((c) => Math.abs(c.rate)));
 
+  const CHART_H = 170;
+  const SLOT = metric === "all" ? 76 : 44;
+
+  const linePoints = useMemo(() => {
+    if (chartKind !== "line" || series.length === 0) return null;
+    const width = Math.max(320, series.length * SLOT);
+    const stepX = series.length > 1 ? (width - 60) / (series.length - 1) : 0;
+    return metrics.map((m) => ({
+      metric: m,
+      width,
+      points: series.map((b, i) => ({
+        x: 30 + i * stepX,
+        y: CHART_H - Math.max(2, (Math.abs(b[m]) / maxValue) * (CHART_H - 14)),
+        value: b[m],
+        key: b.key,
+      })),
+    }));
+  }, [chartKind, series, metrics, maxValue]);
+
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-800">Доходы, расходы и прибыль</h3>
-          <div className="flex gap-1">
-            {(Object.keys(PERIOD_LABELS) as Period[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPeriod(p)}
-                className={cn("cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition", period === p ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}
-              >
-                {PERIOD_LABELS[p]}
-              </button>
-            ))}
-          </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto text-sm font-semibold text-slate-800">Доходы, расходы и прибыль</h3>
+          <Segmented ariaLabel="Период группировки" value={period} onChange={setPeriod} options={(Object.keys(PERIOD_LABELS) as Period[]).map((p) => ({ id: p, label: PERIOD_LABELS[p] }))} />
+          <Segmented ariaLabel="Статус оплаты" value={status} onChange={setStatus} options={(Object.keys(STATUS_LABELS) as StatusFilter[]).map((v) => ({ id: v, label: STATUS_LABELS[v] }))} />
+          <Segmented<Metric | "all"> ariaLabel="Показатель" value={metric} onChange={setMetric} options={[{ id: "all", label: "Все показатели" }, ...(Object.keys(METRIC_LABELS) as Metric[]).map((m) => ({ id: m, label: METRIC_LABELS[m] }))]} />
+          <Segmented ariaLabel="Вид отображения" value={chartKind} onChange={setChartKind} options={[{ id: "bar", label: "Диаграмма" }, { id: "line", label: "График" }]} />
         </div>
         <div className="mb-3 flex flex-wrap gap-4 text-[11px] text-slate-500">
-          <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-blue-500" /> Доходы</span>
-          <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-400" /> Расходы</span>
-          <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Прибыль</span>
+          {metrics.map((m) => (
+            <span key={m} className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: METRIC_COLORS[m] }} /> {METRIC_LABELS[m]}</span>
+          ))}
         </div>
         {series.length === 0 ? (
           <p className="py-8 text-center text-xs text-slate-400">Нет данных для диаграммы</p>
-        ) : (
-          <div className="flex items-end gap-3 overflow-x-auto pb-2" style={{ minHeight: 220 }}>
-            {series.map((bucket) => {
-              const scale = (v: number) => Math.max(2, Math.round((Math.abs(v) / maxValue) * 160));
-              return (
-                <div key={bucket.key} className="flex min-w-[64px] flex-1 flex-col items-center gap-1">
-                  <div className="flex h-[170px] items-end gap-1">
-                    <div className="w-4 rounded-t bg-blue-500" style={{ height: scale(bucket.income) }} title={`Доходы: ${formatMoney(bucket.income)} ₽`} />
-                    <div className="w-4 rounded-t bg-rose-400" style={{ height: scale(bucket.expense) }} title={`Расходы: ${formatMoney(bucket.expense)} ₽`} />
-                    <div className={cn("w-4 rounded-t", bucket.profit >= 0 ? "bg-emerald-500" : "bg-rose-600")} style={{ height: scale(bucket.profit) }} title={`Прибыль: ${formatMoney(bucket.profit)} ₽`} />
+        ) : chartKind === "bar" ? (
+          <div className="overflow-x-auto pb-2">
+            <div className="flex items-end justify-start gap-4" style={{ minHeight: 220 }}>
+              {series.map((bucket) => {
+                const scale = (v: number) => Math.max(2, Math.round((Math.abs(v) / maxValue) * 160));
+                return (
+                  <div key={bucket.key} className="flex w-[72px] shrink-0 flex-col items-center gap-1">
+                    <div className="flex h-[170px] items-end gap-1">
+                      {metrics.map((m) => (
+                        <div
+                          key={m}
+                          className="w-4 rounded-t"
+                          style={{ height: scale(bucket[m]), backgroundColor: m === "profit" && bucket.profit < 0 ? "#e11d48" : METRIC_COLORS[m] }}
+                          title={`${METRIC_LABELS[m]}: ${formatMoney(bucket[m])} ₽`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[10px] font-medium text-slate-500">{bucket.key}</span>
+                    <span className={cn("text-[10px] font-semibold", bucket.profit >= 0 ? "text-emerald-700" : "text-rose-700")}>{formatMoney(bucket.profit)} ₽</span>
                   </div>
-                  <span className="text-[10px] font-medium text-slate-500">{bucket.key}</span>
-                  <span className={cn("text-[10px] font-semibold", bucket.profit >= 0 ? "text-emerald-700" : "text-rose-700")}>{formatMoney(bucket.profit)} ₽</span>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto pb-2">
+            <svg width={linePoints?.[0]?.width ?? 320} height={CHART_H + 42} className="block">
+              <line x1="20" y1={CHART_H} x2={(linePoints?.[0]?.width ?? 320) - 10} y2={CHART_H} stroke="#e2e8f0" strokeWidth="1" />
+              {linePoints?.map((seriesLine) => (
+                <g key={seriesLine.metric}>
+                  <polyline
+                    fill="none"
+                    stroke={METRIC_COLORS[seriesLine.metric]}
+                    strokeWidth="2"
+                    points={seriesLine.points.map((pt) => `${pt.x},${pt.y}`).join(" ")}
+                  />
+                  {seriesLine.points.map((pt) => (
+                    <circle key={`${seriesLine.metric}-${pt.key}`} cx={pt.x} cy={pt.y} r="3" fill={METRIC_COLORS[seriesLine.metric]}>
+                      <title>{`${pt.key} · ${METRIC_LABELS[seriesLine.metric]}: ${formatMoney(pt.value)} ₽`}</title>
+                    </circle>
+                  ))}
+                </g>
+              ))}
+              {series.map((b, i) => {
+                const pts = linePoints?.[0]?.points ?? [];
+                const x = pts[i]?.x ?? 0;
+                return (
+                  <text key={`lbl-${b.key}`} x={x} y={CHART_H + 16} textAnchor="middle" fontSize="10" fill="#64748b">{b.key}</text>
+                );
+              })}
+            </svg>
           </div>
         )}
       </div>
@@ -143,9 +222,9 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
           <h3 className="text-sm font-semibold text-slate-800">Прибыльность заказчиков (прибыль в день по оплаченным)</h3>
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <span>за период</span>
-            <input type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} className="h-8 w-[9.6rem] rounded-md border border-slate-200 px-1.5 text-xs" aria-label="Период с" />
+            <input type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} className="date-compact h-8 w-[7.6rem] rounded-md border border-slate-200 px-1.5 text-xs" aria-label="Период с" />
             <span>—</span>
-            <input type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} className="h-8 w-[9.6rem] rounded-md border border-slate-200 px-1.5 text-xs" aria-label="Период по" />
+            <input type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} className="date-compact h-8 w-[7.6rem] rounded-md border border-slate-200 px-1.5 text-xs" aria-label="Период по" />
           </div>
         </div>
         {customerProfitability.length === 0 ? (

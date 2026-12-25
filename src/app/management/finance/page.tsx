@@ -1397,18 +1397,22 @@ export default function ManagementFinancePage() {
               {/* Declarant section */}
               {canSeeDeclarantBlock && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Данные декларанта</p>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Данные декларанта
+                  {editingRecord.declarantName ? <> — <span className="font-bold normal-case tracking-normal text-teal-700">{editingRecord.declarantName}</span></> : null}
+                </p>
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_minmax(0,1fr)]">
                   <div><Label>Номер ДТ</Label><Input value={editingRecord.dtNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtNumber: e.target.value })} placeholder="10013160/081226/0001234" /></div>
-                  <div><Label>Дата выпуска ДТ</Label><Input type="date" value={editingRecord.dtIssueDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtIssueDate: e.target.value })} /></div>
                   <div>
-                    <Label>Товаров в ДТ</Label>
+                    <Label>Товаров</Label>
                     <Input
                       type="number"
                       min={0}
+                      max={999}
+                      className="w-16 px-2"
                       value={editingRecord.goodsCount ?? 0}
                       onChange={(e) => {
-                        const nextGoods = Number(e.target.value || 0);
+                        const nextGoods = Math.min(999, Number(e.target.value || 0));
                         setEditingRecord((cur) => {
                           if (!cur) return cur;
                           if (cur.paymentStatus !== "Оплачен" && (cur.contractId || Number(cur.extraGoodsPrice || 0) > 0)) {
@@ -1422,8 +1426,6 @@ export default function ManagementFinancePage() {
                       }}
                     />
                   </div>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
                     <Label>Заказчик</Label>
                     <select
@@ -1436,8 +1438,7 @@ export default function ManagementFinancePage() {
                       {editingRecord.customerId && !counterparties.some((c) => c.id === editingRecord.customerId) && editingRecord.customer ? <option value={editingRecord.customerId}>{editingRecord.customer}</option> : null}
                     </select>
                   </div>
-                  <div><Label>Декларант</Label><Input value={editingRecord.declarantName ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantName: e.target.value })} /></div>
-                  <div><Label>Менеджер клиента</Label><Input value={editingRecord.clientManager ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, clientManager: e.target.value })} /></div>
+                  <div><Label>Менеджер Заказчика</Label><Input value={editingRecord.clientManager ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, clientManager: e.target.value })} /></div>
                 </div>
                 <div className="mt-3">
                   <Label>Примечание декларанта</Label><Input value={editingRecord.declarantNote ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, declarantNote: e.target.value })} />
@@ -1499,7 +1500,7 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
-                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="w-full max-w-[10.6rem] px-2" /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="date-compact w-full max-w-[7.6rem] px-2" /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>
@@ -1511,8 +1512,8 @@ export default function ManagementFinancePage() {
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-5">
                   <div><Label>Осн. лист, ₽</Label><MoneyInput value={editingRecord.mainSheetPrice ?? 0} onChange={(value) => updatePriceField("mainSheetPrice", value)} ariaLabel="Основной лист, руб." /></div>
-                  <div><Label>Доп. товар — кол-во</Label><Input type="number" min={0} value={editingRecord.extraGoodsQty ?? 0} onChange={(e) => updatePriceField("extraGoodsQty", Number(e.target.value || 0))} /></div>
-                  <div><Label>Доп. товар — цена, ₽</Label><MoneyInput value={editingRecord.extraGoodsPrice ?? 0} onChange={(value) => updatePriceField("extraGoodsPrice", value)} ariaLabel="Цена доп. товара, руб." /></div>
+                  <div><Label>Доп. товар, шт</Label><Input type="number" min={0} value={editingRecord.extraGoodsQty ?? 0} onChange={(e) => updatePriceField("extraGoodsQty", Number(e.target.value || 0))} /></div>
+                  <div><Label>Доп. товар, ₽</Label><MoneyInput value={editingRecord.extraGoodsPrice ?? 0} onChange={(value) => updatePriceField("extraGoodsPrice", value)} ariaLabel="Цена доп. товара, руб." /></div>
                   <div><Label>Итого за ДТ, ₽</Label><MoneyInput value={editingRecord.totalRub ?? 0} onChange={(value) => setEditingRecord((cur) => cur ? withAutoTax({ ...cur, totalRub: value }) : cur)} ariaLabel="Итого за ДТ, руб." className="font-semibold" /></div>
                   <div><Label>Налог за ДТ, ₽ (8%)</Label><MoneyInput value={editingRecord.taxDt ?? 0} onChange={(value) => setEditingRecord((cur) => cur ? { ...cur, taxDt: value } : cur)} ariaLabel="Налог за ДТ, руб." /></div>
                 </div>
