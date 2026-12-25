@@ -3,7 +3,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, ExternalLink, FileSpreadsheet, FileText, Kanban, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
+import { Info, Download, ExternalLink, FileSpreadsheet, FileText, Kanban, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
@@ -1218,21 +1218,51 @@ export default function ManagementFinancePage() {
                 <div className="grid gap-3 sm:grid-cols-5">
                   <div className="sm:col-span-2">
                     <Label>Договор (подставит ставки)</Label>
-                    <Select value={editingRecord.contractId ?? ""} onValueChange={(value) => applyContractToEditing(value)}>
-                      <SelectTrigger aria-label="Договор" className="h-9 w-full truncate [&>span]:block [&>span]:truncate">
-                        <SelectValue placeholder="— выбрать договор —" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {contracts.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            <span className="flex flex-col items-start gap-0.5 py-0.5">
-                              <span>№{c.contractNumber}{c.contractDate ? ` от ${formatDateRu(c.contractDate)}` : ""} · {c.rateDt}/{c.rateExtra} ₽</span>
-                              <span className="text-[10px] text-slate-400">{c.customer}</span>
-                            </span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <div className="flex items-center gap-1">
+                      <div className="min-w-0 flex-1">
+                        <Select value={editingRecord.contractId ?? ""} onValueChange={(value) => applyContractToEditing(value)}>
+                          <SelectTrigger aria-label="Договор" className="h-9 w-full truncate [&>span]:block [&>span]:truncate [&_.contract-rates]:hidden [&_.contract-customer]:hidden">
+                            <SelectValue placeholder="— выбрать договор —" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {contracts.map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                <span className="flex flex-col items-start gap-0.5 py-0.5">
+                                  <span>№{c.contractNumber}{c.contractDate ? ` от ${formatDateRu(c.contractDate)}` : ""}<span className="contract-rates"> · {c.rateDt}/{c.rateExtra} ₽</span></span>
+                                  <span className="contract-customer text-[10px] text-slate-400">{c.customer}</span>
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {editingRecord.contractId && (() => {
+                        const selected = contracts.find((c) => c.id === editingRecord.contractId);
+                        if (!selected) return null;
+                        return (
+                          <Popover.Root>
+                            <Popover.Trigger type="button" aria-label="Данные договора" title="Наведите или нажмите — данные договора" className="shrink-0 cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                              <Info className="h-4 w-4" />
+                            </Popover.Trigger>
+                            <Popover.Portal>
+                              <Popover.Content sideOffset={6} align="end" collisionPadding={10} onOpenAutoFocus={(e) => e.preventDefault()} className="z-50 w-72 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl">
+                                <p className="mb-1.5 font-semibold text-slate-800">Договор №{selected.contractNumber}{selected.contractDate ? ` от ${formatDateRu(selected.contractDate)}` : ""}</p>
+                                <dl className="space-y-1 text-slate-600">
+                                  <div className="flex justify-between gap-2"><dt className="text-slate-400">Исполнитель</dt><dd className="text-right font-medium">{selected.executor || "—"}</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="text-slate-400">Заказчик</dt><dd className="text-right font-medium">{selected.customer || "—"}</dd></div>
+                                  {selected.customerInn && <div className="flex justify-between gap-2"><dt className="text-slate-400">ИНН</dt><dd className="font-mono">{selected.customerInn}</dd></div>}
+                                  {selected.customerKpp && <div className="flex justify-between gap-2"><dt className="text-slate-400">КПП</dt><dd className="font-mono">{selected.customerKpp}</dd></div>}
+                                  <div className="flex justify-between gap-2"><dt className="text-slate-400">Ставка за ДТ</dt><dd>{formatMoney(selected.rateDt)} ₽</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="text-slate-400">Ставка доп. тов.</dt><dd>{formatMoney(selected.rateExtra)} ₽</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="text-slate-400">Брокерская обработка</dt><dd>{selected.brokerProcessing ? "да" : "нет"}</dd></div>
+                                  {selected.scanName && <div className="flex justify-between gap-2"><dt className="text-slate-400">Скан</dt><dd className="truncate">{selected.scanName}</dd></div>}
+                                </dl>
+                              </Popover.Content>
+                            </Popover.Portal>
+                          </Popover.Root>
+                        );
+                      })()}
+                    </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
@@ -1349,20 +1379,20 @@ export default function ManagementFinancePage() {
               {canSeeProfitAndBkt && editingSlices && (
                 <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                   <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Итого по ДТ</p>
-                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     <span /><span className="text-right">Расход, ₽</span><span className="text-right">Доход, ₽</span>
                   </div>
-                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 text-xs text-slate-700">
                     <span>Итого за ДТ</span><span /><span className="text-right font-medium">{formatMoney(Number(editingRecord.totalRub || 0))}</span>
                   </div>
                   {(editingRecord.rebillLines ?? []).map((line, idx) => (
-                    <div key={idx} className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                    <div key={idx} className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 text-xs text-slate-700">
                       <span className="min-w-0 truncate">{line.serviceName || "Услуга"}{line.kind === "custom" ? " (прочие)" : ""}</span>
                       <span className="text-right">{formatMoney(Number(line.incomingAmount || 0))}</span>
                       <span className="text-right font-medium">{formatMoney(Number(line.outgoingAmount || 0))}</span>
                     </div>
                   ))}
-                  <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 text-xs text-slate-700">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-center gap-x-4 text-xs text-slate-700">
                     <span>Расход БКТ</span>
                     <BktEditor
                       value={editingRecord.paymentStatus === "Оплачен" ? Number(editingRecord.bktPaid || 0) : Number(editingRecord.bktUnpaid || 0)}
@@ -1370,13 +1400,13 @@ export default function ManagementFinancePage() {
                     />
                     <span />
                   </div>
-                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 text-xs text-slate-700">
                     <span>Налог за ДТ</span><span className="text-right">{formatMoney(Number(editingRecord.taxDt || 0))}</span><span />
                   </div>
-                  <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 text-xs text-slate-700">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 text-xs text-slate-700">
                     <span>Налоги за услуги</span><span className="text-right">{formatMoney((editingRecord.rebillLines ?? []).reduce((sum, line) => sum + Number(line.taxService || 0), 0))}</span><span />
                   </div>
-                  <div className="mt-1 grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 border-t border-slate-200 pt-1.5 text-xs">
+                  <div className="mt-1 grid grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] items-baseline gap-x-4 border-t border-slate-200 pt-1.5 text-xs">
                     <span className="font-semibold text-slate-800">Прибыль по ДТ</span>
                     <span />
                     <span className={cn("text-right text-sm font-bold", editingSlices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>{formatMoney(editingSlices.totalProfit)} ₽</span>

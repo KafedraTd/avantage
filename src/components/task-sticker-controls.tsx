@@ -239,7 +239,6 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
   const [declarationInput, setDeclarationInput] = useState(value ? `${value.officeCode}/${value.date}/${value.number}` : "");
   const [goodsInputValue, setGoodsInputValue] = useState(value ? String(value.goodsCount) : "");
-  const [conditionalRelease, setConditionalRelease] = useState(Boolean(value?.conditionalRelease));
   const [services, setServices] = useState<{ name: string; cost: string }[]>((value?.services ?? []).map((sv) => ({ name: sv.name, cost: sv.cost ? String(sv.cost).replace(".", ",") : "" })));
   const [serviceDirectory, setServiceDirectory] = useState<{ id: string; name: string; price: number }[]>([]);
   const [error, setError] = useState("");
@@ -310,7 +309,6 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       await onSave({
         ...parsed,
         goodsCount,
-        conditionalRelease,
         services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: parseMoneyInput(sv.cost) })),
       });
       onClose();
@@ -402,9 +400,6 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
         ))}
         {!services.length && <p className="text-[11px] text-slate-400">Нет услуг — добавьте, если по ДТ были расходы</p>}
       </div>
-    </div>
-    <div className="mb-3 grid grid-cols-[110px_auto_minmax(0,1fr)] items-center gap-x-3 border-t border-slate-200 pt-3 text-sm">
-      <span>Усл. выпуск</span><ToggleSwitch label="Усл. выпуск" checked={conditionalRelease} onChange={setConditionalRelease} /><div />
     </div>
     {parsed && goodsCount !== null && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{declarationText({ ...parsed, goodsCount })}</p>}
     {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}

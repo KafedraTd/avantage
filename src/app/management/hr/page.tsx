@@ -46,6 +46,23 @@ function vacationProgress(startDate: string, endDate: string): number {
   return Math.round(((now - s) / (e - s)) * 100);
 }
 
+
+function daysPerYear(start: string, end: string): { year: number; days: number }[] {
+  const s = new Date(`${start}T00:00:00Z`).getTime();
+  const e = new Date(`${end}T00:00:00Z`).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return [];
+  const result: { year: number; days: number }[] = [];
+  let cursor = s;
+  while (cursor <= e) {
+    const year = new Date(cursor).getUTCFullYear();
+    const yearEnd = Date.UTC(year, 11, 31);
+    const segmentEnd = Math.min(yearEnd, e);
+    result.push({ year, days: Math.round((segmentEnd - cursor) / 86_400_000) + 1 });
+    cursor = Date.UTC(year + 1, 0, 1);
+  }
+  return result;
+}
+
 function daysBetween(start: string, end: string): number {
   const s = new Date(`${start}T00:00:00Z`).getTime();
   const e = new Date(`${end}T00:00:00Z`).getTime();
@@ -514,7 +531,15 @@ export default function ManagementHrPage() {
                             <span className="ml-1 text-[10px] font-semibold text-emerald-700">{vacationProgress(v.startDate, v.endDate)}%</span>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2 text-center font-semibold">{daysBetween(v.startDate, v.endDate)}</td>
+                        <td className="px-3 py-2 text-center font-semibold">
+                          {(() => {
+                            const split = daysPerYear(v.startDate, v.endDate);
+                            if (split.length <= 1) return daysBetween(v.startDate, v.endDate);
+                            return <span title={split.map(({ year, days }) => `${year}: ${days} дн.`).join("; ")}>
+                              {split.map(({ year, days }) => <span key={year} className="block leading-4"><span className="text-[10px] font-normal text-slate-400">{year}</span> {days}</span>)}
+                            </span>;
+                          })()}
+                        </td>
                         <td className="px-3 py-2">{v.kind}</td>
                         <td className="px-3 py-2">
                           <select

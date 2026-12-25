@@ -103,6 +103,30 @@ function plural(n: number, one: string, few: string, many: string) {
   return many;
 }
 
+
+function shortDt(dt: string): string {
+  const parts = dt.split("/");
+  return parts.length === 3 ? parts[2] : dt;
+}
+
+function groupedMarks(marks: MilestoneMark[]): { key: string; label: string; title: string; marks: MilestoneMark[] }[] {
+  const groups = new Map<string, MilestoneMark[]>();
+  for (const mark of marks) {
+    const key = mark.dtNumber?.trim() || "";
+    const list = groups.get(key) ?? [];
+    list.push(mark);
+    groups.set(key, list);
+  }
+  const result: { key: string; label: string; title: string; marks: MilestoneMark[] }[] = [];
+  const shared = groups.get("");
+  if (shared) result.push({ key: "", label: "Вся задача", title: "Метки всей задачи — расход делится поровну между ДТ", marks: shared });
+  for (const [dt, list] of groups) {
+    if (!dt) continue;
+    result.push({ key: dt, label: `ДТ ${shortDt(dt)}`, title: `Метки декларации ${dt}`, marks: list });
+  }
+  return result;
+}
+
 function MarkChip({ mark, editable, onDelete }: { mark: MilestoneMark; editable: boolean; onDelete?: (markId: string) => void }) {
   const stamp = formatDateTime(mark.createdAt);
   const stampText = `${stamp ? `\nНазначена ${stamp.date} ${stamp.time}` : ""}${mark.dtNumber ? `\nДТ: ${mark.dtNumber}` : ""}`;
@@ -244,10 +268,29 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
                 {isLast ? `в колонке ${formatColumnDuration(duration)}${data.archivedAt ? " (архив)" : ""}` : `пробыла ${formatColumnDuration(duration)}`}
               </p>
               {(move.marks.length > 0 || editable) && (
-                <div className="mt-1 flex flex-wrap items-center gap-1">
-                  {move.marks.map((mark) => <MarkChip key={mark.id} mark={mark} editable={editable} onDelete={onDeleteMark} />)}
+                <div className="mt-1">
+                  {(() => {
+                    const groups = groupedMarks(move.marks);
+                    const needTree = groups.length > 1 || (groups.length === 1 && groups[0].key !== "");
+                    if (!needTree) {
+                      return <div className="flex flex-wrap items-center gap-1">
+                        {move.marks.map((mark) => <MarkChip key={mark.id} mark={mark} editable={editable} onDelete={onDeleteMark} />)}
+                      </div>;
+                    }
+                    return <div className="space-y-1.5">
+                      {groups.map((group) => (
+                        <div key={group.key || "shared"} className="relative border-l-2 border-slate-300 pl-2">
+                          <span aria-hidden className="absolute -left-px top-0 h-full w-0.5 rounded bg-slate-300" />
+                          <p className="text-[9px] font-bold uppercase tracking-wide text-slate-400" title={group.title}>{group.label}</p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            {group.marks.map((mark) => <MarkChip key={mark.id} mark={mark} editable={editable} onDelete={onDeleteMark} />)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>;
+                  })()}
                   {editable && formMoveId !== move.id && (
-                    <button type="button" aria-label="Добавить метку" title="Добавить метку к этапу" onClick={(event) => { event.stopPropagation(); setFormMoveId(move.id); }} className="cursor-pointer inline-flex h-5 items-center gap-0.5 rounded-md border border-dashed border-slate-300 px-1 text-[10px] text-slate-500 hover:border-blue-400 hover:text-blue-600">
+                    <button type="button" aria-label="Добавить метку" title="Добавить метку к этапу" onClick={(event) => { event.stopPropagation(); setFormMoveId(move.id); }} className="mt-1 cursor-pointer inline-flex h-5 items-center gap-0.5 rounded-md border border-dashed border-slate-300 px-1 text-[10px] text-slate-500 hover:border-blue-400 hover:text-blue-600">
                       <Plus className="size-3" /> метка
                     </button>
                   )}
