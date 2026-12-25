@@ -131,6 +131,8 @@ export type CostRecordItem = {
   bktUnpaid: number;
   rebillLines: RebillLineItem[];
   taskMarks?: TaskMarkItem[];
+  taskCreatedAt?: string | null;
+  taskTitle?: string | null;
   createdAt: string;
   updatedAt: string;
 };

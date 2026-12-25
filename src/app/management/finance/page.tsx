@@ -3,9 +3,10 @@
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Info, Download, ExternalLink, FileSpreadsheet, FileText, Kanban, MessageCircle, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
+import { Info, Download, ExternalLink, FileSpreadsheet, FileText, BarChart3, Kanban, MessageCircle, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ChatPanel } from "@/components/chat-panel";
+import { FinanceCharts } from "@/components/finance-charts";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -35,7 +36,7 @@ import {
 
 type TabKey = "cost" | "dictionaries";
 type DictTab = "counterparties" | "contracts" | "services" | "executors";
-type ViewMode = "kanban" | "table";
+type ViewMode = "kanban" | "table" | "charts";
 
 const DICT_TABS: DictTab[] = ["counterparties", "contracts", "services", "executors"];
 
@@ -108,6 +109,7 @@ export default function ManagementFinancePage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
   const [markFilter, setMarkFilter] = useState<string>("all");
+  const [customerFilter, setCustomerFilter] = useState<string>("all");
   const [groupMode, setGroupMode] = useState<string>("none");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [executorFilter, setExecutorFilter] = useState<string>("all");
@@ -249,6 +251,8 @@ export default function ManagementFinancePage() {
     return `20${mid.slice(4, 6)}-${mid.slice(2, 4)}-${mid.slice(0, 2)}`;
   }
 
+  const customerOptions = useMemo(() => [...new Set(records.map((r) => r.customer).filter(Boolean))].sort(), [records]);
+
   const markOptions = useMemo(() => {
     const titles = new Set<string>();
     for (const rec of records) for (const m of rec.taskMarks ?? []) if (m.title) titles.add(m.title);
@@ -260,12 +264,13 @@ export default function ManagementFinancePage() {
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
       if (executorFilter !== "all" && !executorMatches(r, executorFilter)) return false;
+      if (customerFilter !== "all" && r.customer !== customerFilter) return false;
       if (markFilter !== "all" && !marksForRecord(r).some((m) => m.title === markFilter)) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [records, search, statusFilter, executorFilter, markFilter, contracts, executors]);
+  }, [records, search, statusFilter, executorFilter, markFilter, customerFilter, contracts, executors]);
 
   const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
 
@@ -771,6 +776,11 @@ export default function ManagementFinancePage() {
                 {executors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
 
+              <select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по заказчику">
+                <option value="all">Все заказчики</option>
+                {customerOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+
               <select value={markFilter} onChange={(e) => setMarkFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по метке из перечней (метки задач/ДТ в timeline)">
                 <option value="all">Все метки</option>
                 {markOptions.map((title) => <option key={title} value={title}>{title}</option>)}
@@ -795,10 +805,17 @@ export default function ManagementFinancePage() {
                 <button type="button" onClick={() => setViewMode("table")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "table" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
                   <Table2 className="h-3.5 w-3.5" /> Таблица
                 </button>
+                {canSeeProfitAndBkt && (
+                  <button type="button" onClick={() => setViewMode("charts")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "charts" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                    <BarChart3 className="h-3.5 w-3.5" /> Диаграммы
+                  </button>
+                )}
               </div>
             </div>
 
-            {viewMode === "kanban" ? (
+            {viewMode === "charts" && canSeeProfitAndBkt ? (
+              <FinanceCharts records={filteredRecords} />
+            ) : viewMode === "kanban" ? (
               <div className="grid gap-4 md:grid-cols-3">
                 {FINANCE_STAGES.map((stage) => {
                   const stageRecords = filteredRecords.filter((r) => r.stage === stage.id);
@@ -1482,7 +1499,7 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
-                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="w-full max-w-[9rem] px-2" /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="w-full max-w-[10.6rem] px-2" /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>
