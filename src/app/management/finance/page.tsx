@@ -1515,7 +1515,7 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input autoFocus value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
-                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="date-compact w-full max-w-[9.2rem] px-2" /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="date-compact w-full max-w-[10.5rem] px-2" /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>
