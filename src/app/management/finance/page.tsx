@@ -192,16 +192,25 @@ export default function ManagementFinancePage() {
     return contracts.find((c) => c.id === rec.contractId)?.executor ?? "";
   }
 
+  function executorIdOf(rec: CostRecordItem): string {
+    if (!rec.contractId) return "";
+    const contract = contracts.find((c) => c.id === rec.contractId);
+    if (!contract) return "";
+    if (contract.executorId) return contract.executorId;
+    // legacy contract without a linked directory entry: resolve by current name match
+    return executors.find((x) => x.name === contract.executor)?.id ?? "";
+  }
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
-      if (executorFilter !== "all" && executorOf(r) !== executorFilter) return false;
+      if (executorFilter !== "all" && executorIdOf(r) !== executorFilter) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [records, search, statusFilter, executorFilter, contracts]);
+  }, [records, search, statusFilter, executorFilter, contracts, executors]);
 
   const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
 
@@ -641,7 +650,7 @@ export default function ManagementFinancePage() {
 
               <select value={executorFilter} onChange={(e) => setExecutorFilter(e.target.value)} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по исполнителю (из договора записи)">
                 <option value="all">Все исполнители</option>
-                {executors.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+                {executors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
 
               <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
