@@ -193,7 +193,28 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.position !== undefined) data.position = input.position;
     if (input.columnTimeHidden !== undefined) (data as { columnTimeHidden?: boolean }).columnTimeHidden = input.columnTimeHidden;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
-    if (input.customsDeclarations !== undefined) data.customsDeclaration = input.customsDeclarations.length ? input.customsDeclarations : Prisma.JsonNull;
+    if (input.customsDeclarations !== undefined) {
+      // editors submit services without dates; carry each date over from the stored declaration
+      // by service-name occurrence so saving a declaration does not erase them
+      const storedRaw = (task as { customsDeclaration?: unknown }).customsDeclaration;
+      const storedList: { officeCode?: string; date?: string; number?: string; services?: { name?: string; date?: string | null }[] }[] =
+        !storedRaw ? [] : Array.isArray(storedRaw) ? storedRaw as never[] : [storedRaw as never];
+      const merged = input.customsDeclarations.map((decl) => {
+        const storedDecl = storedList.find((d) => d.officeCode === decl.officeCode && d.date === decl.date && d.number === decl.number)
+          ?? storedList.find((d) => d.number === decl.number);
+        if (!storedDecl?.services || !decl.services) return decl;
+        const pool = storedDecl.services.map((svc) => ({ name: svc.name ?? "", date: svc.date ?? null }));
+        const services = decl.services.map((svc) => {
+          if (svc.date) return svc;
+          const idx = pool.findIndex((entry) => entry.name === svc.name);
+          const date = idx >= 0 ? pool[idx].date : null;
+          if (idx >= 0) pool.splice(idx, 1);
+          return date ? { ...svc, date } : svc;
+        });
+        return { ...decl, services };
+      });
+      data.customsDeclaration = merged.length ? merged : Prisma.JsonNull;
+    }
     if (input.customerName !== undefined) {
       data.customerName = input.customerName ?? "";
       // Assigning a customer recolors the whole task card with the counterparty's color
