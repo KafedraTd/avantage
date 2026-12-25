@@ -315,6 +315,95 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
   );
 }
 
+
+export function TaskTimelinePanel({ taskId, projectId, customLists }: { taskId: string; projectId: string; customLists: CustomList[] }) {
+  const [data, setData] = useState<TimelineData | null>(null);
+  const [services, setServices] = useState<FinanceServiceItem[]>([]);
+  const [error, setError] = useState("");
+  const [actionPending, setActionPending] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/timeline`);
+      const next = await apiJson<TimelineData>(response, "Не удалось загрузить историю");
+      setData(next);
+      setError("");
+    } catch {
+      setError("Не удалось загрузить историю");
+    }
+  }, [taskId]);
+
+  useEffect(() => {
+    void load();
+    fetch(`/api/projects/${projectId}/services`).then(async (response) => {
+      if (!response.ok) return;
+      const next = await response.json() as { services?: FinanceServiceItem[] };
+      setServices(next.services ?? []);
+    }).catch(() => null);
+  }, [load, projectId]);
+
+  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }): Promise<boolean> {
+    setActionPending(true);
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/marks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moveId, ...value }),
+      });
+      await apiJson(response, "Не удалось добавить метку");
+      await load();
+      return true;
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось добавить метку");
+      return false;
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  async function deleteMark(markId: string) {
+    setActionPending(true);
+    try {
+      await fetch(`/api/tasks/${taskId}/marks`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markId }),
+      });
+      await load();
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  if (!data) return <p className="py-6 text-center text-xs text-slate-400">{error || "Загружаем этапы..."}</p>;
+
+  const allMarks = data.moves.flatMap((move) => move.marks).filter((mark) => mark.cost > 0);
+  const totalKopecks = allMarks.reduce((sum, mark) => sum + mark.cost, 0);
+  const sharedKopecks = allMarks.filter((mark) => !mark.dtNumber?.trim()).reduce((sum, mark) => sum + mark.cost, 0);
+  const perDt = new Map<string, number>();
+  for (const mark of allMarks) {
+    const dt = mark.dtNumber?.trim();
+    if (!dt) continue;
+    perDt.set(dt, (perDt.get(dt) ?? 0) + mark.cost);
+  }
+
+  return (
+    <div>
+      {totalKopecks > 0 && (
+        <div className="mb-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
+          <p className="font-semibold text-slate-800">Расходы по меткам: {formatCostRubles(totalKopecks)}</p>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+            {sharedKopecks > 0 && <span title="Делится поровну между всеми ДТ задачи">Вся задача: <b className="text-slate-700">{formatCostRubles(sharedKopecks)}</b></span>}
+            {[...perDt.entries()].map(([dt, sum]) => <span key={dt} title={dt}>ДТ {dt.split("/")[2] ?? dt}: <b className="text-slate-700">{formatCostRubles(sum)}</b></span>)}
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}
+      <TimelineView data={data} editable customLists={customLists} services={services} onAddMark={addMark} onDeleteMark={deleteMark} actionPending={actionPending} />
+    </div>
+  );
+}
+
 export function TaskTimelineButton({ taskId, projectId, customLists }: { taskId: string; projectId: string; customLists: CustomList[] }) {
   const [hoverOpen, setHoverOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);

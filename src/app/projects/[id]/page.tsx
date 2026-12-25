@@ -1400,6 +1400,7 @@ export default function ProjectBoardPage() {
           requiredSystemGroups={requiredSystemGroups}
           cardStickerGroups={cardStickerGroups}
           pinLabelOptions={targetProject?.pin_label_options ?? []}
+          customLists={targetProject?.custom_lists ?? []}
           accentColor={renderedChatTarget.kind === "task" ? chatTask?.color : undefined}
           forwardTargets={[
             { key: "company", label: "Общий чат компании", endpoint: "/api/company/chat" },

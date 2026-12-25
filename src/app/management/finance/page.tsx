@@ -104,6 +104,7 @@ export default function ManagementFinancePage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
+  const [executorFilter, setExecutorFilter] = useState<string>("all");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<FinanceStage | null>(null);
 
@@ -185,15 +186,22 @@ export default function ManagementFinancePage() {
     setContractForm((cur) => (cur.id || cur.executorTouched ? cur : { ...cur, executorId: def.id, executor: def.name }));
   }, [executors]);
 
+
+  function executorOf(rec: CostRecordItem): string {
+    if (!rec.contractId) return "";
+    return contracts.find((c) => c.id === rec.contractId)?.executor ?? "";
+  }
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
+      if (executorFilter !== "all" && executorOf(r) !== executorFilter) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [records, search, statusFilter]);
+  }, [records, search, statusFilter, executorFilter, contracts]);
 
   const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
 
@@ -631,6 +639,11 @@ export default function ManagementFinancePage() {
                 <option value="Оплачен">Оплачен</option>
               </select>
 
+              <select value={executorFilter} onChange={(e) => setExecutorFilter(e.target.value)} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по исполнителю (из договора записи)">
+                <option value="all">Все исполнители</option>
+                {executors.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+              </select>
+
               <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
                 <button type="button" onClick={() => setViewMode("kanban")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "kanban" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
                   <Kanban className="h-3.5 w-3.5" /> Канбан
@@ -662,7 +675,7 @@ export default function ManagementFinancePage() {
                         setDraggingId(null);
                       }}
                       className={cn(
-                        "flex min-h-[420px] flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3 transition",
+                        "flex min-h-[calc(100vh-16rem)] flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3 transition",
                         dropStage === stage.id && "ring-2 ring-blue-400 bg-blue-50/40",
                       )}
                     >
@@ -704,6 +717,7 @@ export default function ManagementFinancePage() {
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5">Тов.: {rec.goodsCount}</span>
                                 {rec.invoiceNumber && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">Счёт №{rec.invoiceNumber}</span>}
                                 {rec.declarantName && <span className="rounded bg-slate-100 px-1.5 py-0.5">{rec.declarantName}</span>}
+                                {executorOf(rec) && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800" title={`Исполнитель по договору: ${executorOf(rec)}`}>{executorOf(rec)}</span>}
                                 {rec.taskId && rec.projectId && (
                                   <Link
                                     href={`/projects/${rec.projectId}?task=${rec.taskId}`}

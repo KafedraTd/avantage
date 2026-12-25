@@ -5,6 +5,7 @@ import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as Fi
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
+import { TaskTimelinePanel } from "@/components/task-timeline";
 import type { ChatAttachment, Priority, Profile, Sticker, SystemStickerGroup, TaskComment } from "@/lib/types";
 import type { CardStickerGroup } from "@/components/task-sticker-controls";
 import { cn } from "@/lib/utils";
@@ -58,6 +59,7 @@ type ChatPanelProps = {
   requiredSystemGroups?: SystemStickerGroup[];
   cardStickerGroups?: CardStickerGroup[];
   pinLabelOptions?: string[];
+  customLists?: { id: string; name: string; items: string[] }[];
   jumpMessageId?: string | null;
   onJumpHandled?: () => void;
   accentColor?: string;
@@ -250,7 +252,7 @@ function FragmentRow({ name, reason, userId, profilesById }: { name: string; rea
   </>;
 }
 
-export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], accentColor, jumpMessageId, onJumpHandled, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, profilesById, currentUserId, realtimeTick = 0, localProjectId, target, defaultTaskColumnId, forwardTargets = [], localProjectName, requiredStickerGroups = [], requiredSystemGroups = [], cardStickerGroups = [], pinLabelOptions = [], customLists = [], accentColor, jumpMessageId, onJumpHandled, onClose }: ChatPanelProps) {
   const chatKey = target ? (target.kind === "company" ? "company" : target.kind === "personal" ? "personal" : target.kind === "project" ? `project:${target.projectId}` : `task:${target.taskId}`) : (endpoint ?? "default");
   const [messages, setMessages] = useState<TaskComment[]>([]);
   const [text, setText] = useState("");
@@ -266,7 +268,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [search, setSearch] = useState("");
   const [filesOnly, setFilesOnly] = useState(false);
   const [aroundId, setAroundId] = useState<string | null>(null);
-  const [panelTab, setPanelTab] = useState<"messages" | "description" | "log">("messages");
+  const [panelTab, setPanelTab] = useState<"messages" | "description" | "log" | "stages">("messages");
   const [description, setDescription] = useState("");
   const [descriptionLoaded, setDescriptionLoaded] = useState(false);
   const [descriptionSaving, setDescriptionSaving] = useState(false);
@@ -979,7 +981,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </div> : null}
         {searchOpen && <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Поиск по сообщениям..." className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />}
         <div className="mt-3 flex gap-1 border-t border-slate-100 pt-2">
-          {([["messages", "Сообщения"], ["description", "Описание"], ["log", "Инфо/Лог"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => { if (panelTab === "description" && descEditing && descEditorRef.current) setDescDraft(descEditorRef.current.innerHTML); setPanelTab(id); }} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
+          {([["messages", "Сообщения"], ["description", "Описание"], ...(target?.kind === "task" ? [["stages", "Этапы"] as const] : []), ["log", "Инфо"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={panelTab === id} onClick={() => { if (panelTab === "description" && descEditing && descEditorRef.current) setDescDraft(descEditorRef.current.innerHTML); setPanelTab(id); }} className={cn("cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100", panelTab === id && "bg-blue-50 text-blue-700")}>{label}</button>)}
         </div>
       </div>
       <div style={{ backgroundColor: canvasBackground, backgroundImage: canvasPattern, backgroundSize: "240px 240px" }} className={cn("flex-1 overflow-y-auto p-4", panelTab !== "messages" && "hidden")}>
@@ -1053,6 +1055,9 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             <button type="button" disabled={descriptionSaving} onClick={() => { const html = sanitizeDescriptionHtml((descEditorRef.current?.innerHTML ?? description).replace(/(<div>(<br\s*\/?>)?<\/div>|(<br\s*\/?>))+$/i, "")); if (html.length > 9800) { window.alert("Описание слишком длинное — сократите текст и форматирование"); return; } void (async () => { setDescriptionSaving(true); const response = await fetch("/api/chats/meta", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: chatKey, description: html }) }).catch(() => null); setDescriptionSaving(false); if (!response || !response.ok) { window.alert("Не удалось сохранить описание — попробуйте ещё раз"); return; } setDescription(html); setDescDraft(null); setDescEditing(false); })(); }} className="cursor-pointer rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">{descriptionSaving ? "Сохраняем..." : "Сохранить"}</button>
           </div>
         </>}
+      </div> : null}
+      {panelTab === "stages" && target?.kind === "task" && target.taskId ? <div className="flex-1 overflow-y-auto p-4">
+        <TaskTimelinePanel taskId={target.taskId} projectId={target.projectId ?? localProjectId ?? ""} customLists={customLists} />
       </div> : null}
       {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-3">
         {target?.kind === "task" ? <>
