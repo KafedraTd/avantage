@@ -660,7 +660,7 @@ function DirectoriesSettings({ pinLabelOptions, onPinLabelOptions, customLists, 
   return <div className="space-y-8">
     <CustomListsSettings key={customLists.map((list) => `${list.id}:${list.name}:${list.items.join(",")}`).join("\u001e")} lists={customLists} onSave={onCustomLists} />
     <div className="border-t border-slate-200 pt-6">
-      <DirectoriesSettings pinLabelOptions={pinLabelOptions} onPinLabelOptions={onPinLabelOptions} customLists={customLists} onCustomLists={onCustomLists} />
+      <PinLabelDirectorySettings key={pinLabelOptions.join("\u001f")} options={pinLabelOptions} onSave={onPinLabelOptions} />
     </div>
   </div>;
 }
@@ -755,7 +755,7 @@ export function BoardStickerPanel({ boardName, filters, hidden, selection, deadl
             ) : section === "appearance" ? (
               <AppearanceBoardSettings backgroundUrl={backgroundUrl} canShare={canManage} onSave={onBackgroundSave} onSearch={onBackgroundSearch} />
             ) : section === "directories" ? (
-              <PinLabelDirectorySettings key={pinLabelOptions.join("\u001f")} options={pinLabelOptions} onSave={onPinLabelOptions} />
+              <DirectoriesSettings pinLabelOptions={pinLabelOptions} onPinLabelOptions={onPinLabelOptions} customLists={customLists ?? []} onCustomLists={onCustomLists} />
             ) : section === "link" ? (
               <PublicLinkSettings projectId={projectId} columns={columns} />
             ) : section === "transfer" ? (

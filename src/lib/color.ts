@@ -51,3 +51,11 @@ export function readableForeground(hex: string) {
   if (s < 0.25) return hslToHex(h, s, 0.28);
   return hslToHex(h, Math.min(0.8, Math.max(0.45, s)), 0.24);
 }
+
+export function tintOnWhite(hex: string, alpha: number) {
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return hex;
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+  const mix = (channel: number) => Math.round(channel * alpha + 255 * (1 - alpha));
+  return `#${[r, g, b].map((channel) => mix(channel).toString(16).padStart(2, "0")).join("")}`;
+}

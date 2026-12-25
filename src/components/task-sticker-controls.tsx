@@ -641,7 +641,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         const label = `В колонке: ${formatColumnDuration(elapsed)}${archivedAt ? " — счёт остановлен (архив)" : ""}`;
         return (
           <Popover.Root open={menu?.kind === "column-time"} onOpenChange={(open) => setMenu((current) => open ? { kind: "column-time" } : current?.kind === "column-time" ? null : current)}>
-            <Popover.Trigger type="button" title={label} aria-label={label} className={`inline-flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-lg px-1.5 text-xs shadow-sm ${archivedAt ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-800"} ${cardButtonFocus}`}>
+            <Popover.Trigger type="button" title={label} aria-label={label} className={`inline-flex h-6 max-w-full cursor-pointer items-center gap-1 rounded-lg border px-1.5 text-xs shadow-sm ${archivedAt ? "border-slate-300 bg-slate-100 text-slate-500" : "border-emerald-200 bg-emerald-50 text-emerald-800"} ${cardButtonFocus}`}>
               <Clock aria-hidden className="size-3.5 shrink-0" />
               <span className="truncate">{formatColumnDurationShort(elapsed)}</span>
             </Popover.Trigger>
@@ -661,7 +661,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
       })()}
       {deadline.end && (
         <Popover.Root open={menu?.kind === "deadline"} onOpenChange={(open) => setMenu((current) => open ? { kind: "deadline" } : current?.kind === "deadline" ? null : current)}>
-          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>
+          <Popover.Trigger ref={deadlineTrigger} type="button" aria-label={`Дедлайн: ${formatDeadline(deadline)}`} style={{ "--shine-interval": `${(1.2 + reminderUrgency * 4).toFixed(2)}s` } as React.CSSProperties} className={`relative inline-flex h-6 max-w-full items-center gap-1 overflow-hidden rounded-lg border border-blue-200 bg-blue-50 px-1.5 text-xs text-blue-800 shadow-sm hover:bg-blue-100 ${reminderStarted ? "deadline-shine" : ""} ${overdue ? "deadline-overdue" : ""} ${cardButtonFocus}`}>
             {reminderStarted && <span aria-hidden className="absolute inset-0 bg-blue-800/10" />}
             {progress > 0 && <span aria-hidden className="absolute inset-y-0 left-0 bg-blue-800/25" style={{ width: `${progress}%` }} />}
             <CalendarDays aria-hidden className="relative z-10 size-4 shrink-0" />

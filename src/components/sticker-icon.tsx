@@ -44,7 +44,7 @@ import {
 } from "@heroicons/react/24/solid";
 import { BarChart3 } from "lucide-react";
 import { useState, type ComponentType, type SVGProps } from "react";
-import { alphaColor } from "@/lib/color";
+import { alphaColor, tintOnWhite } from "@/lib/color";
 import { stickerIconNames, type StickerIconName } from "@/lib/sticker-icons";
 import type { Sticker } from "@/lib/types";
 
@@ -124,8 +124,10 @@ export function StickerIcon({ name, className = "size-3 shrink-0" }: { name: str
 
 export function stickerTone(color: string) {
   const foreground = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#7b869e";
+  // opaque pastel (tint composited over white) so the chip stays legible on any task color
   return {
-    backgroundColor: alphaColor(foreground, 0.12),
+    backgroundColor: tintOnWhite(foreground, 0.16),
+    borderColor: alphaColor(foreground, 0.45),
     color: foreground,
     "--sticker-outline": foreground,
   } as React.CSSProperties;
