@@ -308,6 +308,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
     try {
       await onSave({
         ...parsed,
+        conditionalRelease: value?.conditionalRelease ?? false,
         goodsCount,
         services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: parseMoneyInput(sv.cost) })),
       });
