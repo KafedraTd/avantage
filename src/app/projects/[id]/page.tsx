@@ -938,7 +938,7 @@ export default function ProjectBoardPage() {
                   onDragOver={(event) => { event.preventDefault(); showDropIndicator({ columnId: column.id, beforeTaskId: null }); }}
                   onDrop={(event) => onColumnDrop(event, column)}
                   style={{ backgroundColor: softBackground(column.color), borderTopColor: column.color, borderTopWidth: 8 }}
-                  className="relative flex max-h-[calc(100vh-8rem)] min-h-[calc(100vh-10rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
+                  className="relative flex max-h-[calc(100vh-8rem)] w-80 shrink-0 flex-col rounded-2xl border border-white/50 p-3 shadow-lg backdrop-blur-sm"
                 >
                   <Popover.Root>
                     <Popover.Trigger asChild>
