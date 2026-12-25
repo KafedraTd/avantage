@@ -192,20 +192,21 @@ export default function ManagementFinancePage() {
     return contracts.find((c) => c.id === rec.contractId)?.executor ?? "";
   }
 
-  function executorIdOf(rec: CostRecordItem): string {
-    if (!rec.contractId) return "";
+  function executorMatches(rec: CostRecordItem, filterId: string): boolean {
+    if (!rec.contractId) return false;
     const contract = contracts.find((c) => c.id === rec.contractId);
-    if (!contract) return "";
-    if (contract.executorId) return contract.executorId;
-    // legacy contract without a linked directory entry: resolve by current name match
-    return executors.find((x) => x.name === contract.executor)?.id ?? "";
+    if (!contract) return false;
+    if (contract.executorId === filterId) return true;
+    // fallback by name: covers legacy contracts without a link and entries recreated under the same name
+    const filterName = executors.find((x) => x.id === filterId)?.name;
+    return Boolean(filterName) && contract.executor === filterName;
   }
 
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
-      if (executorFilter !== "all" && executorIdOf(r) !== executorFilter) return false;
+      if (executorFilter !== "all" && !executorMatches(r, executorFilter)) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
