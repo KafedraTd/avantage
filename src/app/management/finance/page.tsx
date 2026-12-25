@@ -3,8 +3,9 @@
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Info, Download, ExternalLink, FileSpreadsheet, FileText, Kanban, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
+import { Info, Download, ExternalLink, FileSpreadsheet, FileText, Kanban, MessageCircle, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { ChatPanel } from "@/components/chat-panel";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,6 +14,7 @@ import { MoneyInput } from "@/components/money-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { useRequireAuth } from "@/lib/use-auth";
+import type { Profile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { counterpartyColorRows } from "@/lib/color";
 import {
@@ -59,6 +61,7 @@ function emptyRecord(): Partial<CostRecordItem> {
     contractNumber: "",
     contractDate: "",
     invoiceNumber: "",
+    invoiceDate: null,
     actNumber: "",
     mainSheetPrice: 0,
     extraGoodsQty: 0,
@@ -109,6 +112,28 @@ export default function ManagementFinancePage() {
   const [dropStage, setDropStage] = useState<FinanceStage | null>(null);
 
   const [editingRecord, setEditingRecord] = useState<Partial<CostRecordItem> | null>(null);
+  const [chatTarget, setChatTarget] = useState<{ taskId: string; projectId: string; dtNumber: string } | null>(null);
+  const [chatProject, setChatProject] = useState<{ custom_lists?: { id: string; name: string; items: string[] }[]; pin_label_options?: string[] } | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const profilesById = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile])), [profiles]);
+  const openTaskChat = useCallback((rec: CostRecordItem) => {
+    if (!rec.taskId) return;
+    setChatTarget({ taskId: rec.taskId, projectId: rec.projectId ?? "", dtNumber: rec.dtNumber });
+    if (profiles.length === 0) {
+      void fetch("/api/profiles").then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as { profiles?: Profile[] };
+        setProfiles(data.profiles ?? []);
+      }).catch(() => null);
+    }
+    if (rec.projectId) {
+      void fetch(`/api/projects/${rec.projectId}`).then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as { project?: { custom_lists?: { id: string; name: string; items: string[] }[]; pin_label_options?: string[] } };
+        setChatProject(data.project ?? null);
+      }).catch(() => null);
+    }
+  }, [profiles.length]);
   const excelInputRef = useRef<HTMLInputElement>(null);
 
   // Dictionary forms
@@ -289,6 +314,7 @@ export default function ManagementFinancePage() {
       contractNumber: editingRecord.contractNumber ?? "",
       contractDate: editingRecord.contractDate || null,
       invoiceNumber: editingRecord.invoiceNumber ?? "",
+      invoiceDate: editingRecord.invoiceDate ?? null,
       actNumber: editingRecord.actNumber ?? "",
       mainSheetPrice: Number(editingRecord.mainSheetPrice || 0),
       extraGoodsQty: Number(editingRecord.extraGoodsQty || 0),
@@ -599,9 +625,9 @@ export default function ManagementFinancePage() {
                 <div><span className="text-slate-500">Услуги вх.:</span> <span className="font-semibold">{formatMoney(totals.paid.servicesIn)} ₽</span></div>
                 <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.paid.taxDt)} ₽</span></div>
                 <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.paid.taxServices)} ₽</span></div>
-                <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.paid.bkt)} ₽</span></div>
+                {canSeeProfitAndBkt && <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.paid.bkt)} ₽</span></div>}
                 <div><span className="text-slate-500">Прочие:</span> <span className="font-semibold">{formatMoney(totals.paid.other)} ₽</span></div>
-                <div><span className="text-emerald-700">Прибыль:</span> <span className="font-bold text-emerald-800">{formatMoney(totals.paid.profit)} ₽</span></div>
+                {canSeeProfitAndBkt && <div><span className="text-emerald-700">Прибыль:</span> <span className="font-bold text-emerald-800">{formatMoney(totals.paid.profit)} ₽</span></div>}
               </div>
               <div className="grid grid-cols-2 gap-2 bg-rose-50/60 px-4 py-2.5 text-xs sm:grid-cols-4 lg:grid-cols-9">
                 <div className="font-semibold text-rose-800">Не оплачено</div>
@@ -610,9 +636,9 @@ export default function ManagementFinancePage() {
                 <div><span className="text-slate-500">Услуги вх.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.servicesIn)} ₽</span></div>
                 <div><span className="text-slate-500">Налог ДТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxDt)} ₽</span></div>
                 <div><span className="text-slate-500">Налог усл.:</span> <span className="font-semibold">{formatMoney(totals.unpaid.taxServices)} ₽</span></div>
-                <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.bkt)} ₽</span></div>
+                {canSeeProfitAndBkt && <div><span className="text-slate-500">БКТ:</span> <span className="font-semibold">{formatMoney(totals.unpaid.bkt)} ₽</span></div>}
                 <div><span className="text-slate-500">Прочие:</span> <span className="font-semibold">{formatMoney(totals.unpaid.other)} ₽</span></div>
-                <div><span className="text-rose-700">Прибыль:</span> <span className="font-bold text-rose-800">{formatMoney(totals.unpaid.profit)} ₽</span></div>
+                {canSeeProfitAndBkt && <div><span className="text-rose-700">Прибыль:</span> <span className="font-bold text-rose-800">{formatMoney(totals.unpaid.profit)} ₽</span></div>}
               </div>
             </div>
 
@@ -741,12 +767,25 @@ export default function ManagementFinancePage() {
                                     Задача <ExternalLink className="h-2.5 w-2.5" />
                                   </Link>
                                 )}
+                                {rec.taskId && (
+                                  <button
+                                    type="button"
+                                    aria-label="Открыть чат задачи"
+                                    title="Чат задачи"
+                                    onClick={(e) => { e.stopPropagation(); openTaskChat(rec); }}
+                                    className="inline-flex cursor-pointer items-center rounded bg-teal-50 px-1.5 py-0.5 text-teal-700 hover:bg-teal-100"
+                                  >
+                                    <MessageCircle className="h-3 w-3" />
+                                  </button>
+                                )}
                               </div>
                               <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
                                 <span className="font-semibold text-slate-900">Итого: {formatMoney(rec.totalRub)} ₽</span>
-                                <span className={cn("font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
-                                  Прибыль: {formatMoney(slices.totalProfit)} ₽
-                                </span>
+                                {canSeeProfitAndBkt && (
+                                  <span className={cn("font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
+                                    Прибыль: {formatMoney(slices.totalProfit)} ₽
+                                  </span>
+                                )}
                               </div>
                             </div>
                           );
@@ -772,8 +811,8 @@ export default function ManagementFinancePage() {
                       <th className="px-3 py-2.5">Декларант</th>
                       <th className="px-3 py-2.5">Договор / Счёт</th>
                       <th className="px-3 py-2.5 text-right">Итого, ₽</th>
-                      <th className="px-3 py-2.5 text-right">БКТ, ₽</th>
-                      <th className="px-3 py-2.5 text-right">Прибыль, ₽</th>
+                      {canSeeProfitAndBkt && <th className="px-3 py-2.5 text-right">БКТ, ₽</th>}
+                      {canSeeProfitAndBkt && <th className="px-3 py-2.5 text-right">Прибыль, ₽</th>}
                       <th className="px-3 py-2.5">Статус</th>
                       <th className="px-3 py-2.5">Задача</th>
                     </tr>
@@ -796,10 +835,12 @@ export default function ManagementFinancePage() {
                             {rec.invoiceNumber ? ` · Сч. ${rec.invoiceNumber}` : ""}
                           </td>
                           <td className="px-3 py-2.5 text-right font-semibold">{formatMoney(rec.totalRub)}</td>
-                          <td className="px-3 py-2.5 text-right text-slate-600">{formatMoney(slices.totalBkt)}</td>
-                          <td className={cn("px-3 py-2.5 text-right font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
-                            {formatMoney(slices.totalProfit)}
-                          </td>
+                          {canSeeProfitAndBkt && <td className="px-3 py-2.5 text-right text-slate-600">{formatMoney(slices.totalBkt)}</td>}
+                          {canSeeProfitAndBkt && (
+                            <td className={cn("px-3 py-2.5 text-right font-semibold", slices.totalProfit >= 0 ? "text-emerald-700" : "text-rose-700")}>
+                              {formatMoney(slices.totalProfit)}
+                            </td>
+                          )}
                           <td className="px-3 py-2.5">
                             <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", rec.paymentStatus === "Оплачен" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
                               {rec.paymentStatus}
@@ -807,9 +848,14 @@ export default function ManagementFinancePage() {
                           </td>
                           <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                             {rec.taskId && rec.projectId ? (
-                              <Link href={`/projects/${rec.projectId}?task=${rec.taskId}`} className="inline-flex items-center gap-1 text-blue-600 hover:underline">
-                                Открыть <ExternalLink className="h-3 w-3" />
-                              </Link>
+                              <span className="inline-flex items-center gap-2">
+                                <Link href={`/projects/${rec.projectId}?task=${rec.taskId}`} className="inline-flex items-center gap-1 text-blue-600 hover:underline">
+                                  Открыть <ExternalLink className="h-3 w-3" />
+                                </Link>
+                                <button type="button" aria-label="Чат задачи" title="Чат задачи" onClick={() => openTaskChat(rec)} className="cursor-pointer text-teal-600 hover:text-teal-800">
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
                             ) : "—"}
                           </td>
                         </tr>
@@ -1243,7 +1289,7 @@ export default function ManagementFinancePage() {
               {canSeeAccountantBlock && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                 <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Данные бухгалтера</p>
-                <div className="grid gap-3 sm:grid-cols-5">
+                <div className="grid gap-3 sm:grid-cols-6">
                   <div className="sm:col-span-2">
                     <Label>Договор (подставит ставки)</Label>
                     <div className="flex items-center gap-1">
@@ -1293,6 +1339,7 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>
@@ -1465,7 +1512,24 @@ export default function ManagementFinancePage() {
           )}
         </DialogContent>
       </Dialog>
-    </AppShell>
+          {chatTarget && (
+        <ChatPanel
+          key={`task-${chatTarget.taskId}`}
+          open={Boolean(chatTarget)}
+          endpoint={`/api/tasks/${chatTarget.taskId}/comments`}
+          title={`Чат задачи · ДТ ${chatTarget.dtNumber || "без номера"}`}
+          subtitle="Чат задачи"
+          emptyText="Здесь пока пусто. Напишите сообщение в чат"
+          profilesById={profilesById}
+          currentUserId={user?.id}
+          localProjectId={chatTarget.projectId || undefined}
+          target={{ kind: "task", taskId: chatTarget.taskId, projectId: chatTarget.projectId || undefined }}
+          pinLabelOptions={chatProject?.pin_label_options ?? []}
+          customLists={chatProject?.custom_lists ?? []}
+          onClose={() => setChatTarget(null)}
+        />
+      )}
+</AppShell>
   );
 }
 

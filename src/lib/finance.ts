@@ -117,6 +117,7 @@ export type CostRecordItem = {
   contractNumber: string;
   contractDate: string | null;
   invoiceNumber: string;
+  invoiceDate: string | null;
   actNumber: string;
   mainSheetPrice: number;
   extraGoodsQty: number;

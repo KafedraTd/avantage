@@ -668,6 +668,7 @@ model FinanceCostRecord {
   contractNumber  String   @default("") @map("contract_number")
   contractDate    String?  @map("contract_date")
   invoiceNumber   String   @default("") @map("invoice_number")
+  invoiceDate     String?  @map("invoice_date")
   actNumber       String   @default("") @map("act_number")
   mainSheetPrice  Float    @default(0) @map("main_sheet_price")
   extraGoodsQty   Int      @default(0) @map("extra_goods_qty")
