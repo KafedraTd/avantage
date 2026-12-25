@@ -316,7 +316,7 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
 }
 
 
-export function TaskTimelinePanel({ taskId, projectId, customLists }: { taskId: string; projectId: string; customLists: CustomList[] }) {
+export function TaskTimelinePanel({ taskId, projectId, customLists, refreshTick = 0 }: { taskId: string; projectId: string; customLists: CustomList[]; refreshTick?: number }) {
   const [data, setData] = useState<TimelineData | null>(null);
   const [services, setServices] = useState<FinanceServiceItem[]>([]);
   const [error, setError] = useState("");
@@ -335,6 +335,9 @@ export function TaskTimelinePanel({ taskId, projectId, customLists }: { taskId: 
 
   useEffect(() => {
     void load();
+  }, [load, refreshTick]);
+
+  useEffect(() => {
     fetch(`/api/projects/${projectId}/services`).then(async (response) => {
       if (!response.ok) return;
       const next = await response.json() as { services?: FinanceServiceItem[] };

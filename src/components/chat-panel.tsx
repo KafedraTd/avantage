@@ -1057,7 +1057,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
         </>}
       </div> : null}
       {panelTab === "stages" && target?.kind === "task" && target.taskId ? <div className="flex-1 overflow-y-auto p-4">
-        <TaskTimelinePanel taskId={target.taskId} projectId={target.projectId ?? localProjectId ?? ""} customLists={customLists} />
+        <TaskTimelinePanel taskId={target.taskId} projectId={target.projectId ?? localProjectId ?? ""} customLists={customLists} refreshTick={realtimeTick} />
       </div> : null}
       {panelTab === "log" ? <div className="flex-1 overflow-y-auto p-3">
         {target?.kind === "task" ? <>
