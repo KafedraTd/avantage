@@ -99,8 +99,10 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
     const sep = k.indexOf("|");
     const dt = k.slice(0, sep);
     const [name, cost] = JSON.parse(k.slice(sep + 1)) as [string, number];
-    const svcEntry = (wanted.get(dt) ?? []).find((entry) => entry.name === name && entry.cost === cost);
-    for (let i = 0; i < count; i++) toCreate.push({ dt, name, cost, date: svcEntry?.date ?? null });
+    // duplicates of the same service at the same price pair per occurrence:
+    // the i-th new mark takes the i-th matching entry's date, not always the first one's
+    const matches = (wanted.get(dt) ?? []).filter((entry) => entry.name === name && entry.cost === cost);
+    for (let i = 0; i < count; i++) toCreate.push({ dt, name, cost, date: matches[i]?.date ?? matches[0]?.date ?? null });
   }
   if (toCreate.length) {
     const lastMove = await prisma.taskColumnMove.findFirst({ where: { taskId }, orderBy: { enteredAt: "desc" }, select: { id: true } });

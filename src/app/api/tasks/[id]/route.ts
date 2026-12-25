@@ -23,7 +23,7 @@ const customsDeclarationSchema = z.object({
   number: z.string().regex(/^\d{7}$/),
   goodsCount: z.number().int().min(1).max(999),
   conditionalRelease: z.boolean().default(false),
-  services: z.array(z.object({ name: z.string().trim().min(1).max(255), cost: z.number().min(0).max(100000000) })).max(50).optional(),
+  services: z.array(z.object({ name: z.string().trim().min(1).max(255), cost: z.number().min(0).max(100000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() })).max(50).optional(),
 }).refine((value) => {
   const day = Number(value.date.slice(0, 2));
   const month = Number(value.date.slice(2, 4));
