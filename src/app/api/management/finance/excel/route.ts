@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     let idsParam = url.searchParams.get("ids") ?? "";
     if (request.method === "POST") {
       const body = await request.json().catch(() => null) as { ids?: unknown } | null;
-      if (Array.isArray(body?.ids)) idsParam = body.ids.filter((id): id is string => typeof id === "string").join(",");
+      if (Array.isArray(body?.ids)) idsParam = body.ids.filter((id): id is string => typeof id === "string").slice(0, 500).join(",");
     }
     const ids = idsParam.split(",").map((id) => id.trim()).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
 
@@ -155,6 +155,8 @@ export async function POST(request: Request) {
 
     // JSON body means an export request with the id selection in the body — long selections do not fit in a URL
     if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+      const jsonLength = Number(request.headers.get("content-length") ?? 0);
+      if (Number.isFinite(jsonLength) && jsonLength > 64_000) return badRequest("Слишком большой запрос выгрузки", 413);
       return GET(request);
     }
 
