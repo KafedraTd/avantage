@@ -324,6 +324,24 @@ export default function ManagementFinancePage() {
       return next;
     });
   };
+  const exportExcel = async () => {
+    try {
+      const response = selectedIds.size
+        ? await fetch("/api/management/finance/excel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) })
+        : await fetch("/api/management/finance/excel");
+      if (!response.ok) throw new Error("export failed");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `avantage-finance-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Не удалось выгрузить Excel");
+    }
+  };
+
   const toggleSelectGroup = (ids: string[]) => {
     setSelectedIds((cur) => {
       const next = new Set(cur);
@@ -739,14 +757,14 @@ export default function ManagementFinancePage() {
               <Button variant="outline" onClick={() => void syncFromTasks()} title="Импортировать ДТ из стикеров на карточках задач">
                 <RefreshCw className="mr-1.5 h-4 w-4" /> Подтянуть ДТ из задач
               </Button>
-              <a
-                href={selectedIds.size ? `/api/management/finance/excel?ids=${[...selectedIds].join(",")}` : "/api/management/finance/excel"}
-                download
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              <button
+                type="button"
+                onClick={() => void exportExcel()}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 title={selectedIds.size ? `Выгрузить выбранные строки (${selectedIds.size})` : "Выгрузить все записи"}
               >
                 <Download className="h-4 w-4 text-emerald-600" /> Экспорт Excel{selectedIds.size ? ` (${selectedIds.size})` : ""}
-              </a>
+              </button>
               <Button variant="outline" onClick={() => excelInputRef.current?.click()}>
                 <Upload className="mr-1.5 h-4 w-4 text-blue-600" /> Импорт оплат Excel
               </Button>

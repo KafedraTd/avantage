@@ -64,7 +64,11 @@ export async function GET(request: Request) {
     const canSeeProfitAndBkt = !position || position.includes("владелец") || position.includes("руководитель");
 
     const url = new URL(request.url);
-    const idsParam = url.searchParams.get("ids") ?? "";
+    let idsParam = url.searchParams.get("ids") ?? "";
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => null) as { ids?: unknown } | null;
+      if (Array.isArray(body?.ids)) idsParam = body.ids.filter((id): id is string => typeof id === "string").join(",");
+    }
     const ids = idsParam.split(",").map((id) => id.trim()).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
 
     const records = await prisma.financeCostRecord.findMany({
@@ -148,6 +152,11 @@ export async function POST(request: Request) {
     const user = await requireUser();
     if (isResponse(user)) return user;
     if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
+
+    // JSON body means an export request with the id selection in the body — long selections do not fit in a URL
+    if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+      return GET(request);
+    }
 
     const contentLength = Number(request.headers.get("content-length") ?? 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_EXCEL_BYTES + 512_000) {
