@@ -152,7 +152,7 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
           <h3 className="mr-auto text-sm font-semibold text-slate-800">Доходы, расходы и прибыль</h3>
           <Segmented ariaLabel="Период группировки" value={period} onChange={setPeriod} options={(Object.keys(PERIOD_LABELS) as Period[]).map((p) => ({ id: p, label: PERIOD_LABELS[p] }))} />
           <Segmented ariaLabel="Статус оплаты" value={status} onChange={setStatus} options={(Object.keys(STATUS_LABELS) as StatusFilter[]).map((v) => ({ id: v, label: STATUS_LABELS[v] }))} />
-          <Segmented<Metric | "all"> ariaLabel="Показатель" value={metric} onChange={setMetric} options={[{ id: "all", label: "Все показатели" }, ...(Object.keys(METRIC_LABELS) as Metric[]).map((m) => ({ id: m, label: METRIC_LABELS[m] }))]} />
+          <Segmented<Metric | "all"> ariaLabel="Показатель" value={metric} onChange={setMetric} options={[{ id: "all", label: "Все" }, ...(Object.keys(METRIC_LABELS) as Metric[]).map((m) => ({ id: m, label: METRIC_LABELS[m] }))]} />
           <Segmented ariaLabel="Вид отображения" value={chartKind} onChange={setChartKind} options={[{ id: "bar", label: "Диаграмма" }, { id: "line", label: "График" }]} />
         </div>
         <div className="mb-3 flex flex-wrap gap-4 text-[11px] text-slate-500">

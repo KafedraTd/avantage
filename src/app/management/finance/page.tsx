@@ -101,6 +101,7 @@ export default function ManagementFinancePage() {
   const [contracts, setContracts] = useState<ContractItem[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [executors, setExecutors] = useState<ExecutorItem[]>([]);
+  const [employees, setEmployees] = useState<{ id: string; fullName: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -198,6 +199,11 @@ export default function ManagementFinancePage() {
         setServices(d.services ?? []);
         setExecutors(d.executors ?? []);
       }
+      void fetch("/api/management/hr", { cache: "no-store" }).then(async (r) => {
+        if (!r.ok) return;
+        const d = await r.json() as { employees?: { id: string; fullName: string }[] };
+        setEmployees(d.employees ?? []);
+      }).catch(() => null);
       if (recRes.ok && dictRes.ok) setError(null);
     } catch {
       setError("Не удалось загрузить данные финансового модуля");
@@ -1397,9 +1403,18 @@ export default function ManagementFinancePage() {
               {/* Declarant section */}
               {canSeeDeclarantBlock && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Данные декларанта
-                  {editingRecord.declarantName ? <> — <span className="font-bold normal-case tracking-normal text-teal-700">{editingRecord.declarantName}</span></> : null}
+                <p className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Данные декларанта —
+                  <select
+                    aria-label="Декларант"
+                    value={editingRecord.declarantName ?? ""}
+                    onChange={(e) => setEditingRecord({ ...editingRecord, declarantName: e.target.value })}
+                    className="h-7 max-w-[13rem] cursor-pointer rounded-md border border-teal-200 bg-teal-50 px-1.5 text-xs font-bold normal-case tracking-normal text-teal-700"
+                  >
+                    <option value="">— не выбран —</option>
+                    {employees.map((emp) => <option key={emp.id} value={emp.fullName}>{emp.fullName}</option>)}
+                    {editingRecord.declarantName && !employees.some((emp) => emp.fullName === editingRecord.declarantName) ? <option value={editingRecord.declarantName}>{editingRecord.declarantName}</option> : null}
+                  </select>
                 </p>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_minmax(0,1fr)]">
                   <div><Label>Номер ДТ</Label><Input value={editingRecord.dtNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, dtNumber: e.target.value })} placeholder="10013160/081226/0001234" /></div>
@@ -1499,8 +1514,8 @@ export default function ManagementFinancePage() {
                       })()}
                     </div>
                   </div>
-                  <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
-                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="date-compact w-full max-w-[7.6rem] px-2" /></div>
+                  <div><Label>Номер счёта</Label><Input autoFocus value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="date-compact w-full max-w-[9.2rem] px-2" /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>
