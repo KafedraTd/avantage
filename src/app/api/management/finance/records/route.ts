@@ -80,7 +80,29 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 500,
     });
-    return NextResponse.json({ records });
+    const taskIds = [...new Set(records.map((r) => r.taskId).filter((id): id is string => Boolean(id)))];
+    const marks = taskIds.length ? await prisma.taskMilestoneMark.findMany({ where: { taskId: { in: taskIds } } }) : [];
+    const marksByTask = new Map<string, typeof marks>();
+    for (const mark of marks) {
+      const list = marksByTask.get(mark.taskId) ?? [];
+      list.push(mark);
+      marksByTask.set(mark.taskId, list);
+    }
+    const enriched = records.map((r) => ({
+      ...r,
+      taskMarks: (marksByTask.get(r.taskId ?? "") ?? []).map((m) => ({
+        id: m.id,
+        title: m.title,
+        listKind: m.listKind,
+        listName: m.listName,
+        dtNumber: m.dtNumber,
+        shared: !m.dtNumber,
+        cost: Number(m.cost),
+        markDate: m.markDate ? m.markDate.toISOString().slice(0, 10) : null,
+        createdAt: m.createdAt.toISOString(),
+      })),
+    }));
+    return NextResponse.json({ records: enriched });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить расчёты стоимости");
   }

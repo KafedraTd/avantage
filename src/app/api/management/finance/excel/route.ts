@@ -53,13 +53,22 @@ function checkZipBudget(buffer: ArrayBuffer): string | null {
   return null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await requireUser();
     if (isResponse(user)) return user;
     if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
 
+    const hr = await prisma.hrEmployee.findUnique({ where: { userId: user.id }, select: { position: true } });
+    const position = (hr?.position ?? "").toLowerCase();
+    const canSeeProfitAndBkt = !position || position.includes("владелец") || position.includes("руководитель");
+
+    const url = new URL(request.url);
+    const idsParam = url.searchParams.get("ids") ?? "";
+    const ids = idsParam.split(",").map((id) => id.trim()).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
+
     const records = await prisma.financeCostRecord.findMany({
+      where: ids.length ? { id: { in: ids } } : {},
       include: { rebillLines: true },
       orderBy: { createdAt: "desc" },
       take: 1000,
@@ -80,8 +89,10 @@ export async function GET() {
       { header: "Итого, руб", key: "totalRub", width: 14 },
       { header: "Статус оплаты", key: "paymentStatus", width: 16 },
       { header: "Налог ДТ", key: "taxDt", width: 12 },
-      { header: "БКТ", key: "bkt", width: 12 },
-      { header: "Прибыль", key: "profit", width: 14 },
+      ...(canSeeProfitAndBkt ? [
+        { header: "БКТ", key: "bkt", width: 12 },
+        { header: "Прибыль", key: "profit", width: 14 },
+      ] : []),
       { header: "Примечание", key: "accountantNote", width: 30 },
     ];
 

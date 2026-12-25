@@ -107,6 +107,9 @@ export default function ManagementFinancePage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
+  const [markFilter, setMarkFilter] = useState<string>("all");
+  const [groupMode, setGroupMode] = useState<string>("none");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [executorFilter, setExecutorFilter] = useState<string>("all");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<FinanceStage | null>(null);
@@ -231,18 +234,93 @@ export default function ManagementFinancePage() {
     return Boolean(filterName) && contract.executor === filterName;
   }
 
+  function marksForRecord(rec: CostRecordItem) {
+    const marks = rec.taskMarks ?? [];
+    return marks.filter((m) => {
+      if (!m.dtNumber) return true;
+      if (!rec.dtNumber) return false;
+      return m.dtNumber === rec.dtNumber || rec.dtNumber.endsWith(m.dtNumber) || m.dtNumber.endsWith(rec.dtNumber);
+    });
+  }
+
+  function releaseDateOf(rec: CostRecordItem): string | null {
+    const mid = rec.dtNumber.split("/")[1] ?? "";
+    if (!/^\d{6}$/.test(mid)) return null;
+    return `20${mid.slice(4, 6)}-${mid.slice(2, 4)}-${mid.slice(0, 2)}`;
+  }
+
+  const markOptions = useMemo(() => {
+    const titles = new Set<string>();
+    for (const rec of records) for (const m of rec.taskMarks ?? []) if (m.title) titles.add(m.title);
+    return [...titles].sort();
+  }, [records]);
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
       if (executorFilter !== "all" && !executorMatches(r, executorFilter)) return false;
+      if (markFilter !== "all" && !marksForRecord(r).some((m) => m.title === markFilter)) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [records, search, statusFilter, executorFilter, contracts, executors]);
+  }, [records, search, statusFilter, executorFilter, markFilter, contracts, executors]);
 
   const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
+
+  type TableRowItem = { type: "group"; key: string; label: string; ids: string[] } | { type: "row"; rec: CostRecordItem };
+  const tableRows = useMemo<TableRowItem[]>(() => {
+    if (groupMode === "none") return filteredRecords.map((rec) => ({ type: "row", rec }));
+    const groups = new Map<string, CostRecordItem[]>();
+    const dateOf = (rec: CostRecordItem): string | null => {
+      if (groupMode.startsWith("release")) return releaseDateOf(rec);
+      const marks = marksForRecord(rec);
+      const preferred = markFilter !== "all" ? marks.filter((m) => m.title === markFilter) : marks;
+      const withDate = [...preferred, ...marks].find((m) => m.markDate);
+      return withDate?.markDate ?? null;
+    };
+    const labelOf = (iso: string | null): string => {
+      if (!iso) return "Без даты";
+      const [y, mo, d] = iso.split("-");
+      if (groupMode.endsWith("day")) return `${d}.${mo}.${y}`;
+      if (groupMode.endsWith("month")) return `${mo}.${y}`;
+      return y;
+    };
+    const sortKeys = new Map<string, string>();
+    for (const rec of filteredRecords) {
+      const iso = dateOf(rec);
+      const key = labelOf(iso);
+      if (!sortKeys.has(key)) sortKeys.set(key, iso ?? "9999");
+      const list = groups.get(key) ?? [];
+      list.push(rec);
+      groups.set(key, list);
+    }
+    const sortedKeys = [...groups.keys()].sort((a, b) => (sortKeys.get(a) ?? "9999").localeCompare(sortKeys.get(b) ?? "9999"));
+    const rows: TableRowItem[] = [];
+    for (const key of sortedKeys) {
+      const list = groups.get(key) ?? [];
+      rows.push({ type: "group", key, label: key, ids: list.map((r) => r.id) });
+      for (const rec of list) rows.push({ type: "row", rec });
+    }
+    return rows;
+  }, [filteredRecords, groupMode, markFilter]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectGroup = (ids: string[]) => {
+    setSelectedIds((cur) => {
+      const next = new Set(cur);
+      const allIn = ids.every((id) => next.has(id));
+      if (allIn) ids.forEach((id) => next.delete(id)); else ids.forEach((id) => next.add(id));
+      return next;
+    });
+  };
 
   async function syncFromTasks() {
     setNotice(null);
@@ -650,8 +728,13 @@ export default function ManagementFinancePage() {
               <Button variant="outline" onClick={() => void syncFromTasks()} title="Импортировать ДТ из стикеров на карточках задач">
                 <RefreshCw className="mr-1.5 h-4 w-4" /> Подтянуть ДТ из задач
               </Button>
-              <a href="/api/management/finance/excel" download className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                <Download className="h-4 w-4 text-emerald-600" /> Экспорт Excel
+              <a
+                href={selectedIds.size ? `/api/management/finance/excel?ids=${[...selectedIds].join(",")}` : "/api/management/finance/excel"}
+                download
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                title={selectedIds.size ? `Выгрузить выбранные строки (${selectedIds.size})` : "Выгрузить все записи"}
+              >
+                <Download className="h-4 w-4 text-emerald-600" /> Экспорт Excel{selectedIds.size ? ` (${selectedIds.size})` : ""}
               </a>
               <Button variant="outline" onClick={() => excelInputRef.current?.click()}>
                 <Upload className="mr-1.5 h-4 w-4 text-blue-600" /> Импорт оплат Excel
@@ -668,23 +751,44 @@ export default function ManagementFinancePage() {
                 }}
               />
 
-              <div className="relative ml-auto min-w-[200px] flex-1 sm:max-w-xs">
+            </div>
+
+            {/* Filters row — single line, scrollable horizontally on narrow screens */}
+            <div className="mb-4 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1">
+              <div className="relative w-56 shrink-0">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                 <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск по ДТ, заказчику, счёту..." className="h-9 pl-8" />
               </div>
 
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700">
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700">
                 <option value="all">Все статусы</option>
                 <option value="Не оплачен">Не оплачен</option>
                 <option value="Оплачен">Оплачен</option>
               </select>
 
-              <select value={executorFilter} onChange={(e) => setExecutorFilter(e.target.value)} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по исполнителю (из договора записи)">
+              <select value={executorFilter} onChange={(e) => setExecutorFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по исполнителю (из договора записи)">
                 <option value="all">Все исполнители</option>
                 {executors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
 
-              <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+              <select value={markFilter} onChange={(e) => setMarkFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по метке из перечней (метки задач/ДТ в timeline)">
+                <option value="all">Все метки</option>
+                {markOptions.map((title) => <option key={title} value={title}>{title}</option>)}
+              </select>
+
+              {viewMode === "table" && (
+                <select value={groupMode} onChange={(e) => setGroupMode(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Группировка строк таблицы">
+                  <option value="none">Без группировки</option>
+                  <option value="release-day">Выпуск: по дням</option>
+                  <option value="release-month">Выпуск: по месяцам</option>
+                  <option value="release-year">Выпуск: по годам</option>
+                  <option value="mark-day">Дата метки: по дням</option>
+                  <option value="mark-month">Дата метки: по месяцам</option>
+                  <option value="mark-year">Дата метки: по годам</option>
+                </select>
+              )}
+
+              <div className="flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5">
                 <button type="button" onClick={() => setViewMode("kanban")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "kanban" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
                   <Kanban className="h-3.5 w-3.5" /> Канбан
                 </button>
@@ -815,16 +919,46 @@ export default function ManagementFinancePage() {
                       {canSeeProfitAndBkt && <th className="px-3 py-2.5 text-right">Прибыль, ₽</th>}
                       <th className="px-3 py-2.5">Статус</th>
                       <th className="px-3 py-2.5">Задача</th>
+                      <th className="px-3 py-2.5 text-center" title="Выбор строк для выгрузки в Excel">
+                        <input
+                          type="checkbox"
+                          aria-label="Выбрать все строки"
+                          className="cursor-pointer accent-blue-600"
+                          checked={filteredRecords.length > 0 && filteredRecords.every((r) => selectedIds.has(r.id))}
+                          onChange={() => toggleSelectGroup(filteredRecords.map((r) => r.id))}
+                        />
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredRecords.map((rec) => {
+                    {tableRows.map((item) => {
+                      if (item.type === "group") {
+                        const allIn = item.ids.every((id) => selectedIds.has(id));
+                        return (
+                          <tr key={`group-${item.key}`} className="bg-slate-100/80">
+                            <td colSpan={10} className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                              {item.label} · {item.ids.length} шт.
+                            </td>
+                            <td className="px-3 py-1.5 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label={`Выбрать группу ${item.label}`}
+                                className="cursor-pointer accent-blue-600"
+                                checked={allIn}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => toggleSelectGroup(item.ids)}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      }
+                      const rec = item.rec;
                       const slices = computeRecordSlices(rec);
                       return (
                         <tr
                           key={rec.id}
                           onClick={() => setEditingRecord({ ...rec, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
-                          className="cursor-pointer transition hover:bg-blue-50/40"
+                          className={cn("cursor-pointer transition hover:bg-blue-50/40", selectedIds.has(rec.id) && "bg-blue-50/70")}
                         >
                           <td className="px-3 py-2.5 font-mono font-medium text-slate-900">{rec.dtNumber || "—"}</td>
                           <td className="px-3 py-2.5 font-medium text-slate-800">{rec.customer || "—"}</td>
@@ -858,12 +992,21 @@ export default function ManagementFinancePage() {
                               </span>
                             ) : "—"}
                           </td>
+                          <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Выбрать ДТ ${rec.dtNumber}`}
+                              className="cursor-pointer accent-blue-600"
+                              checked={selectedIds.has(rec.id)}
+                              onChange={() => toggleSelect(rec.id)}
+                            />
+                          </td>
                         </tr>
                       );
                     })}
                     {filteredRecords.length === 0 && (
                       <tr>
-                        <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-400">
+                        <td colSpan={11} className="px-4 py-10 text-center text-sm text-slate-400">
                           {busy ? "Загрузка..." : "Записей пока нет — создайте ДТ вручную или нажмите «Подтянуть ДТ из задач»"}
                         </td>
                       </tr>
@@ -1339,7 +1482,7 @@ export default function ManagementFinancePage() {
                     </div>
                   </div>
                   <div><Label>Номер счёта</Label><Input value={editingRecord.invoiceNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceNumber: e.target.value })} /></div>
-                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} /></div>
+                  <div><Label>Дата счёта</Label><Input type="date" value={editingRecord.invoiceDate ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, invoiceDate: e.target.value || null })} className="w-full max-w-[9rem] px-2" /></div>
                   <div><Label>Номер акта</Label><Input value={editingRecord.actNumber ?? ""} onChange={(e) => setEditingRecord({ ...editingRecord, actNumber: e.target.value })} /></div>
                   <div>
                     <Label>Статус оплаты</Label>

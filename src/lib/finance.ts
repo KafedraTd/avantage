@@ -96,6 +96,7 @@ export type TaskMarkItem = {
   dtNumber?: string;
   shared?: boolean;
   cost: number;
+  markDate?: string | null;
   createdAt: string;
 };
 
