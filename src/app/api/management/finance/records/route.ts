@@ -90,8 +90,12 @@ export async function GET() {
       list.push(mark);
       marksByTask.set(mark.taskId, list);
     }
+    const hrGet = await prisma.hrEmployee.findUnique({ where: { userId: user.id }, select: { position: true } });
+    const posGet = (hrGet?.position ?? "").toLowerCase();
+    const canSeeBktGet = !posGet || posGet.includes("владелец") || posGet.includes("руководитель");
     const enriched = records.map((r) => ({
       ...r,
+      ...(canSeeBktGet ? {} : { bktPaid: 0, bktUnpaid: 0 }),
       taskCreatedAt: r.taskId ? taskById.get(r.taskId)?.createdAt.toISOString() ?? null : null,
       taskTitle: r.taskId ? taskById.get(r.taskId)?.title ?? null : null,
       taskMarks: (marksByTask.get(r.taskId ?? "") ?? []).map((m) => ({
@@ -203,6 +207,15 @@ export async function PATCH(request: Request) {
     }
     const nextData: Record<string, unknown> = { ...fields };
 
+    const before = await prisma.financeCostRecord.findUnique({ where: { id: body.id }, select: { paymentStatus: true } });
+    const hrPatch = await prisma.hrEmployee.findUnique({ where: { userId: user.id }, select: { position: true } });
+    const pos = (hrPatch?.position ?? "").toLowerCase();
+    const canSeeBkt = !pos || pos.includes("владелец") || pos.includes("руководитель");
+    if (!canSeeBkt) {
+      // restricted roles neither see nor overwrite BKT fields (the UI hides them too)
+      delete nextData.bktPaid;
+      delete nextData.bktUnpaid;
+    }
     if (fields.stage !== undefined && fields.paymentStatus === undefined) {
       nextData.paymentStatus = fields.stage === "paid" ? "Оплачен" : "Не оплачен";
     } else if (fields.paymentStatus === "Оплачен") {
@@ -217,6 +230,10 @@ export async function PATCH(request: Request) {
         if ((inv && inv.trim().length > 0) || total > 0) nextData.stage = "invoiced";
       }
     }
+
+    const resultingStatus = (nextData.paymentStatus as string | undefined) ?? before?.paymentStatus;
+    if (before && resultingStatus === "Оплачен" && before.paymentStatus !== "Оплачен") nextData.paidAt = new Date();
+    if (before && resultingStatus === "Не оплачен" && before.paymentStatus === "Оплачен") nextData.paidAt = null;
 
     const record = await prisma.$transaction(async (tx) => {
       if (rebillLines !== undefined) {

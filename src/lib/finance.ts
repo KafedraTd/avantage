@@ -125,6 +125,7 @@ export type CostRecordItem = {
   extraGoodsPrice: number;
   totalRub: number;
   paymentStatus: "Оплачен" | "Не оплачен";
+  paidAt?: string | null;
   accountantNote: string;
   taxDt: number;
   bktPaid: number;

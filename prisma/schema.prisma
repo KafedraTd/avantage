@@ -675,6 +675,7 @@ model FinanceCostRecord {
   extraGoodsPrice Float    @default(0) @map("extra_goods_price")
   totalRub        Float    @default(0) @map("total_rub")
   paymentStatus   String   @default("Не оплачен") @map("payment_status")
+  paidAt          DateTime? @map("paid_at")
   accountantNote  String   @default("") @map("accountant_note") @db.Text
   taxDt           Float    @default(0) @map("tax_dt")
   bktPaid         Float    @default(0) @map("bkt_paid")
