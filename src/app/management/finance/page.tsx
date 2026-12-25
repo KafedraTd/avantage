@@ -196,8 +196,12 @@ export default function ManagementFinancePage() {
     if (!rec.contractId) return false;
     const contract = contracts.find((c) => c.id === rec.contractId);
     if (!contract) return false;
-    if (contract.executorId === filterId) return true;
-    // fallback by name: covers legacy contracts without a link and entries recreated under the same name
+    // when the contract is linked to an existing directory entry, match strictly by id —
+    // otherwise a same-named sibling entry would claim these costs too
+    if (contract.executorId && executors.some((x) => x.id === contract.executorId)) {
+      return contract.executorId === filterId;
+    }
+    // no link or a dangling one (deleted/recreated entry, legacy contract): fall back to the saved name
     const filterName = executors.find((x) => x.id === filterId)?.name;
     return Boolean(filterName) && contract.executor === filterName;
   }
