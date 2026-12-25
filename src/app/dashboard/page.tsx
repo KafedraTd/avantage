@@ -3,8 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, FolderKanban, Loader2, Plus, Users } from "lucide-react";
-import { AppHeader } from "@/components/layout/app-header";
-import { EnvWarning } from "@/components/env-warning";
+import { AppShell } from "@/components/layout/app-shell";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,8 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequireAuth } from "@/lib/use-auth";
-import { isSupabaseConfigured } from "@/lib/supabase";
-import type { Project, ProjectMember } from "@/lib/types";
+import type { Project } from "@/lib/types";
 
 type ProjectWithMeta = Project & {
   membersCount: number;
@@ -22,7 +20,7 @@ type ProjectWithMeta = Project & {
 };
 
 export default function DashboardPage() {
-  const { user, loading, supabase } = useRequireAuth();
+  const { user, loading } = useRequireAuth();
   const [projects, setProjects] = useState<ProjectWithMeta[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
@@ -32,68 +30,46 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadProjects = useCallback(async () => {
-    if (!supabase || !user) return;
-    const [{ data: projectRows, error: projectsError }, { data: members }, { data: tasks }] = await Promise.all([
-      supabase.from("projects").select("*").order("created_at", { ascending: false }),
-      supabase.from("project_members").select("project_id,user_id"),
-      supabase.from("tasks").select("id,project_id"),
-    ]);
-    if (projectsError) setError(projectsError.message);
-    const memberCounts = new Map<string, number>();
-    (members ?? []).forEach((member: Pick<ProjectMember, "project_id">) => memberCounts.set(member.project_id, (memberCounts.get(member.project_id) ?? 0) + 1));
-    const taskCounts = new Map<string, number>();
-    (tasks ?? []).forEach((task: { project_id: string }) => taskCounts.set(task.project_id, (taskCounts.get(task.project_id) ?? 0) + 1));
-    setProjects(((projectRows ?? []) as Project[]).map((project) => ({
-      ...project,
-      membersCount: memberCounts.get(project.id) ?? 0,
-      tasksCount: taskCounts.get(project.id) ?? 0,
-    })));
-    setDataLoading(false);
-  }, [supabase, user]);
+    if (!user) return;
+    try {
+      const response = await fetch("/api/projects", { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Не удалось загрузить проекты");
+      setProjects(data.projects ?? []);
+      setError(null);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Не удалось загрузить проекты");
+    } finally {
+      setDataLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка внешних данных Supabase
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- начальная загрузка данных с сервера
     if (user) void loadProjects();
   }, [user, loadProjects]);
 
   async function createProject(event: FormEvent) {
     event.preventDefault();
-    if (!supabase || !user) return;
     setCreating(true);
     setError(null);
-
-    const colors = ["#2563eb", "#7c3aed", "#059669", "#ea580c", "#dc2626"];
-    const { data: project, error: projectError } = await supabase
-      .from("projects")
-      .insert({ name, description: description || null, owner_id: user.id, color: colors[Math.floor(Math.random() * colors.length)] })
-      .select()
-      .single();
-
-    if (projectError || !project) {
-      setError(projectError?.message ?? "Не удалось создать проект");
+    try {
+      const response = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description: description || null }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Не удалось создать проект");
+      setName("");
+      setDescription("");
+      setCreateOpen(false);
+      await loadProjects();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Не удалось создать проект");
+    } finally {
       setCreating(false);
-      return;
     }
-
-    const { error: memberError } = await supabase.from("project_members").insert({ project_id: project.id, user_id: user.id, role: "owner" });
-    if (!memberError) {
-      await supabase.from("columns").insert([
-        { project_id: project.id, title: "Сделать", position: 0, color: "#64748b" },
-        { project_id: project.id, title: "В работе", position: 1, color: "#2563eb" },
-        { project_id: project.id, title: "На проверке", position: 2, color: "#d97706" },
-        { project_id: project.id, title: "Готово", position: 3, color: "#059669" },
-      ]);
-    }
-
-    setCreating(false);
-    if (memberError) {
-      setError(memberError.message);
-      return;
-    }
-    setName("");
-    setDescription("");
-    setCreateOpen(false);
-    await loadProjects();
   }
 
   const totals = useMemo(() => ({
@@ -105,10 +81,8 @@ export default function DashboardPage() {
   if (loading) return <LoadingScreen label="Проверяем авторизацию..." />;
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <AppHeader user={user} />
+    <AppShell user={user}>
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 md:px-6">
-        {!isSupabaseConfigured() && <EnvWarning />}
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Проекты</h1>
@@ -116,7 +90,7 @@ export default function DashboardPage() {
           </div>
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>
-              <Button disabled={!isSupabaseConfigured()}><Plus className="h-4 w-4" /> Новый проект</Button>
+              <Button><Plus className="h-4 w-4" /> Новый проект</Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg">
               <DialogHeader>
@@ -170,7 +144,7 @@ export default function DashboardPage() {
               <FolderKanban className="mb-4 h-10 w-10 text-slate-400" />
               <h2 className="text-lg font-semibold">Пока нет проектов</h2>
               <p className="mt-2 max-w-md text-sm text-slate-600">Создайте первый проект — система автоматически добавит колонки «Сделать», «В работе», «На проверке» и «Готово».</p>
-              <Button className="mt-5" onClick={() => setCreateOpen(true)} disabled={!isSupabaseConfigured()}><Plus className="h-4 w-4" /> Создать проект</Button>
+              <Button className="mt-5" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Создать проект</Button>
             </CardContent>
           </Card>
         ) : (
@@ -195,6 +169,6 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

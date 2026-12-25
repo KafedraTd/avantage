@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "reminder_revision" INTEGER NOT NULL DEFAULT 0;

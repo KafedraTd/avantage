@@ -12,7 +12,7 @@ function DropdownMenuContent({ className, sideOffset = 4, ...props }: React.Comp
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
-        className={cn("z-50 min-w-40 overflow-hidden rounded-lg border border-slate-200 bg-white p-1 text-slate-950 shadow-md", className)}
+        className={cn("z-50 max-h-[70vh] min-w-40 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-slate-950 shadow-md", className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

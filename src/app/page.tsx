@@ -7,7 +7,7 @@ const features = [
   { icon: Columns3, title: "Kanban-доски", text: "Колонки, карточки, приоритеты, сроки и исполнители." },
   { icon: Users, title: "Командная работа", text: "Проекты, участники, роли и назначение ответственных." },
   { icon: MessageSquare, title: "Обсуждения", text: "Комментарии внутри задач без потери контекста." },
-  { icon: ShieldCheck, title: "Supabase", text: "Авторизация, PostgreSQL и политики доступа на уровне строк." },
+  { icon: ShieldCheck, title: "PostgreSQL", text: "Локальная база данных, Prisma ORM и собственная авторизация." },
 ];
 
 export default function Home() {
@@ -31,7 +31,7 @@ export default function Home() {
             Управление проектами и задачами в одном рабочем пространстве
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Avantage — основа CRM уровня YouGile: проекты, Kanban, задачи, исполнители, сроки и комментарии на Next.js, Tailwind CSS, shadcn/ui и Supabase.
+            Avantage — основа CRM уровня YouGile: проекты, Kanban, задачи, исполнители, сроки и комментарии на Next.js, Tailwind CSS, shadcn/ui, PostgreSQL и Prisma.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link href="/signup">Начать работу <ArrowRight className="h-4 w-4" /></Link></Button>

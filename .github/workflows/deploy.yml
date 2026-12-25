@@ -1,0 +1,64 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - main
+      - devin/1795885411-postgres-prisma-sse
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secrets configured
+        id: check
+        env:
+          HOST: ${{ secrets.BEGET_HOST }}
+          KEY: ${{ secrets.BEGET_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
+            echo "Deploy secrets not configured yet, skipping deployment"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip == 'false'
+
+      - name: Build Docker images
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          docker build --target migrator -t avantage-migrate:latest .
+          docker build -t avantage-crm:latest .
+
+      - name: Save images
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          docker save avantage-crm:latest avantage-migrate:latest | gzip -1 > avantage-images.tar.gz
+          ls -lh avantage-images.tar.gz
+
+      - name: Deploy to server
+        if: steps.check.outputs.skip == 'false'
+        env:
+          HOST: ${{ secrets.BEGET_HOST }}
+          KEY: ${{ secrets.BEGET_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          echo "$HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICBsMW4B0SsSSfIl5QamdVfpAWF5El0rHGlrT64FmNJx" > ~/.ssh/known_hosts
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes avantage-images.tar.gz root@$HOST:/opt/avantage/
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes root@$HOST 'bash -s' <<'REMOTE'
+          set -e
+          cd /opt/avantage
+          docker load -i avantage-images.tar.gz
+          rm -f avantage-images.tar.gz
+          docker compose up -d --remove-orphans
+          docker image prune -f
+          REMOTE
