@@ -106,7 +106,7 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
     const byCustomer = new Map<string, { profit: number; days: number; count: number }>();
     for (const rec of records) {
       if (rec.paymentStatus !== "Оплачен") continue;
-      const paidAt = new Date(rec.updatedAt);
+      const paidAt = new Date(rec.paidAt ?? rec.updatedAt);
       if (from && paidAt < from) continue;
       if (to && paidAt > to) continue;
       const customer = rec.customer || "Без заказчика";
@@ -133,17 +133,26 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
     if (chartKind !== "line" || series.length === 0) return null;
     const width = Math.max(320, series.length * SLOT);
     const stepX = series.length > 1 ? (width - 60) / (series.length - 1) : 0;
-    return metrics.map((m) => ({
-      metric: m,
-      width,
-      points: series.map((b, i) => ({
-        x: 30 + i * stepX,
-        y: CHART_H - Math.max(2, (Math.abs(b[m]) / maxValue) * (CHART_H - 14)),
-        value: b[m],
-        key: b.key,
+    // signed scale: losses plot below the zero line instead of mirroring as gains
+    const values = series.flatMap((b) => metrics.map((m) => b[m]));
+    const minV = Math.min(0, ...values);
+    const topV = Math.max(1, ...values);
+    const span = topV - minV || 1;
+    const yOf = (v: number) => CHART_H - 6 - ((v - minV) / span) * (CHART_H - 16);
+    return {
+      zeroY: yOf(0),
+      lines: metrics.map((m) => ({
+        metric: m,
+        width,
+        points: series.map((b, i) => ({
+          x: 30 + i * stepX,
+          y: yOf(b[m]),
+          value: b[m],
+          key: b.key,
+        })),
       })),
-    }));
-  }, [chartKind, series, metrics, maxValue]);
+    };
+  }, [chartKind, series, metrics]);
 
   return (
     <div className="space-y-5">
@@ -188,9 +197,9 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
           </div>
         ) : (
           <div className="overflow-x-auto pb-2">
-            <svg width={linePoints?.[0]?.width ?? 320} height={CHART_H + 42} className="block">
-              <line x1="20" y1={CHART_H} x2={(linePoints?.[0]?.width ?? 320) - 10} y2={CHART_H} stroke="#e2e8f0" strokeWidth="1" />
-              {linePoints?.map((seriesLine) => (
+            <svg width={linePoints?.lines[0]?.width ?? 320} height={CHART_H + 42} className="block">
+              <line x1="20" y1={linePoints?.zeroY ?? CHART_H} x2={(linePoints?.lines[0]?.width ?? 320) - 10} y2={linePoints?.zeroY ?? CHART_H} stroke="#e2e8f0" strokeWidth="1" />
+              {linePoints?.lines.map((seriesLine) => (
                 <g key={seriesLine.metric}>
                   <polyline
                     fill="none"
@@ -206,7 +215,7 @@ export function FinanceCharts({ records }: { records: CostRecordItem[] }) {
                 </g>
               ))}
               {series.map((b, i) => {
-                const pts = linePoints?.[0]?.points ?? [];
+                const pts = linePoints?.lines[0]?.points ?? [];
                 const x = pts[i]?.x ?? 0;
                 return (
                   <text key={`lbl-${b.key}`} x={x} y={CHART_H + 16} textAnchor="middle" fontSize="10" fill="#64748b">{b.key}</text>
