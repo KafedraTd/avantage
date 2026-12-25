@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- chat attachments are local data URLs */
 
-import { ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote, Plus, Check} from "lucide-react";
+import { MailPlus, ArrowLeft, Bold, ChevronDown, ClipboardList, Copy, Download, File as FileIcon, FolderOpen, Forward, Italic, Loader2, Link2, List, MoreVertical, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Send, Smile, SmilePlus, Bell, Star, Strikethrough, Underline, X, ZoomIn , ListOrdered, RemoveFormatting, MoreHorizontal, Undo2, Redo2, Heading2, Quote, Plus, Check } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Button } from "@/components/ui/button";
@@ -843,6 +843,32 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
       });
   }
 
+  async function markUnreadFrom(message: TaskComment) {
+    setMenuFor(null);
+    try {
+      await fetch("/api/chats/read-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatKey, beforeCreatedAt: message.created_at }),
+      });
+    } catch { /* cursor stays unchanged */ }
+  }
+
+  // auto-read: viewing the messages tab moves the read cursor forward
+  useEffect(() => {
+    if (!open || !chatKey || chatKey === "personal") return;
+    const timer = setTimeout(() => {
+      void fetch("/api/chats/read-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatKey }),
+      }).catch(() => null);
+    }, 800);
+    return () => clearTimeout(timer);
+    // intentionally once per chat opening — later manual "mark unread" must survive
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, chatKey]);
+
   async function forwardSelected() {
     if (!forwardMessage || !forwardTarget) return;
     const targetEndpoint = forwardTargets.find((item) => item.key === forwardTarget)?.endpoint;
@@ -1020,6 +1046,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                   <button type="button" onClick={() => { setForwardMessage(message); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Forward className="size-4" />Переслать сообщение</button>
                   <button type="button" onClick={() => { void navigator.clipboard.writeText(visiblePlainText(message.content)); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><Copy className="size-4" />Скопировать текст</button>
                   <button type="button" onClick={() => { setTaskMessage(message); setTaskTitle(visiblePlainText(message.content).split("\n")[0].slice(0, 80) || "Новая задача"); setTaskStickerSelection({}); setTaskSystemSelection({}); setTaskError(""); setMenuFor(null); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><ClipboardList className="size-4" />Создать задачу</button>
+                  {!own && <button type="button" onClick={() => void markUnreadFrom(message)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"><MailPlus className="size-4" />Отметить непрочитанным</button>}
                   {own ? <button type="button" onClick={() => void deleteMessage(message)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50"><X className="size-4" />Удалить сообщение</button> : null}
                 </div> : null}
               </div>

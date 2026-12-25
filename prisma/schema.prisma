@@ -44,6 +44,7 @@ model User {
   createdTasks      Task[]              @relation("TaskCreator")
   assignedTasks     Task[]              @relation("TaskAssignee")
   comments          Comment[]
+  chatReadStates     ChatReadState[]
   sentInvitations   ProjectInvitation[] @relation("InvitationSender")
   hrEmployee        HrEmployee?
   responsibleTasks  Task[]              @relation("TaskResponsible")
@@ -373,6 +374,7 @@ model TaskMilestoneMark {
   dtNumber  String   @default("") @map("dt_number")
   title     String   @default("")
   cost      BigInt   @default(0)
+  markDate  DateTime? @map("mark_date") @db.Date
   createdBy String   @default("") @map("created_by")
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -751,4 +753,16 @@ model HrVacation {
   @@index([employeeId])
   @@index([startDate, endDate])
   @@map("hr_vacations")
+}
+
+model ChatReadState {
+  chatKey    String   @map("chat_key")
+  userId     String   @map("user_id") @db.Uuid
+  lastReadAt DateTime @default(now()) @map("last_read_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([chatKey, userId])
+  @@index([userId])
+  @@map("chat_read_states")
 }

@@ -56,6 +56,7 @@ export async function GET(_request: Request, { params }: Context) {
           listName: mark.listName,
           title: mark.title,
           cost: Number(mark.cost),
+          markDate: mark.markDate ? mark.markDate.toISOString().slice(0, 10) : null,
           dtNumber: mark.dtNumber,
           createdBy: mark.createdBy,
           createdAt: mark.createdAt.toISOString(),

@@ -18,12 +18,14 @@ const markSchema = z.object({
   title: z.string().trim().min(1).max(255),
   cost: z.number().int().min(0).max(1_000_000_000_000).default(0),
   dtNumber: z.string().trim().max(40).default(""),
+  markDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 const patchSchema = z.object({
   markId: z.string().uuid(),
   title: z.string().trim().min(1).max(255).optional(),
   cost: z.number().int().min(0).max(1_000_000_000_000).optional(),
+  markDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 async function loadTaskWithAccess(id: string, userId: string) {
@@ -55,7 +57,7 @@ export async function POST(request: Request, { params }: Context) {
     // service-kind marks bound to a DT live in the declaration itself — write through
     if (parsed.data.listKind === "services" && parsed.data.dtNumber) {
       const costRub = parsed.data.cost / 100;
-      const mutated = await mutateDeclarationService(id, { type: "add", dtNumber: parsed.data.dtNumber, name: parsed.data.title, cost: costRub });
+      const mutated = await mutateDeclarationService(id, { type: "add", dtNumber: parsed.data.dtNumber, name: parsed.data.title, cost: costRub, date: parsed.data.markDate ?? null });
       if (mutated) {
         await projectDeclarationServicesToMarks(id).catch(() => null);
         await syncTaskToFinance(id).catch(() => null);
@@ -72,6 +74,7 @@ export async function POST(request: Request, { params }: Context) {
           dtNumber: parsed.data.dtNumber,
           title: parsed.data.title,
           cost: BigInt(parsed.data.cost),
+          markDate: parsed.data.markDate ? new Date(`${parsed.data.markDate}T00:00:00Z`) : null,
           createdBy: actorName,
         },
       });
@@ -106,15 +109,17 @@ export async function PATCH(request: Request, { params }: Context) {
         oldCost: Number(existing.cost) / 100,
         newTitle: parsed.data.title ?? existing.title,
         newCost: (parsed.data.cost ?? Number(existing.cost)) / 100,
+        date: parsed.data.markDate !== undefined ? parsed.data.markDate : undefined,
       });
       if (mutated) {
         await projectDeclarationServicesToMarks(id).catch(() => null);
         await syncTaskToFinance(id).catch(() => null);
       }
     } else {
-      const data: { title?: string; cost?: bigint } = {};
+      const data: { title?: string; cost?: bigint; markDate?: Date | null } = {};
       if (parsed.data.title !== undefined) data.title = parsed.data.title;
       if (parsed.data.cost !== undefined) data.cost = BigInt(parsed.data.cost);
+      if (parsed.data.markDate !== undefined) data.markDate = parsed.data.markDate ? new Date(`${parsed.data.markDate}T00:00:00Z`) : null;
       await prisma.taskMilestoneMark.updateMany({ where: { id: parsed.data.markId, taskId: id }, data });
       await syncMarksToFinance(id).catch(() => null);
     }

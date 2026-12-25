@@ -65,6 +65,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
   const [tab, setTab] = useState<(typeof tabs)[number][0]>("all");
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
+  const [unread, setUnread] = useState<Record<string, number>>({});
   const [pins, setPins] = useState<PinEntry[]>([]);
   const [collapsedKeys, setCollapsedKeys] = useState<Set<string>>(new Set());
 
@@ -171,6 +172,11 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
       .then((data) => data.previews ?? {})
       .catch(() => ({} as Record<string, Preview>))))
       .then((parts) => { if (active) setPreviews(Object.assign({}, ...parts)); });
+    Promise.all(chunks.map((chunk) => fetch("/api/chats/unread", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: chunk }) })
+      .then(async (response) => response.ok ? await response.json() as { unread?: Record<string, { unread: number }> } : {})
+      .then((data) => Object.fromEntries(Object.entries(data.unread ?? {}).map(([key, value]) => [key, value.unread])))
+      .catch(() => ({} as Record<string, number>))))
+      .then((parts) => { if (active) setUnread(Object.assign({}, ...parts)); });
     return () => { active = false; };
   }, [open, previewKeys]);
 
@@ -248,7 +254,7 @@ export function ChatListPanel({ open, projects, activeProjectId, tasks, activeKe
           </button> : <button type="button" aria-label={`Открыть чат «${entry.title}»`} onClick={() => onSelect(entry.target)} className={cn("relative z-10 my-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full", !entry.color && "bg-blue-50 text-blue-700")} style={iconStyle(entry.color)}><Icon className="size-4" /></button>}
           <button type="button" onClick={() => onSelect(entry.target)} className="flex min-w-0 flex-1 items-center rounded-lg px-1 py-1 text-left">
             <span className="ml-1 min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-slate-900">{entry.title}</span>
+              <span className="flex items-center gap-1.5 text-sm font-medium text-slate-900"><span className="truncate">{entry.title}</span>{(unread[entry.key] ?? 0) > 0 && !isActive && <span className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold leading-none text-white">{unread[entry.key] > 99 ? "99+" : unread[entry.key]}</span>}</span>
               {previews[entry.key] ? <>
                 <span className="block truncate text-xs font-medium text-slate-600">{previews[entry.key].own ? "Вы" : previews[entry.key].author}</span>
                 <span className="block truncate text-xs text-slate-500">{previewText(previews[entry.key])}</span>

@@ -108,7 +108,7 @@ export type BoardColumn = {
   created_at: string;
 };
 
-export type DeclarationService = { name: string; cost: number };
+export type DeclarationService = { name: string; cost: number; date?: string | null };
 
 export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number; conditionalRelease?: boolean; services?: DeclarationService[] };
 

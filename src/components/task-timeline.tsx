@@ -23,6 +23,7 @@ export type MilestoneMark = {
   dtNumber?: string;
   title: string;
   cost: number;
+  markDate?: string | null;
   createdBy: string;
   createdAt: string;
 };
@@ -134,6 +135,7 @@ function MarkChip({ mark, editable, onDelete }: { mark: MilestoneMark; editable:
     <span className="group/mark inline-flex max-w-full items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 shadow-sm" title={`${mark.listName ? `${mark.listName}: ` : ""}${mark.title}${stampText}`}>
       <span className="truncate">{mark.title}</span>
       {mark.cost > 0 && <span className="shrink-0 font-medium text-slate-900">{formatCostRubles(mark.cost)}</span>}
+      {mark.markDate && <span className="shrink-0 text-slate-400">{mark.markDate.slice(8, 10)}.{mark.markDate.slice(5, 7)}.{mark.markDate.slice(0, 4)}</span>}
       {editable && onDelete && <button type="button" aria-label={`Удалить метку ${mark.title}`} onClick={(event) => { event.stopPropagation(); onDelete(mark.id); }} className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><X className="size-3" /></button>}
     </span>
   );
@@ -145,7 +147,7 @@ function MarkForm({ moveId, customLists, services, dtNumbers, pending, onSubmit,
   services: FinanceServiceItem[];
   dtNumbers: string[];
   pending: boolean;
-  onSubmit: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }) => void;
+  onSubmit: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string; markDate?: string | null }) => void;
   onCancel: () => void;
 }) {
   const [listKey, setListKey] = useState("");
@@ -153,6 +155,7 @@ function MarkForm({ moveId, customLists, services, dtNumbers, pending, onSubmit,
   const [title, setTitle] = useState("");
   const [costRaw, setCostRaw] = useState("");
   const [dtNumber, setDtNumber] = useState(dtNumbers.length === 1 ? dtNumbers[0] : "");
+  const [markDate, setMarkDate] = useState("");
   const costTouched = useRef(false);
 
   const listOptions = [
@@ -178,7 +181,7 @@ function MarkForm({ moveId, customLists, services, dtNumbers, pending, onSubmit,
       onSubmit={(event) => {
         event.preventDefault();
         if (!selected || !title.trim() || pending) return;
-        onSubmit(moveId, { listKind: selected.kind, listName: selected.label, title: title.trim(), cost: parseCostInput(costRaw), dtNumber: dtNumbers.length === 1 ? dtNumbers[0] : dtNumber });
+        onSubmit(moveId, { listKind: selected.kind, listName: selected.label, title: title.trim(), cost: parseCostInput(costRaw), dtNumber: dtNumbers.length === 1 ? dtNumbers[0] : dtNumber, markDate: markDate || null });
       }}
     >
       <div className="flex gap-1.5">
@@ -214,6 +217,14 @@ function MarkForm({ moveId, customLists, services, dtNumbers, pending, onSubmit,
           inputMode="decimal"
           className="h-7 w-32 text-xs"
         />
+        <Input
+          type="date"
+          value={markDate}
+          onChange={(event) => setMarkDate(event.target.value)}
+          aria-label="Дата метки"
+          title="Дата метки"
+          className="h-7 w-32 text-xs"
+        />
         <div className="ml-auto flex gap-1">
           <Button type="submit" size="sm" disabled={pending || !selected || !title.trim()} className="h-7 px-2 text-xs">Добавить</Button>
           <Button type="button" size="sm" variant="outline" onClick={onCancel} className="h-7 px-2 text-xs">Отмена</Button>
@@ -228,7 +239,7 @@ function TimelineView({ data, editable, customLists, services, onAddMark, onDele
   editable: boolean;
   customLists: CustomList[];
   services: FinanceServiceItem[];
-  onAddMark?: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }) => Promise<boolean>;
+  onAddMark?: (moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string; markDate?: string | null }) => Promise<boolean>;
   onDeleteMark?: (markId: string) => void;
   actionPending: boolean;
 }) {
@@ -345,7 +356,7 @@ export function TaskTimelinePanel({ taskId, projectId, customLists, refreshTick 
     }).catch(() => null);
   }, [load, projectId]);
 
-  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }): Promise<boolean> {
+  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string; markDate?: string | null }): Promise<boolean> {
     setActionPending(true);
     try {
       const response = await fetch(`/api/tasks/${taskId}/marks`, {
@@ -465,7 +476,7 @@ export function TaskTimelineButton({ taskId, projectId, customLists }: { taskId:
     void loadServices();
   }
 
-  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string }): Promise<boolean> {
+  async function addMark(moveId: string, value: { listKind: string; listName: string; title: string; cost: number; dtNumber: string; markDate?: string | null }): Promise<boolean> {
     setActionPending(true);
     try {
       const response = await fetch(`/api/tasks/${taskId}/marks`, {

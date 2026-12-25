@@ -20,12 +20,12 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
   const declarations = normalizeCustomsDeclarations(task.customsDeclaration as never);
 
   // wanted service entries per DT (multiset: name+cost pairs)
-  const wanted = new Map<string, { name: string; cost: number }[]>();
+  const wanted = new Map<string, { name: string; cost: number; date?: string | null }[]>();
   for (const decl of declarations) {
     const dt = formatDtNumber(decl);
     const list = wanted.get(dt) ?? [];
     for (const svc of decl.services ?? []) {
-      if (svc.name.trim() && svc.cost > 0) list.push({ name: svc.name.trim(), cost: svc.cost });
+      if (svc.name.trim() && svc.cost > 0) list.push({ name: svc.name.trim(), cost: svc.cost, date: (svc as { date?: string | null }).date ?? null });
     }
     wanted.set(dt, list);
   }
@@ -93,13 +93,14 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
   if (trulyStale.length) await prisma.taskMilestoneMark.deleteMany({ where: { id: { in: trulyStale } } });
 
   // create missing marks on the latest move
-  const toCreate: { dt: string; name: string; cost: number }[] = [];
+  const toCreate: { dt: string; name: string; cost: number; date?: string | null }[] = [];
   for (const [k, count] of remaining) {
     if (count <= 0) continue;
     const sep = k.indexOf("|");
     const dt = k.slice(0, sep);
     const [name, cost] = JSON.parse(k.slice(sep + 1)) as [string, number];
-    for (let i = 0; i < count; i++) toCreate.push({ dt, name, cost });
+    const svcEntry = (wanted.get(dt) ?? []).find((entry) => entry.name === name && entry.cost === cost);
+    for (let i = 0; i < count; i++) toCreate.push({ dt, name, cost, date: svcEntry?.date ?? null });
   }
   if (toCreate.length) {
     const lastMove = await prisma.taskColumnMove.findFirst({ where: { taskId }, orderBy: { enteredAt: "desc" }, select: { id: true } });
@@ -113,6 +114,7 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
           dtNumber: entry.dt,
           title: entry.name,
           cost: BigInt(Math.round(entry.cost * 100)),
+          markDate: entry.date ? new Date(`${entry.date}T00:00:00Z`) : null,
           createdBy: "Синхронизация ДТ",
         })),
       });
@@ -126,9 +128,9 @@ export async function projectDeclarationServicesToMarks(taskId: string) {
  * source of truth for service-kind DT-bound marks, so the projection is rerun after.
  */
 export async function mutateDeclarationService(taskId: string, op:
-  | { type: "add"; dtNumber: string; name: string; cost: number }
+  | { type: "add"; dtNumber: string; name: string; cost: number; date?: string | null }
   | { type: "remove"; dtNumber: string; title: string; cost: number }
-  | { type: "update"; dtNumber: string; oldTitle: string; oldCost: number; newTitle: string; newCost: number }
+  | { type: "update"; dtNumber: string; oldTitle: string; oldCost: number; newTitle: string; newCost: number; date?: string | null }
 ) {
   const task = await prisma.task.findUnique({ where: { id: taskId }, select: { customsDeclaration: true } });
   if (!task) return false;
@@ -138,7 +140,7 @@ export async function mutateDeclarationService(taskId: string, op:
   const decl = declarations[index];
   const services = [...(decl.services ?? [])];
   if (op.type === "add") {
-    services.push({ name: op.name, cost: op.cost });
+    services.push({ name: op.name, cost: op.cost, ...(op.date ? { date: op.date } : {}) });
   } else {
     const matchCost = op.type === "remove" ? op.cost : op.oldCost;
     const matchTitle = op.type === "remove" ? op.title : op.oldTitle;
@@ -146,7 +148,7 @@ export async function mutateDeclarationService(taskId: string, op:
     const fallback = at < 0 ? services.findIndex((svc) => svc.name === matchTitle) : at;
     if (fallback < 0) return false;
     if (op.type === "remove") services.splice(fallback, 1);
-    else services[fallback] = { name: op.newTitle, cost: op.newCost };
+    else services[fallback] = { ...services[fallback], name: op.newTitle, cost: op.newCost, ...(op.date !== undefined ? { date: op.date } : {}) };
   }
   declarations[index] = { ...decl, services };
   await prisma.task.update({ where: { id: taskId }, data: { customsDeclaration: declarations.length ? (declarations as never) : (null as never) } });
