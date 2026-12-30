@@ -83,23 +83,36 @@ export async function GET(request: Request) {
       survivingByUser.set(c.userId, list);
     }
     for (const list of survivingByUser.values()) list.sort((a, b) => a - b);
-    const consumedByUser = new Map<string, Set<number>>();
-    const sortedCommentEvents = [...commentActivities].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
-    for (const ev of sortedCommentEvents) {
-      const evTime = ev.created_at.getTime();
-      const surviving = survivingByUser.get(ev.actor_id) ?? [];
-      const consumed = consumedByUser.get(ev.actor_id) ?? new Set<number>();
-      consumedByUser.set(ev.actor_id, consumed);
-      let matched = false;
-      for (let i = 0; i < surviving.length; i += 1) {
-        if (consumed.has(i)) continue;
-        if (Math.abs(surviving[i] - evTime) <= 2000) {
-          consumed.add(i);
-          matched = true;
-          break;
-        }
+    const eventsByUserTs = new Map<string, { idx: number; time: number }[]>();
+    commentActivities.forEach((ev, idx) => {
+      const list = eventsByUserTs.get(ev.actor_id) ?? [];
+      list.push({ idx, time: ev.created_at.getTime() });
+      eventsByUserTs.set(ev.actor_id, list);
+    });
+    const matchedEventIdx = new Set<number>();
+    for (const [actorId, evList] of eventsByUserTs) {
+      const surviving = survivingByUser.get(actorId) ?? [];
+      // optimal greedy matching by ascending distance: closest pairs match first,
+      // so a surviving message can never steal the pair of a closer deleted one
+      const pairs: { dist: number; evPos: number; comPos: number }[] = [];
+      evList.forEach((ev, evPos) => {
+        surviving.forEach((comTime, comPos) => {
+          const dist = Math.abs(comTime - ev.time);
+          if (dist <= 2000) pairs.push({ dist, evPos, comPos });
+        });
+      });
+      pairs.sort((a, b) => a.dist - b.dist);
+      const usedEv = new Set<number>();
+      const usedCom = new Set<number>();
+      for (const pair of pairs) {
+        if (usedEv.has(pair.evPos) || usedCom.has(pair.comPos)) continue;
+        usedEv.add(pair.evPos);
+        usedCom.add(pair.comPos);
+        matchedEventIdx.add(evList[pair.evPos].idx);
       }
-      if (!matched) push(ev.actor_id, "comment", ev.created_at);
+    }
+    for (const [idx, ev] of commentActivities.entries()) {
+      if (!matchedEventIdx.has(idx)) push(ev.actor_id, "comment", ev.created_at);
     }
 
     const truncated = sessions.length >= 5000 || comments.length >= 5000 || activities.length >= 5000 || commentActivities.length >= 5000;
