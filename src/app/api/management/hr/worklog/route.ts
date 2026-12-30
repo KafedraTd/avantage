@@ -51,6 +51,7 @@ export async function GET(request: Request) {
         SELECT actor_id, created_at FROM activity_events
         WHERE actor_id::text = ANY(${userIds})
           AND created_at >= ${from} AND created_at <= ${to}
+          AND action <> 'comment'
         LIMIT 5000
       `.catch(() => [] as { actor_id: string; created_at: Date }[]),
     ]);
@@ -65,7 +66,9 @@ export async function GET(request: Request) {
     for (const c of comments) push(c.userId, "comment", c.createdAt);
     for (const a of activities) push(a.actor_id, "task", a.created_at);
 
+    const truncated = sessions.length >= 5000 || comments.length >= 5000 || activities.length >= 5000;
     return NextResponse.json({
+      truncated,
       employees: employees.map((e) => ({
         id: e.id,
         userId: e.userId,

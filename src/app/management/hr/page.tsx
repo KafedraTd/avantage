@@ -774,7 +774,10 @@ function WorktimeTab() {
       .then(async (res) => {
         if (!res.ok || cancelled) return;
         const json = await res.json();
-        if (!cancelled) setData(json.employees ?? []);
+        if (!cancelled) {
+          setData(json.employees ?? []);
+          setTruncated(Boolean(json.truncated));
+        }
       })
       .finally(() => { if (!cancelled) setLoadingData(false); });
     return () => { cancelled = true; };
@@ -907,6 +910,7 @@ function WorklogChart() {
   const [period, setPeriod] = useState<ChartPeriod>("day");
   const [data, setData] = useState<WorklogEmployee[]>([]);
   const [loading, setLoading] = useState(false);
+  const [truncated, setTruncated] = useState(false);
 
   const range = useMemo(() => {
     const to = new Date();
@@ -1020,6 +1024,7 @@ function WorklogChart() {
           ))}
         </div>
       </div>
+      {truncated && <p className="mb-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">Данные за период очень объёмные — часть событий не вместилась в выгрузку, часы могут быть занижены. Сократите период для точной картины.</p>}
       <p className="mb-3 text-[11px] text-slate-500">
         Активные часы — время от первого до последнего действия в CRM за день (не более 12 ч/день).
         Индекс в легенде — средневзвешенное число действий в активный день (задача ×3, сообщение ×2, вход ×1): чем выше, тем плотнее работа.
