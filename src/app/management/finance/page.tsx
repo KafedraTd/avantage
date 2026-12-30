@@ -318,9 +318,11 @@ export default function ManagementFinancePage() {
     const dateOf = (rec: CostRecordItem): string | null => {
       if (groupMode.startsWith("release")) return releaseDateOf(rec);
       if (markSel) {
-        const [listName, title] = markSel;
+        const [kind, rawList, rawTitle] = markSel;
+        const listName = decodeURIComponent(rawList ?? "");
+        const title = decodeURIComponent(rawTitle ?? "");
         const matches = (m: { title: string; listKind: string; listName: string }) =>
-          m.title === title && (listName === "Услуги" ? m.listKind === "services" : (m.listName || "Перечень") === listName);
+          m.title === title && (kind === "services" ? m.listKind === "services" : m.listKind !== "services" && (m.listName || "Перечень") === listName);
         const marks = marksForRecord(rec);
         const dtMatch = (m: { dtNumber?: string }) => { const d = m.dtNumber ?? ""; return Boolean(d) && (d === rec.dtNumber || rec.dtNumber.endsWith(d) || d.endsWith(rec.dtNumber)); };
         // priority 1: the mark dated specifically for this DT number
@@ -1890,7 +1892,8 @@ function groupModeLabel(value: string): string {
   if (value.startsWith("release-")) return `Дата ДТ: ${GRAN_LABELS[value.slice(8)] ?? value}`;
   if (value.startsWith("m|")) {
     const parts = value.split("|").slice(1);
-    return `${parts[0]} › ${parts[1]}: ${GRAN_LABELS[parts[2]] ?? ""}`;
+    const listLabel = parts[0] === "services" ? "Услуги" : decodeURIComponent(parts[1] ?? "");
+    return `${listLabel} › ${decodeURIComponent(parts[2] ?? "")}: ${GRAN_LABELS[parts[3]] ?? ""}`;
   }
   return "Без группировки";
 }
@@ -1981,7 +1984,7 @@ function GroupByDropdown({ value, onChange, tree }: { value: string; onChange: (
                   return (
                     <div key={title}>
                       {sectionHead(tKey, title, 1)}
-                      {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|${list.name}|${title}|${g}`, GRAN_LABELS[g], 2))}
+                      {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|custom|${encodeURIComponent(list.name)}|${encodeURIComponent(title)}|${g}`, GRAN_LABELS[g], 2))}
                     </div>
                   );
                 })}
@@ -1996,7 +1999,7 @@ function GroupByDropdown({ value, onChange, tree }: { value: string; onChange: (
                 return (
                   <div key={title}>
                     {sectionHead(tKey, title, 1)}
-                    {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|Услуги|${title}|${g}`, GRAN_LABELS[g], 2))}
+                    {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|services|_|${encodeURIComponent(title)}|${g}`, GRAN_LABELS[g], 2))}
                   </div>
                 );
               })}
