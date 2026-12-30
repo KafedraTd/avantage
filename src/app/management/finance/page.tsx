@@ -2,6 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Info, Download, ExternalLink, FileSpreadsheet, FileText, BarChart3, Kanban, MessageCircle, Paperclip, Plus, RefreshCw, Search, Table2, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
@@ -265,6 +266,27 @@ export default function ManagementFinancePage() {
     return [...titles].sort();
   }, [records]);
 
+  // Hierarchical grouping tree: ДАТА ДТ, then per-list/per-service mark titles that carry dates
+  const groupTree = useMemo(() => {
+    const customLists = new Map<string, Set<string>>();
+    const serviceTitles = new Set<string>();
+    for (const rec of records) {
+      for (const m of rec.taskMarks ?? []) {
+        if (!m.markDate) continue;
+        if (m.listKind === "services") serviceTitles.add(m.title);
+        else {
+          const key = m.listName || "Перечень";
+          if (!customLists.has(key)) customLists.set(key, new Set());
+          customLists.get(key)!.add(m.title);
+        }
+      }
+    }
+    return {
+      customLists: [...customLists.entries()].map(([name, titles]) => ({ name, titles: [...titles].sort((a, b) => a.localeCompare(b, "ru")) })).sort((a, b) => a.name.localeCompare(b.name, "ru")),
+      serviceTitles: [...serviceTitles].sort((a, b) => a.localeCompare(b, "ru")),
+    };
+  }, [records]);
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
@@ -284,12 +306,16 @@ export default function ManagementFinancePage() {
   const tableRows = useMemo<TableRowItem[]>(() => {
     if (groupMode === "none") return filteredRecords.map((rec) => ({ type: "row", rec }));
     const groups = new Map<string, CostRecordItem[]>();
+    // groupMode encoding: "release-<gran>" | "m|<listName or Услуги>|<title>|<gran>"
+    const markSel = groupMode.startsWith("m|") ? groupMode.split("|").slice(1) : null;
     const dateOf = (rec: CostRecordItem): string | null => {
       if (groupMode.startsWith("release")) return releaseDateOf(rec);
-      const marks = marksForRecord(rec);
-      const preferred = markFilter.length ? marks.filter((m) => markFilter.includes(m.title)) : marks;
-      const withDate = [...preferred, ...marks].find((m) => m.markDate);
-      return withDate?.markDate ?? null;
+      if (markSel) {
+        const [listName, title] = markSel;
+        const hit = marksForRecord(rec).find((m) => m.title === title && (listName === "Услуги" ? m.listKind === "services" : (m.listName || "Перечень") === listName) && m.markDate);
+        return hit?.markDate ?? null;
+      }
+      return null;
     };
     const labelOf = (iso: string | null): string => {
       if (!iso) return "Без даты";
@@ -315,7 +341,7 @@ export default function ManagementFinancePage() {
       for (const rec of list) rows.push({ type: "row", rec });
     }
     return rows;
-  }, [filteredRecords, groupMode, markFilter]);
+  }, [filteredRecords, groupMode]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((cur) => {
@@ -802,15 +828,7 @@ export default function ManagementFinancePage() {
               <MultiFilter label="Все метки" title="Фильтр по меткам из перечней — можно выбрать несколько" options={markOptions.map((t) => ({ value: t, label: t }))} selected={markFilter} onChange={setMarkFilter} />
 
               {viewMode === "table" && (
-                <select value={groupMode} onChange={(e) => setGroupMode(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Группировка строк таблицы">
-                  <option value="none">Без группировки</option>
-                  <option value="release-day">Выпуск: по дням</option>
-                  <option value="release-month">Выпуск: по месяцам</option>
-                  <option value="release-year">Выпуск: по годам</option>
-                  <option value="mark-day">Дата метки: по дням</option>
-                  <option value="mark-month">Дата метки: по месяцам</option>
-                  <option value="mark-year">Дата метки: по годам</option>
-                </select>
+                <GroupByDropdown value={groupMode} onChange={setGroupMode} tree={groupTree} />
               )}
 
               <div className="flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5">
@@ -1790,10 +1808,16 @@ function BktEditor({ value, onSave }: { value: number; onSave: (value: number) =
 
 function MultiFilter({ label, title, options, selected, onChange }: { label: string; title: string; options: { value: string; label: string }[]; selected: string[]; onChange: (next: string[]) => void }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || dropRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
@@ -1808,15 +1832,21 @@ function MultiFilter({ label, title, options, selected, onChange }: { label: str
     <div ref={ref} className="relative shrink-0">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open && ref.current) {
+            const rect = ref.current.getBoundingClientRect();
+            setPos({ top: rect.bottom + 4, left: rect.left });
+          }
+          setOpen((v) => !v);
+        }}
         title={title}
         className={cn("flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-sm", selected.length ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700")}
       >
         <span className="max-w-40 truncate">{buttonText}</span>
         <span className="text-[10px] text-slate-400">▾</span>
       </button>
-      {open && (
-        <div className="absolute z-30 mt-1 max-h-72 w-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+      {open && pos && createPortal(
+        <div ref={dropRef} style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 1000 }} className="max-h-72 w-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
           {selected.length > 0 && (
             <button type="button" onClick={() => onChange([])} className="mb-1 w-full cursor-pointer rounded px-2 py-1 text-left text-xs text-blue-600 hover:bg-blue-50">Сбросить выбор</button>
           )}
@@ -1827,7 +1857,134 @@ function MultiFilter({ label, title, options, selected, onChange }: { label: str
               <span className="truncate">{o.label}</span>
             </label>
           ))}
-        </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+const GRAN_LABELS: Record<string, string> = { day: "по дням", month: "по месяцам", year: "по годам" };
+
+function groupModeLabel(value: string): string {
+  if (value === "none") return "Без группировки";
+  if (value.startsWith("release-")) return `Дата ДТ: ${GRAN_LABELS[value.slice(8)] ?? value}`;
+  if (value.startsWith("m|")) {
+    const parts = value.split("|").slice(1);
+    return `${parts[0]} › ${parts[1]}: ${GRAN_LABELS[parts[2]] ?? ""}`;
+  }
+  return "Без группировки";
+}
+
+function GroupByDropdown({ value, onChange, tree }: { value: string; onChange: (v: string) => void; tree: { customLists: { name: string; titles: string[] }[]; serviceTitles: string[] } }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const ref = useRef<HTMLDivElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || dropRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const toggleSection = (key: string) => {
+    setCollapsed((cur) => {
+      const next = new Set(cur);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const pick = (v: string) => { onChange(v); setOpen(false); };
+
+  const leafBtn = (v: string, text: string, depth: number) => (
+    <button
+      key={v}
+      type="button"
+      onClick={() => pick(v)}
+      className={cn("block w-full cursor-pointer rounded px-2 py-1 text-left text-xs hover:bg-slate-100", value === v ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-600")}
+      style={{ paddingLeft: `${depth * 12 + 8}px` }}
+    >
+      {text}
+    </button>
+  );
+
+  const sectionHead = (key: string, text: string, depth: number, bold = false) => (
+    <button
+      key={key}
+      type="button"
+      onClick={() => toggleSection(key)}
+      className={cn("flex w-full cursor-pointer items-center gap-1 rounded px-2 py-1 text-left hover:bg-slate-100", bold ? "text-xs font-semibold text-slate-800" : "text-xs text-slate-700")}
+      style={{ paddingLeft: `${depth * 12 + 8}px` }}
+    >
+      <span className="text-[9px] text-slate-400">{collapsed.has(key) ? "▸" : "▾"}</span>
+      <span className="truncate">{text}</span>
+    </button>
+  );
+
+  const grans = ["day", "month", "year"] as const;
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => {
+          if (!open && ref.current) {
+            const rect = ref.current.getBoundingClientRect();
+            setPos({ top: rect.bottom + 4, left: rect.left });
+          }
+          setOpen((v) => !v);
+        }}
+        title="Группировка строк таблицы по датам"
+        className={cn("flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-sm", value !== "none" ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700")}
+      >
+        <span className="max-w-56 truncate">{groupModeLabel(value)}</span>
+        <span className="text-[10px] text-slate-400">▾</span>
+      </button>
+      {open && pos && createPortal(
+        <div ref={dropRef} style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 1000 }} className="max-h-96 w-80 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+          <button type="button" onClick={() => pick("none")} className={cn("block w-full cursor-pointer rounded px-2 py-1.5 text-left text-xs hover:bg-slate-100", value === "none" ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-700")}>Без группировки</button>
+          {sectionHead("sec-dt", "ДАТА ДТ", 0, true)}
+          {!collapsed.has("sec-dt") && grans.map((g) => leafBtn(`release-${g}`, GRAN_LABELS[g], 1))}
+          {tree.customLists.map((list) => {
+            const key = `sec-list-${list.name}`;
+            return (
+              <div key={list.name}>
+                {sectionHead(key, list.name, 0, true)}
+                {!collapsed.has(key) && list.titles.map((title) => {
+                  const tKey = `${key}|${title}`;
+                  return (
+                    <div key={title}>
+                      {sectionHead(tKey, title, 1)}
+                      {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|${list.name}|${title}|${g}`, GRAN_LABELS[g], 2))}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {tree.serviceTitles.length > 0 && (
+            <div>
+              {sectionHead("sec-services", "Услуги", 0, true)}
+              {!collapsed.has("sec-services") && tree.serviceTitles.map((title) => {
+                const tKey = `sec-services|${title}`;
+                return (
+                  <div key={title}>
+                    {sectionHead(tKey, title, 1)}
+                    {!collapsed.has(tKey) && grans.map((g) => leafBtn(`m|Услуги|${title}|${g}`, GRAN_LABELS[g], 2))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>,
+        document.body
       )}
     </div>
   );
