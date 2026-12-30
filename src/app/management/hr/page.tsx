@@ -916,7 +916,7 @@ function WorklogChart() {
     const to = new Date();
     const from = new Date();
     if (period === "day") from.setDate(from.getDate() - 29);
-    else if (period === "month") { from.setMonth(from.getMonth() - 11); from.setDate(1); }
+    else if (period === "month") { from.setDate(1); from.setMonth(from.getMonth() - 11); }
     else { from.setFullYear(from.getFullYear() - 2, 0, 1); }
     return { from: isoDay(from), to: isoDay(to) };
   }, [period]);
@@ -964,9 +964,9 @@ function WorklogChart() {
       if (period === "day") keys.push(isoDay(cursor));
       else if (period === "month") keys.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`);
       else keys.push(String(cursor.getFullYear()));
-      if (period === "day") cursor.setDate(cursor.getDate() + 1);
-      else if (period === "month") cursor.setMonth(cursor.getMonth() + 1);
-      else cursor.setFullYear(cursor.getFullYear() + 1);
+      if (period === "day") cursor.setUTCDate(cursor.getUTCDate() + 1);
+      else if (period === "month") cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+      else cursor.setUTCFullYear(cursor.getUTCFullYear() + 1);
     }
     return keys;
   }, [range, period]);
