@@ -651,6 +651,24 @@ model FinancePayroll {
   @@map("finance_payroll")
 }
 
+model FinanceExpense {
+  id            String   @id @default(uuid()) @db.Uuid
+  amount        BigInt   @default(0)
+  category      String   @default("")
+  invoice       String   @default("")
+  supplier      String   @default("")
+  dueDate       String?  @map("due_date")
+  paymentDate   String?  @map("payment_date")
+  paymentMethod String   @default("безналичный") @map("payment_method")
+  note          String   @default("")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([category])
+  @@index([supplier])
+  @@map("finance_expenses")
+}
+
 model FinanceExecutor {
   id        String   @id @default(uuid()) @db.Uuid
   name      String

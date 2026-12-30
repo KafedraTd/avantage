@@ -9,6 +9,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { ChatPanel } from "@/components/chat-panel";
 import { FinanceCharts } from "@/components/finance-charts";
 import { PayrollTab } from "./payroll-tab";
+import { ExpensesTab } from "./expenses-tab";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -780,7 +781,7 @@ export default function ManagementFinancePage() {
         ) : tab === "payroll" ? (
           <PayrollTab executors={executors} employees={employees} />
         ) : tab === "expenses" ? (
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400 shadow-sm">Раздел «Расходы» в разработке — уточните требования</div>
+          <ExpensesTab counterparties={counterparties} />
         ) : tab === "cost" ? (
           <>
             {/* Director Finance Summary Bar (paid / unpaid) */}
