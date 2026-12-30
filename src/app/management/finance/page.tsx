@@ -308,12 +308,31 @@ export default function ManagementFinancePage() {
     const groups = new Map<string, CostRecordItem[]>();
     // groupMode encoding: "release-<gran>" | "m|<listName or Услуги>|<title>|<gran>"
     const markSel = groupMode.startsWith("m|") ? groupMode.split("|").slice(1) : null;
+    // how many distinct DT numbers each task has (for the shared-mark fallback rule)
+    const dtCountByTask = new Map<string, Set<string>>();
+    for (const rec of filteredRecords) {
+      if (!rec.taskId) continue;
+      if (!dtCountByTask.has(rec.taskId)) dtCountByTask.set(rec.taskId, new Set());
+      dtCountByTask.get(rec.taskId)!.add(rec.dtNumber);
+    }
     const dateOf = (rec: CostRecordItem): string | null => {
       if (groupMode.startsWith("release")) return releaseDateOf(rec);
       if (markSel) {
         const [listName, title] = markSel;
-        const hit = marksForRecord(rec).find((m) => m.title === title && (listName === "Услуги" ? m.listKind === "services" : (m.listName || "Перечень") === listName) && m.markDate);
-        return hit?.markDate ?? null;
+        const matches = (m: { title: string; listKind: string; listName: string }) =>
+          m.title === title && (listName === "Услуги" ? m.listKind === "services" : (m.listName || "Перечень") === listName);
+        const marks = marksForRecord(rec);
+        const dtMatch = (m: { dtNumber?: string }) => { const d = m.dtNumber ?? ""; return Boolean(d) && (d === rec.dtNumber || rec.dtNumber.endsWith(d) || d.endsWith(rec.dtNumber)); };
+        // priority 1: the mark dated specifically for this DT number
+        const own = marks.find((m) => matches(m) && dtMatch(m) && m.markDate);
+        if (own) return own.markDate ?? null;
+        // priority 2: the task-level (shared) mark date — only when the task has a single DT number
+        const dtCount = rec.taskId ? (dtCountByTask.get(rec.taskId)?.size ?? 0) : 0;
+        if (dtCount <= 1) {
+          const shared = marks.find((m) => matches(m) && !(m.dtNumber ?? "") && m.markDate);
+          return shared?.markDate ?? null;
+        }
+        return null;
       }
       return null;
     };
