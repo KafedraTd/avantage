@@ -643,9 +643,9 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
       )}
       {contractId && contractNumber && onContractChange && (
         <Popover.Root open={menu?.kind === "contract"} onOpenChange={(open) => setMenu((current) => open ? { kind: "contract" } : current?.kind === "contract" ? null : current)}>
-          <Popover.Trigger type="button" aria-label={`Договор: ${contractNumber}`} title={`Договор №${contractNumber}${contractDate ? ` от ${contractDate}` : ""}`} className={`-order-2 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-teal-700 bg-teal-600 px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-teal-500 ${cardButtonFocus}`}>
+          <Popover.Trigger type="button" aria-label={`Договор: ${contractNumber}`} title={`Договор №${contractNumber}${contractDate ? ` от ${contractDate.split("-").reverse().join(".")}` : ""}`} className={`-order-2 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-indigo-700 bg-indigo-600 px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-indigo-500 ${cardButtonFocus}`}>
             <FileSignature aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">№{contractNumber}{contractDate ? ` от ${contractDate}` : ""}</span>
+            <span className="truncate">№{contractNumber}{contractDate ? ` от ${contractDate.split("-").reverse().join(".")}` : ""}</span>
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Договор»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
@@ -656,16 +656,16 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
       )}
       {customsDeclarations.map((declaration, declarationIndex) => (
         <Popover.Root key={`${declaration.officeCode}/${declaration.date}/${declaration.number}-${declarationIndex}`} open={menu?.kind === "customs" && menu.index === declarationIndex} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs", index: declarationIndex } : current?.kind === "customs" && current.index === declarationIndex ? null : current)}>
-          <Popover.Trigger type="button" aria-label={declaration.internal ? `Внутренний номер ДТ: ${declaration.number}` : `Номер ДТ: ${declarationText(declaration)}`} className={declaration.internal
-            ? `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-amber-900 shadow-sm hover:bg-amber-100 ${cardButtonFocus}`
-            : `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
+          <Popover.Trigger type="button" aria-label={declaration.internal ? `Внутренний номер ДТ: ${declarationText(declaration)}` : `Номер ДТ: ${declarationText(declaration)}`} className={declaration.internal
+            ? `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-1.5 py-0 font-mono text-[13px] font-semibold leading-none text-amber-900 shadow-sm hover:bg-amber-100 ${cardButtonFocus}`
+            : `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-0 font-mono text-[13px] font-semibold leading-none text-slate-900 shadow-sm hover:bg-slate-100 ${cardButtonFocus}`}>
             {declaration.internal
               ? <PenLine aria-hidden className="size-4 shrink-0 text-amber-600" />
-              : declaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
+              : declaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-slate-500" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-slate-500" />}
             {declaration.internal
               ? <span className="inline-flex h-4 items-center rounded bg-amber-500 px-0.5 text-[10px] font-bold leading-none text-white">ВН</span>
-              : <span className="inline-flex h-4 items-center rounded bg-amber-300 px-0.5 text-[10px] font-bold leading-none text-slate-950">ДТ</span>}
-            <span className="truncate">{declaration.internal ? declaration.number : declarationText(declaration)}</span>
+              : <span className="inline-flex h-4 items-center rounded bg-slate-600 px-0.5 text-[10px] font-bold leading-none text-white">ДТ</span>}
+            <span className="truncate">{declarationText(declaration)}</span>
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Номер ДТ»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
