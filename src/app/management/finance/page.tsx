@@ -310,7 +310,7 @@ export default function ManagementFinancePage() {
     const markSel = groupMode.startsWith("m|") ? groupMode.split("|").slice(1) : null;
     // how many distinct DT numbers each task has (for the shared-mark fallback rule)
     const dtCountByTask = new Map<string, Set<string>>();
-    for (const rec of filteredRecords) {
+    for (const rec of records) {
       if (!rec.taskId) continue;
       if (!dtCountByTask.has(rec.taskId)) dtCountByTask.set(rec.taskId, new Set());
       dtCountByTask.get(rec.taskId)!.add(rec.dtNumber);
