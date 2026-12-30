@@ -627,6 +627,30 @@ model FinanceContract {
   @@map("finance_contracts")
 }
 
+model FinancePayroll {
+  id              String   @id @default(uuid()) @db.Uuid
+  executor        String   @default("")
+  employeeId      String?  @map("employee_id") @db.Uuid
+  employeeName    String   @default("") @map("employee_name")
+  month           Int      @default(1)
+  year            Int      @default(2026)
+  advancePaid     BigInt   @default(0) @map("advance_paid")
+  advancePaidDate String?  @map("advance_paid_date")
+  advanceAccrued  BigInt   @default(0) @map("advance_accrued")
+  advanceTax      BigInt   @default(0) @map("advance_tax")
+  salaryPaid      BigInt   @default(0) @map("salary_paid")
+  salaryPaidDate  String?  @map("salary_paid_date")
+  salaryAccrued   BigInt   @default(0) @map("salary_accrued")
+  salaryTax       BigInt   @default(0) @map("salary_tax")
+  note            String   @default("")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([year, month])
+  @@index([employeeName])
+  @@map("finance_payroll")
+}
+
 model FinanceExecutor {
   id        String   @id @default(uuid()) @db.Uuid
   name      String

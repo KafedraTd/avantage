@@ -8,6 +8,7 @@ import { Info, Download, ExternalLink, FileSpreadsheet, FileText, BarChart3, Kan
 import { AppShell } from "@/components/layout/app-shell";
 import { ChatPanel } from "@/components/chat-panel";
 import { FinanceCharts } from "@/components/finance-charts";
+import { PayrollTab } from "./payroll-tab";
 import { LoadingScreen } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -35,7 +36,7 @@ import {
   formatDateRu,
 } from "@/lib/finance";
 
-type TabKey = "cost" | "dictionaries";
+type TabKey = "cost" | "payroll" | "expenses" | "dictionaries";
 type DictTab = "counterparties" | "contracts" | "services" | "executors";
 type ViewMode = "kanban" | "table" | "charts";
 
@@ -745,6 +746,12 @@ export default function ManagementFinancePage() {
               <button type="button" onClick={() => setTab("cost")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "cost" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
                 Расчёт стоимости (ДТ)
               </button>
+              <button type="button" onClick={() => setTab("payroll")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "payroll" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                Зарплата сотрудникам
+              </button>
+              <button type="button" onClick={() => setTab("expenses")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "expenses" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                Расходы
+              </button>
               <button type="button" onClick={() => setTab("dictionaries")} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition", tab === "dictionaries" ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
                 Справочники
               </button>
@@ -770,6 +777,10 @@ export default function ManagementFinancePage() {
             <p className="font-semibold">Нет доступа к разделу «Финансы»</p>
             <p className="mt-1 text-amber-800">Раздел «Управление» открыт только для руководителей и администраторов компании.</p>
           </div>
+        ) : tab === "payroll" ? (
+          <PayrollTab executors={executors} employees={employees} />
+        ) : tab === "expenses" ? (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400 shadow-sm">Раздел «Расходы» в разработке — уточните требования</div>
         ) : tab === "cost" ? (
           <>
             {/* Director Finance Summary Bar (paid / unpaid) */}
@@ -851,10 +862,6 @@ export default function ManagementFinancePage() {
 
               <MultiFilter label="Все метки" title="Фильтр по меткам из перечней — можно выбрать несколько" options={markOptions.map((t) => ({ value: t, label: t }))} selected={markFilter} onChange={setMarkFilter} />
 
-              {viewMode === "table" && (
-                <GroupByDropdown value={groupMode} onChange={setGroupMode} tree={groupTree} />
-              )}
-
               <div className="flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5">
                 <button type="button" onClick={() => setViewMode("kanban")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "kanban" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
                   <Kanban className="h-3.5 w-3.5" /> Канбан
@@ -868,6 +875,9 @@ export default function ManagementFinancePage() {
                   </button>
                 )}
               </div>
+              {(viewMode === "table" || viewMode === "charts") && (
+                <GroupByDropdown value={groupMode} onChange={setGroupMode} tree={groupTree} />
+              )}
             </div>
 
             {viewMode === "charts" && canSeeProfitAndBkt ? (
