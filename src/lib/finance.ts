@@ -114,6 +114,7 @@ export type CostRecordItem = {
   clientManager: string;
   declarantName: string;
   declarantSuggestion?: string | null;
+  contractSuggestion?: string | null;
   declarantNote: string;
   contractId: string | null;
   contractNumber: string;

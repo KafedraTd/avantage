@@ -112,6 +112,7 @@ export default function ManagementFinancePage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
   const [markFilter, setMarkFilter] = useState<string[]>([]);
   const [customerFilter, setCustomerFilter] = useState<string[]>([]);
+  const [contractFilter, setContractFilter] = useState("");
   const [groupMode, setGroupMode] = useState<string>("none");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [executorFilter, setExecutorFilter] = useState<string[]>([]);
@@ -293,12 +294,13 @@ export default function ManagementFinancePage() {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
       if (executorFilter.length && !executorFilter.some((x) => executorMatches(r, x))) return false;
       if (customerFilter.length && !customerFilter.includes(r.customer)) return false;
+      if (contractFilter && r.contractNumber !== contractFilter) return false;
       if (markFilter.length && !markFilter.some((t) => marksForRecord(r).some((m) => m.title === t))) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [records, search, statusFilter, executorFilter, markFilter, customerFilter, contracts, executors]);
+  }, [records, search, statusFilter, executorFilter, markFilter, customerFilter, contractFilter, contracts, executors]);
 
   const totals = useMemo(() => sumFinanceSlices(filteredRecords), [filteredRecords]);
 
@@ -852,6 +854,11 @@ export default function ManagementFinancePage() {
                 <GroupByDropdown value={groupMode} onChange={setGroupMode} tree={groupTree} />
               )}
 
+              {contractFilter && (
+                <button type="button" onClick={() => setContractFilter("")} title="Сбросить фильтр по договору" className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100">
+                  Дог. {contractFilter} <span aria-hidden>×</span>
+                </button>
+              )}
               <div className="flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5">
                 <button type="button" onClick={() => setViewMode("kanban")} className={cn("flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium", viewMode === "kanban" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>
                   <Kanban className="h-3.5 w-3.5" /> Канбан
@@ -918,7 +925,7 @@ export default function ManagementFinancePage() {
                                 setDraggingId(null);
                                 setDropStage(null);
                               }}
-                              onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                              onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", contractId: rec.contractId || rec.contractSuggestion || null, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
                               className="cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-xs transition hover:border-blue-300 hover:shadow-md"
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -930,6 +937,7 @@ export default function ManagementFinancePage() {
                               <p className="mt-1 text-sm font-medium text-slate-800">{rec.customer || "Заказчик не указан"}</p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5">Тов.: {rec.goodsCount}</span>
+                                {rec.contractNumber && <button type="button" title="Показать только этот договор" onClick={(e) => { e.stopPropagation(); setContractFilter(rec.contractNumber); }} className="cursor-pointer rounded bg-teal-50 px-1.5 py-0.5 text-teal-700 underline decoration-dotted underline-offset-2 hover:bg-teal-100">Дог. {rec.contractNumber}</button>}
                                 {rec.invoiceNumber && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">Счёт №{rec.invoiceNumber}</span>}
                                 {rec.declarantName && <span className="rounded bg-slate-100 px-1.5 py-0.5">{rec.declarantName}</span>}
                                 {executorOf(rec) && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800" title={`Исполнитель по договору: ${executorOf(rec)}`}>{executorOf(rec)}</span>}
@@ -1028,7 +1036,7 @@ export default function ManagementFinancePage() {
                       return (
                         <tr
                           key={rec.id}
-                          onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                          onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", contractId: rec.contractId || rec.contractSuggestion || null, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
                           className={cn("cursor-pointer transition hover:bg-blue-50/40", selectedIds.has(rec.id) && "bg-blue-50/70")}
                         >
                           <td className="px-3 py-2.5 font-mono font-medium text-slate-900">{rec.dtNumber || "—"}</td>
@@ -1036,7 +1044,7 @@ export default function ManagementFinancePage() {
                           <td className="px-3 py-2.5 text-center">{rec.goodsCount}</td>
                           <td className="px-3 py-2.5 text-slate-600">{rec.declarantName || "—"}</td>
                           <td className="px-3 py-2.5 text-slate-600">
-                            {rec.contractNumber ? `Дог. ${rec.contractNumber}` : ""}
+                            {rec.contractNumber ? <button type="button" title="Показать только этот договор" onClick={() => setContractFilter(rec.contractNumber)} className="cursor-pointer text-blue-700 underline decoration-dotted underline-offset-2 hover:text-blue-900">Дог. {rec.contractNumber}</button> : ""}
                             {rec.invoiceNumber ? ` · Сч. ${rec.invoiceNumber}` : ""}
                           </td>
                           <td className="px-3 py-2.5 text-right font-semibold">{formatMoney(rec.totalRub)}</td>

@@ -285,7 +285,7 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [linkQuery, setLinkQuery] = useState("");
   const [linkCandidates, setLinkCandidates] = useState<{ id: string; title: string; project_id: string; project_name: string; project_color: string; column_title: string }[]>([]);
   const [linkLoading, setLinkLoading] = useState(false);
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[]; dtNumber?: string }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean; customer_name?: string } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[]; dtNumber?: string }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean; customer_name?: string; contract_id?: string | null; contract_number?: string; contract_date?: string | null } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
@@ -1183,6 +1183,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
                     onCustomsDeclarationChange={async (values: CustomsDeclaration[], base: CustomsDeclaration[]) => { await patchTaskInfo({ customsDeclarations: values, customsDeclarationsBase: base }); }}
                     customerName={taskInfo.customer_name ?? ""}
                     onCustomerChange={async (name) => { await patchTaskInfo({ customerName: name }); }}
+                    contractId={taskInfo.contract_id ?? null}
+                    contractNumber={taskInfo.contract_number ?? ""}
+                    contractDate={taskInfo.contract_date ?? null}
+                    onContractChange={async (id) => { await patchTaskInfo({ contractId: id }); }}
                     assignedIds={[...(taskInfo.sticker_ids ?? []), ...(taskInfo.assignee_ids ?? []).map((id) => `assignee:${id}`), ...(taskInfo.priority ? [`priority:${taskInfo.priority}`] : [])]}
                     onChange={async (group, sticker, assigned) => {
                       if (group.id === "assignee") {

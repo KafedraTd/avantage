@@ -82,7 +82,7 @@ export async function GET() {
     });
     const taskIds = [...new Set(records.map((r) => r.taskId).filter((id): id is string => Boolean(id)))];
     const marks = taskIds.length ? await prisma.taskMilestoneMark.findMany({ where: { taskId: { in: taskIds } } }) : [];
-    const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, createdAt: true, title: true, roleAssignments: true } }) : [];
+    const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, createdAt: true, title: true, roleAssignments: true, contractId: true, contractNumber: true, contractDate: true } }) : [];
     const taskById = new Map(tasks.map((t) => [t.id, t]));
     const marksByTask = new Map<string, typeof marks>();
     for (const mark of marks) {
@@ -136,6 +136,7 @@ export async function GET() {
         }
         return scoped.get("") || null;
       })(),
+      contractSuggestion: r.taskId ? (taskById.get(r.taskId)?.contractId ?? null) : null,
       taskMarks: (marksByTask.get(r.taskId ?? "") ?? []).map((m) => ({
         id: m.id,
         title: m.title,

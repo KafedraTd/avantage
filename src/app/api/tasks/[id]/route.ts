@@ -18,15 +18,14 @@ type Context = { params: Promise<{ id: string }> };
 type ReminderSchedule = Pick<Task, "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
 const date = isoDate.nullable().optional();
 const customsDeclarationSchema = z.object({
-  officeCode: z.string().regex(/^\d{8}$/).or(z.literal("")),
-  date: z.string().regex(/^\d{6}$/).or(z.literal("")),
+  officeCode: z.string().regex(/^\d{8}$/),
+  date: z.string().regex(/^\d{6}$/),
   number: z.string().trim().min(1).max(30),
   goodsCount: z.number().int().min(1).max(999),
   conditionalRelease: z.boolean().default(false),
   internal: z.boolean().default(false),
   services: z.array(z.object({ name: z.string().trim().min(1).max(255), cost: z.number().min(0).max(100000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() })).max(50).optional(),
 }).superRefine((value, ctx) => {
-  if (value.internal) return; // internal (pre-registration) numbers are arbitrary strings without office/date
   if (!/^\d{7}$/.test(value.number)) {
     ctx.addIssue({ code: "custom", message: "Номер ДТ — 7 цифр" });
     return;
@@ -67,6 +66,7 @@ const updateSchema = z.object({
   roleAssignments: z.array(z.object({ role: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(30), dtNumber: z.string().trim().max(60).optional() })).max(100).optional(),
   customsDeclarationsBase: z.array(customsDeclarationSchema).max(30).optional(),
   customerName: z.string().trim().max(255).nullable().optional(),
+  contractId: z.string().uuid().nullable().optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
   !(input.assigneeId !== undefined && input.assigneeIds !== undefined) &&
   (input.dueStartDate === undefined || (input.dueDate !== undefined && (!input.dueStartDate || Boolean(input.dueDate && input.dueStartDate <= input.dueDate)))),
@@ -179,6 +179,9 @@ export async function PATCH(request: Request, { params }: Context) {
       position?: number;
       customsDeclaration?: Prisma.InputJsonValue | typeof Prisma.JsonNull;
       customerName?: string;
+      contractId?: string | null;
+      contractNumber?: string;
+      contractDate?: string | null;
     } = {};
     if (input.title !== undefined) data.title = input.title;
     if (input.description !== undefined) data.description = input.description || null;
@@ -237,6 +240,19 @@ export async function PATCH(request: Request, { params }: Context) {
         const oldDt = fmtDt(storedList[i]);
         const newDt = fmtDt(merged[i]);
         if (oldDt !== newDt && before.internal) declarationRenames.push({ oldDt, newDt });
+      }
+    }
+    if (input.contractId !== undefined) {
+      if (input.contractId) {
+        const contract = await prisma.financeContract.findUnique({ where: { id: input.contractId }, select: { contractNumber: true, contractDate: true } });
+        if (!contract) return badRequest("Договор не найден");
+        data.contractId = input.contractId;
+        data.contractNumber = contract.contractNumber;
+        data.contractDate = contract.contractDate;
+      } else {
+        data.contractId = null;
+        data.contractNumber = "";
+        data.contractDate = null;
       }
     }
     if (input.customerName !== undefined) {

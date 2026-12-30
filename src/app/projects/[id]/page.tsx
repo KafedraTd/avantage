@@ -412,7 +412,7 @@ export default function ProjectBoardPage() {
     }
   }
 
-  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[]; customsDeclarationsBase: CustomsDeclaration[] } | { columnTimeHidden: boolean } | { customerName: string | null }) {
+  async function patchTaskSticker(taskId: string, patch: { deadline: DeadlineValue } | { assigneeIds: string[] } | { priority: Priority | null } | { customsDeclarations: CustomsDeclaration[]; customsDeclarationsBase: CustomsDeclaration[] } | { columnTimeHidden: boolean } | { customerName: string | null } | { contractId: string | null }) {
     const response = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -422,7 +422,7 @@ export default function ProjectBoardPage() {
     const updated = "deadline" in patch ? {
       due_start_date: task.due_start_date, due_date: task.due_date, due_time: task.due_time,
       due_start_time: task.due_start_time, due_time_zone: task.due_time_zone, reminder_minutes: task.reminder_minutes,
-    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : "customsDeclarations" in patch ? { customs_declaration: task.customs_declaration } : "customerName" in patch ? { customer_name: task.customer_name } : { priority: task.priority };
+    } : "assigneeIds" in patch ? { assignee_id: task.assignee_id, assignee_ids: task.assignee_ids } : "customsDeclarations" in patch ? { customs_declaration: task.customs_declaration } : "customerName" in patch ? { customer_name: task.customer_name } : "contractId" in patch ? { contract_id: task.contract_id, contract_number: task.contract_number, contract_date: task.contract_date } : { priority: task.priority };
     setTasks((current) => current.map((item) => item.id === taskId ? { ...item, ...updated } : item));
   }
 
@@ -1138,6 +1138,10 @@ export default function ProjectBoardPage() {
                                 onCustomsDeclarationChange={(values, base) => patchTaskSticker(task.id, { customsDeclarations: values, customsDeclarationsBase: base })}
                                 customerName={task.customer_name ?? ""}
                                 onCustomerChange={(name) => patchTaskSticker(task.id, { customerName: name })}
+                                contractId={task.contract_id ?? null}
+                                contractNumber={task.contract_number ?? ""}
+                                contractDate={task.contract_date ?? null}
+                                onContractChange={(id) => patchTaskSticker(task.id, { contractId: id })}
                                 assignedIds={assignedStickerIds}
                                 onChange={(group, sticker, assigned) => {
                                   if (group.id === "assignee") {

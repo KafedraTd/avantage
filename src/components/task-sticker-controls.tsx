@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, PenLine, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
+import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, FileSignature, PenLine, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOnlineUsers } from "@/lib/presence";
 import { DeadlinePanel } from "@/components/deadline-picker";
@@ -244,8 +244,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   const initialOffice = value ? customsOfficeByCode(value.officeCode) : undefined;
   const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
   const [internal, setInternal] = useState(Boolean(value?.internal));
-  const [internalNumber, setInternalNumber] = useState(value?.internal ? value.number : "");
-  const [declarationInput, setDeclarationInput] = useState(value && !value.internal ? `${value.officeCode}/${value.date}/${value.number}` : "");
+  const [declarationInput, setDeclarationInput] = useState(value ? `${value.officeCode}/${value.date}/${value.number}` : "");
   const [goodsInputValue, setGoodsInputValue] = useState(value ? String(value.goodsCount) : "");
   const [services, setServices] = useState<{ name: string; cost: string }[]>((value?.services ?? []).map((sv) => ({ name: sv.name, cost: sv.cost ? String(sv.cost).replace(".", ",") : "" })));
   const [serviceDirectory, setServiceDirectory] = useState<{ id: string; name: string; price: number }[]>([]);
@@ -310,16 +309,12 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
 
   async function save() {
     if (goodsCount === null) return setError("Количество товаров должно быть от 1 до 999");
-    if (internal && !internalNumber.trim()) return setError("Введите внутренний номер ДТ");
-    if (!internal && !parsed) return setError("Введите номер в формате xxxxxxxx/ddmmyy/nnnnnnn");
+    if (!parsed) return setError("Введите номер в формате xxxxxxxx/ddmmyy/nnnnnnn");
     setPending(true);
     setError("");
     try {
-      const base = internal
-        ? { officeCode: "", date: "", number: internalNumber.trim() }
-        : parsed!;
       await onSave({
-        ...base,
+        ...parsed!,
         conditionalRelease: value?.conditionalRelease ?? false,
         internal,
         goodsCount,
@@ -370,19 +365,14 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       </button>
       <span className="ml-1 mr-auto text-xs text-slate-500">Внутр. номер</span>
     </div>
-    {!internal && <label className="mb-2 block text-xs font-medium text-slate-600">Таможенный орган
+    <label className="mb-2 block text-xs font-medium text-slate-600">Таможенный орган
       <Input value={officeQuery} onChange={(event) => setOfficeQuery(event.target.value)} placeholder="Код или название" className="mt-1 h-8" />
-    </label>}
-    {!internal && <div className="mb-3 max-h-32 overflow-y-auto rounded-lg border border-slate-200">
+    </label>
+    <div className="mb-3 max-h-32 overflow-y-auto rounded-lg border border-slate-200">
       {offices.map((office) => <button key={office.code} type="button" onClick={() => chooseOffice(office.code, office.name)} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs hover:bg-blue-50"><span className="font-mono font-semibold">{office.code}</span> <span>{office.name}</span></button>)}
       {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
-    </div>}
+    </div>
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_76px] gap-2">
-      {internal ? (
-      <label className="block text-xs font-medium text-slate-600">Внутренний номер ДТ
-        <Input value={internalNumber} onChange={(event) => setInternalNumber(event.target.value)} placeholder="Например, АГТД-10234" className="mt-1 h-9 font-mono text-sm" autoFocus />
-      </label>
-      ) : (
       <label className="block text-xs font-medium text-slate-600">Номер ДТ
         <Input value={declarationInput} onChange={(event) => changeDeclaration(event.target.value)} onPaste={(event) => {
           const text = event.clipboardData.getData("text").trim();
@@ -401,7 +391,6 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
           }
         }} placeholder="10802040/021226/1110000" className="mt-1 h-9 font-mono text-sm" />
       </label>
-      )}
       <label className="block text-xs font-medium text-slate-600">Товаров
         <Input ref={goodsInput} inputMode="numeric" value={goodsInputValue} onChange={(event) => setGoodsInputValue(event.target.value)} placeholder="999" className="mt-1 h-9 font-mono text-sm" />
       </label>
@@ -434,7 +423,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
         {!services.length && <p className="text-[11px] text-slate-400">Нет услуг — добавьте, если по ДТ были расходы</p>}
       </div>
     </div>
-    {internal && internalNumber.trim() ? <p className="mb-3 rounded-lg bg-amber-50 px-2 py-1.5 font-mono text-xs text-amber-800">внутр. {internalNumber.trim()} — {goodsCount ?? "…"}</p> : parsed && goodsCount !== null && !internal ? <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{declarationText({ ...parsed, goodsCount })}</p> : null}
+    {parsed && goodsCount !== null ? <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{internal ? "внутр. " : ""}{declarationText({ ...parsed, goodsCount })}</p> : null}
     {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}
     <div className="flex items-center justify-between gap-2">
       {value ? <button type="button" disabled={pending} onClick={() => void clear()} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Удалить номер</button> : <span />}
@@ -492,7 +481,7 @@ function AttachedSticker({ group, sticker, options, open, onOpenChange, onSettin
   );
 }
 
-type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean; customer?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number } | { kind: "column-time" } | { kind: "customer" };
+type OpenMenu = { kind: "add"; group?: string; deadline?: boolean; customs?: boolean; customer?: boolean; contract?: boolean } | { kind: "attached"; stickerId: string } | { kind: "deadline" } | { kind: "customs"; index: number } | { kind: "column-time" } | { kind: "customer" } | { kind: "contract" };
 
 export function formatColumnDuration(ms: number) {
   const totalMinutes = Math.max(0, Math.floor(ms / 60000));
@@ -512,9 +501,13 @@ function formatColumnDurationShort(ms: number) {
   return `${days}д ${hours % 24}ч`;
 }
 
-export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles, columnEnteredAt, archivedAt, columnTimeHidden = false, onColumnTimeVisibility, customerName = "", onCustomerChange }: Omit<StickerActions, "onChange"> & MemberDirectory & {
+export function TaskStickerControls({ groups, hidden, deadline, customsDeclarations = [], completed = false, onDeadlineChange, onCustomsDeclarationChange, onSettings, onChange, assignedIds, members, profilesById, onManageMembers, assigneeRoles, columnEnteredAt, archivedAt, columnTimeHidden = false, onColumnTimeVisibility, customerName = "", onCustomerChange, contractId = null, contractNumber = "", contractDate = null, onContractChange }: Omit<StickerActions, "onChange"> & MemberDirectory & {
   customerName?: string;
   onCustomerChange?: (name: string | null) => Promise<void>;
+  contractId?: string | null;
+  contractNumber?: string;
+  contractDate?: string | null;
+  onContractChange?: (id: string | null) => Promise<void>;
   groups: CardStickerGroup[];
   hidden: string[];
   deadline: DeadlineValue;
@@ -538,6 +531,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
   const newDeadline = menu?.kind === "add" && menu.deadline;
   const newCustoms = menu?.kind === "add" && menu.customs;
   const newCustomer = menu?.kind === "add" && menu.customer;
+  const newContract = menu?.kind === "add" && menu.contract;
 
   const [customerColor, setCustomerColor] = useState<string | null>(null);
   useEffect(() => {
@@ -635,7 +629,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
     <div className="contents" onClick={(event) => event.stopPropagation()}>
       {customerName && onCustomerChange && (
         <Popover.Root open={menu?.kind === "customer"} onOpenChange={(open) => setMenu((current) => open ? { kind: "customer" } : current?.kind === "customer" ? null : current)}>
-          <Popover.Trigger type="button" aria-label={`Заказчик: ${customerName}`} title={`Заказчик: ${customerName}`} className={`-order-2 mb-1 flex h-6 items-center gap-1 rounded-lg border border-indigo-700 bg-indigo-600 px-1.5 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm hover:bg-indigo-500 ${cardButtonFocus}`}>
+          <Popover.Trigger type="button" aria-label={`Заказчик: ${customerName}`} title={`Заказчик: ${customerName}`} className={`-order-3 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-indigo-700 bg-indigo-600 px-1.5 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm hover:bg-indigo-500 ${cardButtonFocus}`}>
             <Building2 aria-hidden className="size-3.5 shrink-0 text-indigo-200" />
             {customerColor && <span aria-hidden className="size-3 shrink-0 rounded-full border border-white/60" style={{ backgroundColor: customerColor }} />}
             <span className="max-w-[180px] truncate">{customerName}</span>
@@ -643,6 +637,19 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Заказчик»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
               <CustomerEditor value={customerName} onSave={async (name) => { await onCustomerChange(name); setMenu(null); }} onClose={() => setMenu(null)} />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+      {contractId && contractNumber && onContractChange && (
+        <Popover.Root open={menu?.kind === "contract"} onOpenChange={(open) => setMenu((current) => open ? { kind: "contract" } : current?.kind === "contract" ? null : current)}>
+          <Popover.Trigger type="button" aria-label={`Договор: ${contractNumber}`} title={`Договор №${contractNumber}${contractDate ? ` от ${contractDate}` : ""}`} className={`-order-2 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-teal-700 bg-teal-600 px-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-teal-500 ${cardButtonFocus}`}>
+            <FileSignature aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">№{contractNumber}{contractDate ? ` от ${contractDate}` : ""}</span>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content aria-label="Стикер «Договор»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>
+              <ContractEditor contractId={contractId} customerName={customerName} onSave={async (id) => { await onContractChange(id); setMenu(null); }} onClose={() => setMenu(null)} />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
@@ -733,7 +740,7 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
         <Popover.Portal>
           <Popover.Content
             data-testid={addGroup || newDeadline ? undefined : "stickers-menu"}
-            aria-label={newCustoms ? "Стикер «Номер ДТ»" : newDeadline ? "Стикер «Дедлайн»" : addGroup ? `Стикеры «${addGroup.name}»` : "Прикрепить стикер"}
+            aria-label={newContract ? "Стикер «Договор»" : newCustoms ? "Стикер «Номер ДТ»" : newDeadline ? "Стикер «Дедлайн»" : addGroup ? `Стикеры «${addGroup.name}»` : "Прикрепить стикер"}
             className={newDeadline || newCustoms || newCustomer ? `${popupClass} w-max` : addGroup ? (addGroup.id === "assignee" ? assigneePopupClass : groupPopupClass) : `${popupClass} w-fit min-w-[min(190px,calc(100vw-20px))]`}
             sideOffset={6}
             align="start"
@@ -743,7 +750,9 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
               skipAddFocus.current = false;
             }}
           >
-            {newCustoms ? (
+            {newContract ? (
+              <ContractEditor contractId={null} customerName={customerName} onSave={async (id) => { if (onContractChange) await onContractChange(id); setMenu(null); }} onClose={() => setMenu(null)} />
+            ) : newCustoms ? (
               <CustomsDeclarationEditor value={null} onSave={(value) => saveDeclarationAt(null, value)} onClose={() => setMenu((current) => current?.kind === "add" && current.customs ? null : current)} />
             ) : newCustomer && onCustomerChange ? (
               <CustomerEditor value={customerName} onSave={async (name) => { await onCustomerChange(name); setMenu(null); }} onClose={() => setMenu(null)} />
@@ -752,6 +761,10 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
             ) : addGroup ? groupActions(addGroup) : (
               <div>
                 <p className="px-3 pt-1 pb-2 font-semibold">Прикрепить стикер</p>
+                {onContractChange && !contractId && <button type="button" className={groupRowClass} onClick={() => setMenu({ kind: "add", contract: true })}>
+                  <FileSignature aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
+                  Договор
+                </button>}
                 <button type="button" className={groupRowClass} onClick={() => setMenu({ kind: "add", customs: true })}>
                   <ScrollText aria-hidden className="size-4 shrink-0 text-slate-500 group-hover/sticker-row:text-white" />
                   Номер ДТ
@@ -842,6 +855,46 @@ function CustomerEditor({ value, onSave, onClose }: { value: string; onSave: (na
       </div>
       <div className="mt-2 flex items-center justify-between gap-2">
         {value ? <button type="button" disabled={pending} onClick={() => { setPending(true); void onSave(null).finally(() => setPending(false)); }} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Открепить</button> : <span />}
+        <button type="button" onClick={onClose} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100">Закрыть</button>
+      </div>
+    </div>
+  );
+}
+
+
+function ContractEditor({ contractId, customerName, onSave, onClose }: { contractId: string | null; customerName: string; onSave: (id: string | null) => Promise<void>; onClose: () => void }) {
+  const [contracts, setContracts] = useState<{ id: string; contractNumber: string; contractDate: string | null; customer: string }[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const url = customerName ? `/api/contracts?customer=${encodeURIComponent(customerName)}` : "/api/contracts";
+    fetch(url, { cache: "no-store" }).then(async (r) => r.ok ? await r.json() as { contracts?: { id: string; contractNumber: string; contractDate: string | null; customer: string }[] } : {}).then((d) => {
+      if (!cancelled) { setContracts(d.contracts ?? []); setLoaded(true); }
+    }).catch(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [customerName]);
+
+  const filtered = contracts.filter((c) => !query.trim() || c.contractNumber.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <div className="w-[300px] p-3" aria-busy={pending}>
+      <p className="mb-1 font-semibold">Договор</p>
+      <p className="mb-2 text-[11px] text-slate-500">Выбирается из справочника договоров (Финансы → Справочники){customerName ? ` — только договоры заказчика «${customerName}»` : ""}. Подставляется в карточку расчёта стоимости вместе со ставками.</p>
+      <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск по номеру" className="mb-2 h-8 text-xs" />
+      <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200">
+        {filtered.map((c) => (
+          <button key={c.id} type="button" disabled={pending} onClick={() => { setPending(true); void onSave(c.id).finally(() => setPending(false)); }} className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-blue-50">
+            <span className="min-w-0 flex-1 truncate">№{c.contractNumber}{c.contractDate ? ` от ${c.contractDate}` : ""}{!customerName && c.customer ? ` — ${c.customer}` : ""}{c.id === contractId ? " ✓" : ""}</span>
+          </button>
+        ))}
+        {loaded && !filtered.length && <p className="px-2 py-2 text-xs text-slate-500">Договоры не найдены{customerName ? " у этого заказчика" : ""} — добавьте их в Финансы → Справочники</p>}
+        {!loaded && <p className="px-2 py-2 text-xs text-slate-400">Загрузка…</p>}
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        {contractId ? <button type="button" disabled={pending} onClick={() => { setPending(true); void onSave(null).finally(() => setPending(false)); }} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Открепить</button> : <span />}
         <button type="button" onClick={onClose} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100">Закрыть</button>
       </div>
     </div>

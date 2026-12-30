@@ -314,6 +314,9 @@ model Task {
   reminderRevision Int      @default(0) @map("reminder_revision")
   customsDeclaration Json?  @map("customs_declaration")
   customerName     String  @default("") @map("customer_name")
+  contractId       String? @map("contract_id") @db.Uuid
+  contractNumber   String  @default("") @map("contract_number")
+  contractDate     String? @map("contract_date")
   roleAssignments Json @default("[]") @map("role_assignments")
   columnEnteredAt DateTime @default(now()) @map("column_entered_at")
   columnTimeHidden Boolean @default(false) @map("column_time_hidden")

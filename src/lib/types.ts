@@ -134,6 +134,9 @@ export type Task = {
   reminder_minutes: number | null;
   customs_declaration?: CustomsDeclaration | null;
   customer_name?: string;
+  contract_id?: string | null;
+  contract_number?: string;
+  contract_date?: string | null;
   assignee_id: string | null;
   assignee_ids?: string[];
   responsible_id: string | null;
