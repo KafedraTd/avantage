@@ -55,7 +55,7 @@ export async function GET(_request: Request, { params }: Context) {
       headers: {
         "Content-Type": mime,
         "Content-Length": String(bytes.length),
-        "Cache-Control": "private, max-age=60",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
