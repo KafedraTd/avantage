@@ -60,6 +60,8 @@ export function PayrollTab({ executors, employees }: {
   const [groupMode, setGroupMode] = useState("none");
   const [chartGran, setChartGran] = useState<"day" | "month" | "year">("month");
   const [chartSeries, setChartSeries] = useState<"all" | "paid" | "tax">("all");
+  const [chartFrom, setChartFrom] = useState("");
+  const [chartTo, setChartTo] = useState("");
 
   async function load() {
     const response = await fetch("/api/management/finance/payroll", { cache: "no-store" }).catch(() => null);
@@ -186,18 +188,18 @@ export function PayrollTab({ executors, employees }: {
 
   const tableRow = (r: PayrollRow) => (
     <tr key={r.id} className="cursor-pointer border-t border-slate-100 align-top hover:bg-blue-50/40" onClick={() => setEditing({ ...r })}>
-      <td className="max-w-[180px] px-2 py-2 text-slate-600"><span className="line-clamp-2">{r.executor || "—"}</span></td>
       <td className="max-w-[160px] px-2 py-2 font-medium text-slate-800"><span className="line-clamp-2">{r.employeeName}</span></td>
       <td className="px-2 py-2 text-slate-600">{MONTHS_RU[r.month - 1]}</td>
       <td className="px-2 py-2 text-center text-slate-600">{r.year}</td>
-      <td className="px-2 py-2 text-right">{formatMoney(r.advancePaid)}</td>
-      <td className="px-2 py-2 text-slate-600">{fmtDate(r.advancePaidDate)}</td>
       <td className="px-2 py-2 text-right text-slate-600">{formatMoney(r.advanceAccrued)}</td>
       <td className="px-2 py-2 text-right text-slate-500">{formatMoney(r.advanceTax)}</td>
-      <td className="px-2 py-2 text-right">{formatMoney(r.salaryPaid)}</td>
-      <td className="px-2 py-2 text-slate-600">{fmtDate(r.salaryPaidDate)}</td>
+      <td className="px-2 py-2 text-right">{formatMoney(r.advancePaid)}</td>
+      <td className="px-2 py-2 text-slate-600">{fmtDate(r.advancePaidDate)}</td>
+      <td className="max-w-[180px] px-2 py-2 text-slate-600"><span className="line-clamp-2">{r.executor || "—"}</span></td>
       <td className="px-2 py-2 text-right text-slate-600">{formatMoney(r.salaryAccrued)}</td>
       <td className="px-2 py-2 text-right text-slate-500">{formatMoney(r.salaryTax)}</td>
+      <td className="px-2 py-2 text-right">{formatMoney(r.salaryPaid)}</td>
+      <td className="px-2 py-2 text-slate-600">{fmtDate(r.salaryPaidDate)}</td>
       <td className="px-2 py-2 text-right font-semibold text-slate-900">{formatMoney(r.totalPaid)}</td>
       <td className="max-w-[160px] px-2 py-2 text-slate-500"><span className="line-clamp-2">{r.note || ""}</span></td>
       <td className="px-2 py-2 text-right">
@@ -208,18 +210,18 @@ export function PayrollTab({ executors, employees }: {
 
   const tableHead = (
     <tr className="text-left text-[10px] uppercase tracking-wide text-slate-400">
-      <th className="px-2 py-2">Компания</th>
       <th className="px-2 py-2">Сотрудник</th>
       <th className="px-2 py-2">Месяц</th>
       <th className="px-2 py-2 text-center">Год</th>
-      <th className="px-2 py-2 text-right">Аванс на карту</th>
-      <th className="px-2 py-2">Дата аванса</th>
       <th className="px-2 py-2 text-right">Аванс начисл.</th>
       <th className="px-2 py-2 text-right">НДФЛ аванс</th>
-      <th className="px-2 py-2 text-right">Остаток на карту</th>
-      <th className="px-2 py-2">Дата остатка</th>
+      <th className="px-2 py-2 text-right">Аванс на карту</th>
+      <th className="px-2 py-2">Дата аванса</th>
+      <th className="px-2 py-2">Компания</th>
       <th className="px-2 py-2 text-right">Остаток начисл.</th>
       <th className="px-2 py-2 text-right">НДФЛ остаток</th>
+      <th className="px-2 py-2 text-right">Остаток на карту</th>
+      <th className="px-2 py-2">Дата остатка</th>
       <th className="px-2 py-2 text-right">Итого переведено</th>
       <th className="px-2 py-2">Примечание</th>
       <th className="px-2 py-2" />
@@ -234,15 +236,21 @@ export function PayrollTab({ executors, employees }: {
     return key;
   };
   const chartData = useMemo(() => {
+    const inRange = (d: string | null): boolean => {
+      if (!d) return true;
+      if (chartFrom && d < chartFrom) return false;
+      if (chartTo && d > chartTo) return false;
+      return true;
+    };
     const map = new Map<string, { paid: number; tax: number }>();
     for (const r of filtered) {
-      if (r.advancePaidDate) {
+      if (r.advancePaidDate && inRange(r.advancePaidDate)) {
         const key = bucketOf(r.advancePaidDate);
         const cur = map.get(key) ?? { paid: 0, tax: 0 };
         cur.paid += r.advancePaid; cur.tax += r.advanceTax;
         map.set(key, cur);
       }
-      if (r.salaryPaidDate) {
+      if (r.salaryPaidDate && inRange(r.salaryPaidDate)) {
         const key = bucketOf(r.salaryPaidDate);
         const cur = map.get(key) ?? { paid: 0, tax: 0 };
         cur.paid += r.salaryPaid; cur.tax += r.salaryTax;
@@ -257,7 +265,7 @@ export function PayrollTab({ executors, employees }: {
       }
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filtered, chartGran]);
+  }, [filtered, chartGran, chartFrom, chartTo]);
   const chartMax = Math.max(1, ...chartData.map(([, v]) => chartSeries === "tax" ? v.tax : chartSeries === "paid" ? v.paid : v.paid + v.tax));
   const employeeChart = useMemo(() => {
     const map = new Map<string, { accrued: number; paid: number }>();
@@ -345,11 +353,9 @@ export function PayrollTab({ executors, employees }: {
             {filtered.length > 0 && (
               <tfoot>
                 <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold">
-                  <td colSpan={7} className="px-2 py-2 text-slate-500">Итого по выборке</td>
-                  <td className="px-2 py-2 text-right text-slate-700" title="НДФЛ с аванса + НДФЛ с остатка">{formatMoney(filtered.reduce((a, r) => a + r.advanceTax + r.salaryTax, 0))}</td>
-                  <td colSpan={4} className="px-2 py-2 text-right text-slate-500">НДФЛ всего</td>
-                  <td className="px-2 py-2 text-right text-emerald-800" title="Фактически переведено аванс + остаток">{formatMoney(filtered.reduce((a, r) => a + r.totalPaid, 0))}</td>
-                  <td colSpan={2} />
+                  <td colSpan={15} className="px-2 py-2 text-slate-700">
+                    Итого по выборке — Начислено: <b>{formatMoney(filtered.reduce((a, r) => a + r.advanceAccrued + r.salaryAccrued, 0))} ₽</b> · НДФЛ: <b>{formatMoney(filtered.reduce((a, r) => a + r.advanceTax + r.salaryTax, 0))} ₽</b> · Переведено: <b className="text-emerald-800">{formatMoney(filtered.reduce((a, r) => a + r.totalPaid, 0))} ₽</b>
+                  </td>
                 </tr>
               </tfoot>
             )}
@@ -393,6 +399,11 @@ export function PayrollTab({ executors, employees }: {
                 <button key={key} type="button" onClick={() => setChartSeries(key)} className={cn("cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium", chartSeries === key ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}>{label}</button>
               ))}
             </div>
+            <span className="flex items-center gap-1 text-xs text-slate-500">
+              Период <Input type="date" aria-label="Период диаграммы: с" value={chartFrom} onChange={(e) => setChartFrom(e.target.value)} className="h-8 w-[9.2rem] text-xs [&::-webkit-calendar-picker-indicator]:ml-[5px]" />
+              — <Input type="date" aria-label="Период диаграммы: по" value={chartTo} onChange={(e) => setChartTo(e.target.value)} className="h-8 w-[9.2rem] text-xs [&::-webkit-calendar-picker-indicator]:ml-[5px]" />
+              {(chartFrom || chartTo) && <button type="button" onClick={() => { setChartFrom(""); setChartTo(""); }} className="cursor-pointer text-slate-400 hover:text-slate-700">×</button>}
+            </span>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Выплаты и НДФЛ по датам перевода</p>
@@ -458,7 +469,7 @@ export function PayrollTab({ executors, employees }: {
                     const emp = employees.find((x) => x.id === v);
                     setEditing({ ...editing, employeeId: v === "__none" ? null : v, employeeName: emp?.fullName ?? editing.employeeName ?? "" });
                   }}>
-                    <SelectTrigger aria-label="Сотрудник" className="h-9"><SelectValue placeholder="— выбрать —" /></SelectTrigger>
+                    <SelectTrigger aria-label="Сотрудник" className="h-9 w-full overflow-hidden [&>span]:block [&>span]:truncate"><SelectValue placeholder="— выбрать —" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none">—</SelectItem>
                       {employees.map((e) => <SelectItem key={e.id} value={e.id}>{e.fullName}</SelectItem>)}

@@ -44,6 +44,8 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
   const [supplierFilter, setSupplierFilter] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
   const [groupMode, setGroupMode] = useState("none");
+  const [chartFrom, setChartFrom] = useState("");
+  const [chartTo, setChartTo] = useState("");
 
   async function load() {
     const response = await fetch("/api/management/finance/expenses", { cache: "no-store" }).catch(() => null);
@@ -135,8 +137,8 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
 
   const tableRow = (r: ExpenseRow) => (
     <tr key={r.id} className="cursor-pointer border-t border-slate-100 align-top hover:bg-blue-50/40" onClick={() => setEditing({ ...r })}>
-      <td className="px-2 py-2 text-right font-semibold text-slate-900">{formatMoney(r.amount)}</td>
       <td className="max-w-[220px] px-2 py-2 text-slate-700"><span className="line-clamp-2">{r.category}</span></td>
+      <td className="px-2 py-2 text-right font-semibold text-slate-900">{formatMoney(r.amount)}</td>
       <td className="max-w-[160px] px-2 py-2 text-slate-600"><span className="line-clamp-2">{r.invoice || "—"}</span></td>
       <td className="max-w-[200px] px-2 py-2 text-slate-600"><span className="line-clamp-2">{r.supplier || "—"}</span></td>
       <td className="px-2 py-2 text-slate-600">{fmtDate(r.dueDate)}</td>
@@ -151,8 +153,8 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
 
   const tableHead = (
     <tr className="text-left text-[10px] uppercase tracking-wide text-slate-400">
-      <th className="px-2 py-2 text-right">Сумма, руб.</th>
       <th className="px-2 py-2">Статья расходов</th>
+      <th className="px-2 py-2 text-right">Сумма, руб.</th>
       <th className="px-2 py-2">Вх. счёт</th>
       <th className="px-2 py-2">Поставщик</th>
       <th className="px-2 py-2">Срок оплаты</th>
@@ -170,11 +172,13 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
     for (const r of filtered) {
       const d = r.paymentDate ?? r.dueDate;
       if (!d) continue;
+      if (chartFrom && d < chartFrom) continue;
+      if (chartTo && d > chartTo) continue;
       const key = d.slice(0, 7);
       map.set(key, (map.get(key) ?? 0) + r.amount);
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filtered]);
+  }, [filtered, chartFrom, chartTo]);
   const chartMax = Math.max(1, ...chartData.map(([, v]) => v));
 
   const kanbanColumns = useMemo(() => {
@@ -247,9 +251,8 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
             </tbody>
             {filtered.length > 0 && (
               <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
-                  <td className="px-2 py-2 text-right">{formatMoney(totalFiltered)}</td>
-                  <td colSpan={8} className="px-2 py-2 text-slate-500">Итого по выборке</td>
+                <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold">
+                  <td colSpan={9} className="px-2 py-2 text-slate-700">Итого по выборке: <b>{formatMoney(totalFiltered)} ₽</b></td>
                 </tr>
               </tfoot>
             )}
@@ -282,7 +285,14 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
 
       {viewMode === "charts" && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Расходы по месяцам (дата платежа)</p>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Расходы по месяцам (дата платежа)</p>
+            <span className="flex items-center gap-1 text-xs text-slate-500">
+              Период <Input type="date" aria-label="Период диаграммы: с" value={chartFrom} onChange={(e) => setChartFrom(e.target.value)} className="h-8 w-[9.2rem] text-xs [&::-webkit-calendar-picker-indicator]:ml-[5px]" />
+              — <Input type="date" aria-label="Период диаграммы: по" value={chartTo} onChange={(e) => setChartTo(e.target.value)} className="h-8 w-[9.2rem] text-xs [&::-webkit-calendar-picker-indicator]:ml-[5px]" />
+              {(chartFrom || chartTo) && <button type="button" onClick={() => { setChartFrom(""); setChartTo(""); }} className="cursor-pointer text-slate-400 hover:text-slate-700">×</button>}
+            </span>
+          </div>
           <div className="flex h-48 items-end gap-2 overflow-x-auto">
             {chartData.map(([key, value]) => (
               <div key={key} className="flex w-16 shrink-0 flex-col items-center gap-1">
@@ -302,21 +312,29 @@ export function ExpensesTab({ counterparties }: { counterparties: { id: string; 
           {editing && (
             <div className="space-y-3 text-sm">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div><Label>Сумма, руб.</Label><MoneyInput value={editing.amount ?? 0} onChange={(v) => setEditing({ ...editing, amount: v })} /></div>
                 <div>
                   <Label>Статья расходов</Label>
-                  <Input list="expense-categories" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} placeholder="Например, Расходы по ДТ" />
-                  <datalist id="expense-categories">
-                    {categoryOptions.map((c) => <option key={c} value={c} />)}
-                  </datalist>
+                  <Select value={editing.category || "__none"} onValueChange={(v) => setEditing({ ...editing, category: v === "__none" ? "" : v })}>
+                    <SelectTrigger aria-label="Статья расходов" className="h-9 w-full overflow-hidden [&>span]:block [&>span]:truncate"><SelectValue placeholder="— выбрать —" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none">—</SelectItem>
+                      {categoryOptions.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Input value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} placeholder="или введите новую статью" className="mt-1 h-8 text-xs" />
                 </div>
+                <div><Label>Сумма, руб.</Label><MoneyInput value={editing.amount ?? 0} onChange={(v) => setEditing({ ...editing, amount: v })} /></div>
                 <div><Label>Вх. счёт (номер и дата)</Label><Input value={editing.invoice ?? ""} onChange={(e) => setEditing({ ...editing, invoice: e.target.value })} placeholder="398 от 30.12.2025" /></div>
                 <div>
                   <Label>Поставщик услуг</Label>
-                  <Input list="expense-suppliers" value={editing.supplier ?? ""} onChange={(e) => setEditing({ ...editing, supplier: e.target.value })} placeholder="Контрагент" />
-                  <datalist id="expense-suppliers">
-                    {counterparties.map((c) => <option key={c.id} value={c.name} />)}
-                  </datalist>
+                  <Select value={editing.supplier || "__none"} onValueChange={(v) => setEditing({ ...editing, supplier: v === "__none" ? "" : v })}>
+                    <SelectTrigger aria-label="Поставщик услуг" className="h-9 w-full overflow-hidden [&>span]:block [&>span]:truncate"><SelectValue placeholder="— выбрать —" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none">—</SelectItem>
+                      {counterparties.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}
+                      {editing.supplier && !counterparties.some((c) => c.name === editing.supplier) && <SelectItem value={editing.supplier}>{editing.supplier}</SelectItem>}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div><Label>Срок оплаты счёта</Label><Input type="date" value={editing.dueDate ?? ""} onChange={(e) => setEditing({ ...editing, dueDate: e.target.value || null })} className="h-9" /></div>
                 <div><Label>Дата платежа</Label><Input type="date" value={editing.paymentDate ?? ""} onChange={(e) => setEditing({ ...editing, paymentDate: e.target.value || null })} className="h-9" /></div>
