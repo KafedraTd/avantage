@@ -47,13 +47,12 @@ export async function GET(request: Request) {
         select: { userId: true, createdAt: true },
         take: 5000,
       }),
-      prisma.$queryRaw<{ actor_id: string; created_at: Date }[]>`
-        SELECT actor_id, created_at FROM activity_events
+      prisma.$queryRaw<{ actor_id: string; action: string; created_at: Date }[]>`
+        SELECT actor_id, action, created_at FROM activity_events
         WHERE actor_id::text = ANY(${userIds})
           AND created_at >= ${from} AND created_at <= ${to}
-          AND action <> 'comment'
         LIMIT 5000
-      `.catch(() => [] as { actor_id: string; created_at: Date }[]),
+      `.catch(() => [] as { actor_id: string; action: string; created_at: Date }[]),
     ]);
 
     const eventsByUser = new Map<string, { action: ActivityAction; at: string }[]>();
@@ -64,7 +63,25 @@ export async function GET(request: Request) {
     };
     for (const s of sessions) push(s.userId, "signin", s.createdAt);
     for (const c of comments) push(c.userId, "comment", c.createdAt);
-    for (const a of activities) push(a.actor_id, "task", a.created_at);
+    // A chat message is recorded both as a comment row and as an activity event —
+    // count it once: skip the activity copy when the surviving comment exists within 2s,
+    // but keep it when the message was deleted so the worktime history is preserved.
+    const commentBuckets = new Map<string, Set<number>>();
+    for (const c of comments) {
+      const key = c.userId;
+      if (!commentBuckets.has(key)) commentBuckets.set(key, new Set());
+      const bucket = Math.floor(c.createdAt.getTime() / 2000);
+      commentBuckets.get(key)!.add(bucket).add(bucket - 1).add(bucket + 1);
+    }
+    for (const a of activities) {
+      if (a.action === "comment") {
+        const bucket = Math.floor(a.created_at.getTime() / 2000);
+        if (commentBuckets.get(a.actor_id)?.has(bucket)) continue;
+        push(a.actor_id, "comment", a.created_at);
+      } else {
+        push(a.actor_id, "task", a.created_at);
+      }
+    }
 
     const truncated = sessions.length >= 5000 || comments.length >= 5000 || activities.length >= 5000;
     return NextResponse.json({
