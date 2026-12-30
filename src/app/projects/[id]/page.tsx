@@ -16,7 +16,7 @@ import { ImageLightbox } from "@/components/image-lightbox";
 import { LoadingScreen } from "@/components/loading-screen";
 import { StickerChip, StickerIcon, StickerIconPicker } from "@/components/sticker-icon";
 import { AssigneeAvatar, TaskStickerControls, type CardStickerGroup } from "@/components/task-sticker-controls";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -869,7 +869,7 @@ export default function ProjectBoardPage() {
               {members.slice(0, 5).map((member) => {
                 const profile = profilesById.get(member.user_id);
                 const name = profile?.full_name || profile?.email || "Участник";
-                return <span key={member.user_id} title={name} className={cn("inline-flex rounded-full", onlineUsers.has(member.user_id) && "ring-2 ring-emerald-500 ring-offset-1")}><Avatar className="border-2 border-white"><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar></span>;
+                return <span key={member.user_id} title={name} className={cn("inline-flex rounded-full", onlineUsers.has(member.user_id) && "ring-2 ring-emerald-500 ring-offset-1")}><Avatar className="border-2 border-white"><AvatarImage src={`/api/users/${member.user_id}/avatar`} alt="" /><AvatarFallback>{initials(name, profile?.email)}</AvatarFallback></Avatar></span>;
               })}
             </button>
             <Button variant="outline" size="sm" onClick={() => { setChatTarget(null); setChatListOpen(true); }}><MessageSquare className="h-4 w-4" /> Чаты</Button>

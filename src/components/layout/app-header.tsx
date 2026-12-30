@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckSquare, LogOut } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import type { Profile } from "@/lib/types";
 import { initials } from "@/lib/utils";
@@ -31,6 +31,7 @@ export function AppHeader({ user }: { user: Profile | null }) {
             <p className="text-xs text-slate-500">{user?.email}</p>
           </div>
           <Avatar>
+            {user?.id && <AvatarImage src={`/api/users/${user.id}/avatar`} alt="" />}
             <AvatarFallback>{initials(displayName, user?.email)}</AvatarFallback>
           </Avatar>
           <Button variant="ghost" size="icon" onClick={signOut} title="Выйти">

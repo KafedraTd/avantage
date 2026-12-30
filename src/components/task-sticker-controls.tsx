@@ -54,10 +54,16 @@ export function AssigneeAvatar({ userId, profile, className }: { userId: string;
     <span
       aria-hidden
       title={`${name}${online ? " — онлайн" : ""}`}
-      className={cn("grid size-6 shrink-0 place-items-center rounded-full border border-white text-[10px] font-semibold leading-none text-white shadow-sm", online && "ring-2 ring-emerald-500", className)}
+      className={cn("relative grid size-6 shrink-0 place-items-center overflow-hidden rounded-full border border-white text-[10px] font-semibold leading-none text-white shadow-sm", online && "ring-2 ring-emerald-500", className)}
       style={{ backgroundColor: assigneeColor(userId) }}
     >
       {initials(profile?.full_name, profile?.email) || name.slice(0, 1).toUpperCase()}
+      <img
+        src={`/api/users/${userId}/avatar`}
+        alt=""
+        className="absolute inset-0 h-full w-full rounded-full object-cover"
+        onError={(e) => { e.currentTarget.style.display = "none"; }}
+      />
     </span>
   );
 }

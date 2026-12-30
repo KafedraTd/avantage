@@ -8,7 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, BookOpen, Building2, CalendarDays, ChevronRight, Folder, FolderKanban, FolderPlus, ListTodo, LogOut, MessageSquare, Newspaper, Pencil, Plus, UserRound, Wallet, FolderOutput, Trash2} from "lucide-react";
 import { DeadlineReminders } from "@/components/deadline-reminders";
 import { NotificationsBell } from "@/components/notifications-bell";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -289,6 +289,7 @@ export function AppShell({ user, children, activeProjectId }: { user: Profile | 
         <div className="border-b border-slate-200 p-4">
           <Link href="/profile" title={collapsed ? `Мой профиль — ${displayName}` : undefined} className={cn("flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-slate-100", collapsed && "justify-center p-1")}>
             <Avatar className="h-9 w-9 bg-amber-500 text-slate-950">
+              {user?.id && <AvatarImage src={`/api/users/${user.id}/avatar`} alt="" />}
               <AvatarFallback>{initials(displayName, user?.email)}</AvatarFallback>
             </Avatar>
             {!collapsed && <div className="min-w-0">

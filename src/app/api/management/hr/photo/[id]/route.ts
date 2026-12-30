@@ -23,6 +23,14 @@ export async function GET(_request: Request, { params }: Context) {
     const user = await requireUser();
     if (isResponse(user)) return user;
     if (!(await requireManagementAccess(user.id))) return badRequest("Нет доступа к разделу управления", 403);
+    // HR photos are restricted to Владелец/Руководитель (company owner role counts as Владелец)
+    const [viewerEmployee, viewerMembership] = await Promise.all([
+      prisma.hrEmployee.findFirst({ where: { userId: user.id }, select: { position: true } }),
+      prisma.companyMember.findFirst({ where: { userId: user.id }, select: { role: true } }),
+    ]);
+    const viewerPosition = (viewerEmployee?.position ?? "").toLowerCase();
+    const privileged = viewerMembership?.role === "owner" || viewerPosition.includes("владелец") || viewerPosition.includes("руководитель");
+    if (!privileged) return badRequest("Фото сотрудников доступны только должностям Владелец и Руководитель", 403);
     const { id } = await params;
     if (!z.string().uuid().safeParse(id).success) return badRequest("Некорректный ID", 400);
 

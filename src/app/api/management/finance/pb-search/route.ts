@@ -104,13 +104,19 @@ export async function POST(request: Request) {
       matches: total,
     };
 
-    // Pull full company card for KPP + legal address
+    // Pull full company card for KPP + legal address + liquidation status
+    // (search rows carry sulst_name_ex only for legal entities; for sole proprietors
+    // the status is available only in the card as liquidated/pr_liq)
     const token = typeof row.token === "string" ? row.token : "";
-    if (token && !isIp) {
+    if (token) {
       const companyReq = (await pbPost("company-proc.json", { token, method: "get-request" })) as { id?: string; token?: string } | null;
       if (companyReq?.id) {
         const companyData = await pollCompany(companyReq.token ?? token, companyReq.id);
         const vyp = (companyData?.vyp ?? null) as Record<string, unknown> | null;
+        if (typeof companyData?.liquidated === "boolean") {
+          out.active = !companyData.liquidated;
+          out.statusText = companyData.liquidated ? "Прекратило деятельность" : (out.statusText || "Действующее");
+        }
         if (vyp) {
           if (vyp["КПП"]) out.kpp = String(vyp["КПП"]);
           const address = String(vyp["АдресРФ"] ?? vyp["Адрес"] ?? "").replace(/\s+/g, " ").trim();

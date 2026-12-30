@@ -73,6 +73,12 @@ export async function GET() {
     const roleByUserId = new Map(companyMembers.map((cm) => [cm.userId, cm.role]));
     const requesterRole = roleByUserId.get(user.id) ?? "member";
 
+    // HR photos are visible only to Владелец/Руководитель — strip photoPath for everyone else
+    const requesterEmployee = employees.find((e) => e.userId === user.id);
+    const requesterPosition = (requesterEmployee?.position ?? "").toLowerCase();
+    const photoPrivileged = requesterRole === "owner" || requesterPosition.includes("владелец") || requesterPosition.includes("руководитель");
+    const visibleEmployees = photoPrivileged ? employees : employees.map((e) => ({ ...e, photoPath: null }));
+
     // CRM users not yet having an employee card
     const linkedUserIds = new Set(employees.filter((e) => e.userId).map((e) => e.userId as string));
     const unlinkedUsers = [...new Map(members.map((m) => [m.user.id, m.user])).values()]
@@ -80,7 +86,7 @@ export async function GET() {
       .map((u) => ({ id: u.id, fullName: u.fullName || u.email, email: u.email }));
 
     return NextResponse.json({
-      employees: employees.map((e) => serializeEmployee({ ...e, companyRole: e.userId ? (roleByUserId.get(e.userId) ?? null) : null })),
+      employees: visibleEmployees.map((e) => serializeEmployee({ ...e, companyRole: e.userId ? (roleByUserId.get(e.userId) ?? null) : null })),
       requesterRole,
       directory,
       unlinkedUsers,
