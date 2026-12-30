@@ -781,10 +781,7 @@ function WorktimeTab() {
       .then(async (res) => {
         if (!res.ok || cancelled) return;
         const json = await res.json();
-        if (!cancelled) {
-          setData(json.employees ?? []);
-          setTruncated(Boolean(json.truncated));
-        }
+        if (!cancelled) setData(json.employees ?? []);
       })
       .finally(() => { if (!cancelled) setLoadingData(false); });
     return () => { cancelled = true; };
@@ -935,7 +932,10 @@ function WorklogChart() {
       .then(async (res) => {
         if (!res.ok || cancelled) return;
         const json = await res.json();
-        if (!cancelled) setData(json.employees ?? []);
+        if (!cancelled) {
+          setData(json.employees ?? []);
+          setTruncated(Boolean(json.truncated));
+        }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
