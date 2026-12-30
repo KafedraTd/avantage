@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     const userIds = employees.map((e) => e.userId).filter((v): v is string => Boolean(v));
     if (!userIds.length) return NextResponse.json({ employees: [], days: [] });
 
-    const [sessions, comments, activities] = await Promise.all([
+    const [sessions, comments, activities, commentActivities] = await Promise.all([
       prisma.session.findMany({
         where: { userId: { in: userIds }, createdAt: { gte: from, lte: to } },
         select: { userId: true, createdAt: true },
@@ -47,12 +47,20 @@ export async function GET(request: Request) {
         select: { userId: true, createdAt: true },
         take: 5000,
       }),
-      prisma.$queryRaw<{ actor_id: string; action: string; created_at: Date }[]>`
-        SELECT actor_id, action, created_at FROM activity_events
+      prisma.$queryRaw<{ actor_id: string; created_at: Date }[]>`
+        SELECT actor_id, created_at FROM activity_events
         WHERE actor_id::text = ANY(${userIds})
           AND created_at >= ${from} AND created_at <= ${to}
+          AND action <> 'comment'
         LIMIT 5000
-      `.catch(() => [] as { actor_id: string; action: string; created_at: Date }[]),
+      `.catch(() => [] as { actor_id: string; created_at: Date }[]),
+      prisma.$queryRaw<{ actor_id: string; created_at: Date }[]>`
+        SELECT actor_id, created_at FROM activity_events
+        WHERE actor_id::text = ANY(${userIds})
+          AND created_at >= ${from} AND created_at <= ${to}
+          AND action = 'comment'
+        LIMIT 5000
+      `.catch(() => [] as { actor_id: string; created_at: Date }[]),
     ]);
 
     const eventsByUser = new Map<string, { action: ActivityAction; at: string }[]>();
@@ -63,27 +71,38 @@ export async function GET(request: Request) {
     };
     for (const s of sessions) push(s.userId, "signin", s.createdAt);
     for (const c of comments) push(c.userId, "comment", c.createdAt);
-    // A chat message is recorded both as a comment row and as an activity event —
-    // count it once: skip the activity copy when the surviving comment exists within 2s,
-    // but keep it when the message was deleted so the worktime history is preserved.
-    const commentBuckets = new Map<string, Set<number>>();
+    for (const a of activities) push(a.actor_id, "task", a.created_at);
+    // A chat message is recorded both as a comment row and as an activity event.
+    // Greedily match each activity copy to the nearest unmatched surviving comment
+    // within 2s: matched pairs count once, unmatched activity copies are deleted
+    // messages and stay in the worktime history.
+    const survivingByUser = new Map<string, number[]>();
     for (const c of comments) {
-      const key = c.userId;
-      if (!commentBuckets.has(key)) commentBuckets.set(key, new Set());
-      const bucket = Math.floor(c.createdAt.getTime() / 2000);
-      commentBuckets.get(key)!.add(bucket).add(bucket - 1).add(bucket + 1);
+      const list = survivingByUser.get(c.userId) ?? [];
+      list.push(c.createdAt.getTime());
+      survivingByUser.set(c.userId, list);
     }
-    for (const a of activities) {
-      if (a.action === "comment") {
-        const bucket = Math.floor(a.created_at.getTime() / 2000);
-        if (commentBuckets.get(a.actor_id)?.has(bucket)) continue;
-        push(a.actor_id, "comment", a.created_at);
-      } else {
-        push(a.actor_id, "task", a.created_at);
+    for (const list of survivingByUser.values()) list.sort((a, b) => a - b);
+    const consumedByUser = new Map<string, Set<number>>();
+    const sortedCommentEvents = [...commentActivities].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
+    for (const ev of sortedCommentEvents) {
+      const evTime = ev.created_at.getTime();
+      const surviving = survivingByUser.get(ev.actor_id) ?? [];
+      const consumed = consumedByUser.get(ev.actor_id) ?? new Set<number>();
+      consumedByUser.set(ev.actor_id, consumed);
+      let matched = false;
+      for (let i = 0; i < surviving.length; i += 1) {
+        if (consumed.has(i)) continue;
+        if (Math.abs(surviving[i] - evTime) <= 2000) {
+          consumed.add(i);
+          matched = true;
+          break;
+        }
       }
+      if (!matched) push(ev.actor_id, "comment", ev.created_at);
     }
 
-    const truncated = sessions.length >= 5000 || comments.length >= 5000 || activities.length >= 5000;
+    const truncated = sessions.length >= 5000 || comments.length >= 5000 || activities.length >= 5000 || commentActivities.length >= 5000;
     return NextResponse.json({
       truncated,
       employees: employees.map((e) => ({
