@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { badRequest, errorResponse, isResponse, rejectCrossSiteRequest, requireUser } from "@/server/api";
 import { prisma } from "@/server/prisma";
-import { saveUploadedBytes } from "@/server/storage";
+import { deleteUploadedBytes, saveUploadedBytes } from "@/server/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,8 +25,10 @@ export async function POST(request: Request) {
 
     const bytes = Buffer.from(await entry.arrayBuffer());
     const originalName = entry.name || `avatar.${mime.split("/")[1]}`;
+    const previous = (await prisma.user.findUnique({ where: { id: user.id }, select: { avatarUrl: true } }))?.avatarUrl;
     const storageName = await saveUploadedBytes(originalName, bytes);
     await prisma.user.update({ where: { id: user.id }, data: { avatarUrl: storageName } });
+    if (previous && !previous.startsWith("http") && previous !== storageName) await deleteUploadedBytes(previous);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, "Не удалось загрузить аватар");

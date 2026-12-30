@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -29,6 +29,15 @@ export async function readUploadedBytes(storageName: string): Promise<Buffer | n
     return await readFile(/*turbopackIgnore: true*/ target);
   } catch {
     return null;
+  }
+}
+
+export async function deleteUploadedBytes(storageName: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}\.[a-z0-9]{1,11}$/i.test(storageName)) return;
+  try {
+    await unlink(path.join(/*turbopackIgnore: true*/ uploadRoot(), storageName));
+  } catch {
+    // файл мог быть уже удалён — не критично
   }
 }
 
