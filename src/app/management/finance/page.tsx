@@ -1098,6 +1098,19 @@ export default function ManagementFinancePage() {
                       </tr>
                     )}
                   </tbody>
+                  {filteredRecords.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold">
+                        <td colSpan={canSeeProfitAndBkt ? 11 : 9} className="px-3 py-2.5 text-slate-700">
+                          Итого по выборке — Итого, ₽: <b>{formatMoney(filteredRecords.reduce((a, r) => a + r.totalRub, 0))}</b>
+                          {canSeeProfitAndBkt && <>
+                            {" · "}БКТ, ₽: <b>{formatMoney(filteredRecords.reduce((a, r) => a + computeRecordSlices(r).totalBkt, 0))}</b>
+                            {" · "}Прибыль, ₽: <b className={filteredRecords.reduce((a, r) => a + computeRecordSlices(r).totalProfit, 0) >= 0 ? "text-emerald-700" : "text-rose-700"}>{formatMoney(filteredRecords.reduce((a, r) => a + computeRecordSlices(r).totalProfit, 0))}</b>
+                          </>}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             )}

@@ -7,6 +7,7 @@ const rowSchema = z.object({
   amount: z.number().int().min(0).max(100000000000),
   category: z.string().trim().min(1).max(255),
   invoice: z.string().trim().max(255).default(""),
+  invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   supplier: z.string().trim().max(255).default(""),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
@@ -14,12 +15,13 @@ const rowSchema = z.object({
   note: z.string().trim().max(2000).default(""),
 });
 
-function serialize(row: { id: string; amount: bigint; category: string; invoice: string; supplier: string; dueDate: string | null; paymentDate: string | null; paymentMethod: string; note: string }) {
+function serialize(row: { id: string; amount: bigint; category: string; invoice: string; invoiceDate: string | null; supplier: string; dueDate: string | null; paymentDate: string | null; paymentMethod: string; note: string }) {
   return {
     id: row.id,
     amount: Number(row.amount),
     category: row.category,
     invoice: row.invoice,
+    invoiceDate: row.invoiceDate,
     supplier: row.supplier,
     dueDate: row.dueDate,
     paymentDate: row.paymentDate,
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
     const parsed = rowSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest("Некорректные данные");
     if (parsed.data.paymentMethod === "наличный" && await isAccountant(user.id)) return badRequest("Бухгалтер не может создавать наличные платежи", 403);
-    const row = await prisma.financeExpense.create({ data: { ...parsed.data, dueDate: parsed.data.dueDate ?? null, paymentDate: parsed.data.paymentDate ?? null } });
+    const row = await prisma.financeExpense.create({ data: { ...parsed.data, dueDate: parsed.data.dueDate ?? null, paymentDate: parsed.data.paymentDate ?? null, invoiceDate: parsed.data.invoiceDate ?? null } });
     return NextResponse.json({ row: serialize(row) });
   } catch (error) {
     return errorResponse(error, "Не удалось создать запись");

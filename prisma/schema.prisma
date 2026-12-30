@@ -656,6 +656,7 @@ model FinanceExpense {
   amount        BigInt   @default(0)
   category      String   @default("")
   invoice       String   @default("")
+  invoiceDate   String?  @map("invoice_date")
   supplier      String   @default("")
   dueDate       String?  @map("due_date")
   paymentDate   String?  @map("payment_date")
