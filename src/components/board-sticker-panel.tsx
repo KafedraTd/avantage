@@ -601,6 +601,7 @@ function CustomListsSettings({ lists, onSave }: { lists: { id: string; name: str
     if (list.items.some((item) => item.toLowerCase() === value.toLowerCase())) return setError(`В перечне «${list.name}» уже есть такой элемент`);
     setDrafts((current) => ({ ...current, [listId]: "" }));
     await persist(lists.map((entry) => entry.id === listId ? { ...entry, items: [...entry.items, value].sort((a, b) => a.localeCompare(b, "ru")) } : entry));
+    requestAnimationFrame(() => { document.getElementById(`new-item-${listId}`)?.focus(); });
   }
 
   async function removeItem(listId: string, item: string) {
@@ -648,7 +649,7 @@ function CustomListsSettings({ lists, onSave }: { lists: { id: string; name: str
         {!list.items.length && <p className="text-xs text-slate-400">Элементов пока нет.</p>}
       </div>
       <form onSubmit={(event) => { event.preventDefault(); void addItem(list.id); }} className="flex gap-2">
-        <Input value={drafts[list.id] ?? ""} onChange={(event) => setDrafts((current) => ({ ...current, [list.id]: event.target.value }))} placeholder="Новый элемент" maxLength={120} className="h-8 text-xs" />
+        <Input id={`new-item-${list.id}`} value={drafts[list.id] ?? ""} onChange={(event) => setDrafts((current) => ({ ...current, [list.id]: event.target.value }))} placeholder="Новый элемент" maxLength={120} className="h-8 text-xs" />
         <Button type="submit" size="sm" variant="outline" disabled={pending || !(drafts[list.id] ?? "").trim()} className="h-8 shrink-0 text-xs"><Plus className="size-3.5" /> Добавить</Button>
       </form>
     </section>)}

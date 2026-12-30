@@ -109,11 +109,11 @@ export default function ManagementFinancePage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Оплачен" | "Не оплачен">("all");
-  const [markFilter, setMarkFilter] = useState<string>("all");
-  const [customerFilter, setCustomerFilter] = useState<string>("all");
+  const [markFilter, setMarkFilter] = useState<string[]>([]);
+  const [customerFilter, setCustomerFilter] = useState<string[]>([]);
   const [groupMode, setGroupMode] = useState<string>("none");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [executorFilter, setExecutorFilter] = useState<string>("all");
+  const [executorFilter, setExecutorFilter] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<FinanceStage | null>(null);
 
@@ -269,9 +269,9 @@ export default function ManagementFinancePage() {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (statusFilter !== "all" && r.paymentStatus !== statusFilter) return false;
-      if (executorFilter !== "all" && !executorMatches(r, executorFilter)) return false;
-      if (customerFilter !== "all" && r.customer !== customerFilter) return false;
-      if (markFilter !== "all" && !marksForRecord(r).some((m) => m.title === markFilter)) return false;
+      if (executorFilter.length && !executorFilter.some((x) => executorMatches(r, x))) return false;
+      if (customerFilter.length && !customerFilter.includes(r.customer)) return false;
+      if (markFilter.length && !markFilter.some((t) => marksForRecord(r).some((m) => m.title === t))) return false;
       if (!q) return true;
       return [r.dtNumber, r.customer, r.invoiceNumber, r.actNumber, r.declarantName, r.contractNumber, r.declarantNote, r.accountantNote]
         .some((v) => (v ?? "").toLowerCase().includes(q));
@@ -287,7 +287,7 @@ export default function ManagementFinancePage() {
     const dateOf = (rec: CostRecordItem): string | null => {
       if (groupMode.startsWith("release")) return releaseDateOf(rec);
       const marks = marksForRecord(rec);
-      const preferred = markFilter !== "all" ? marks.filter((m) => m.title === markFilter) : marks;
+      const preferred = markFilter.length ? marks.filter((m) => markFilter.includes(m.title)) : marks;
       const withDate = [...preferred, ...marks].find((m) => m.markDate);
       return withDate?.markDate ?? null;
     };
@@ -795,20 +795,11 @@ export default function ManagementFinancePage() {
                 <option value="Оплачен">Оплачен</option>
               </select>
 
-              <select value={executorFilter} onChange={(e) => setExecutorFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по исполнителю (из договора записи)">
-                <option value="all">Все исполнители</option>
-                {executors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
+              <MultiFilter label="Все исполнители" title="Фильтр по исполнителю (из договора записи) — можно выбрать несколько" options={executors.map((x) => ({ value: x.id, label: x.name }))} selected={executorFilter} onChange={setExecutorFilter} />
 
-              <select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по заказчику">
-                <option value="all">Все заказчики</option>
-                {customerOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
+              <MultiFilter label="Все заказчики" title="Фильтр по заказчику — можно выбрать несколько" options={customerOptions.map((c) => ({ value: c, label: c }))} selected={customerFilter} onChange={setCustomerFilter} />
 
-              <select value={markFilter} onChange={(e) => setMarkFilter(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Фильтр по метке из перечней (метки задач/ДТ в timeline)">
-                <option value="all">Все метки</option>
-                {markOptions.map((title) => <option key={title} value={title}>{title}</option>)}
-              </select>
+              <MultiFilter label="Все метки" title="Фильтр по меткам из перечней — можно выбрать несколько" options={markOptions.map((t) => ({ value: t, label: t }))} selected={markFilter} onChange={setMarkFilter} />
 
               {viewMode === "table" && (
                 <select value={groupMode} onChange={(e) => setGroupMode(e.target.value)} className="h-9 shrink-0 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700" title="Группировка строк таблицы">
@@ -1794,5 +1785,50 @@ function BktEditor({ value, onSave }: { value: number; onSave: (value: number) =
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+function MultiFilter({ label, title, options, selected, onChange }: { label: string; title: string; options: { value: string; label: string }[]; selected: string[]; onChange: (next: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const toggle = (value: string) => {
+    onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  };
+
+  const buttonText = selected.length === 0 ? label : selected.length === 1 ? (options.find((o) => o.value === selected[0])?.label ?? label) : `${label.replace(/^Все /, "")}: ${selected.length}`;
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title={title}
+        className={cn("flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-sm", selected.length ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700")}
+      >
+        <span className="max-w-40 truncate">{buttonText}</span>
+        <span className="text-[10px] text-slate-400">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-30 mt-1 max-h-72 w-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+          {selected.length > 0 && (
+            <button type="button" onClick={() => onChange([])} className="mb-1 w-full cursor-pointer rounded px-2 py-1 text-left text-xs text-blue-600 hover:bg-blue-50">Сбросить выбор</button>
+          )}
+          {options.length === 0 && <p className="px-2 py-2 text-xs text-slate-400">Нет вариантов</p>}
+          {options.map((o) => (
+            <label key={o.value} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50" title={o.label}>
+              <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} className="h-3.5 w-3.5 accent-blue-600" />
+              <span className="truncate">{o.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
