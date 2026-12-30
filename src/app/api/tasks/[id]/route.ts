@@ -18,18 +18,30 @@ type Context = { params: Promise<{ id: string }> };
 type ReminderSchedule = Pick<Task, "remindAt" | "dueDate" | "dueTime" | "dueTimeZone" | "reminderMinutes">;
 const date = isoDate.nullable().optional();
 const customsDeclarationSchema = z.object({
-  officeCode: z.string().regex(/^\d{8}$/),
-  date: z.string().regex(/^\d{6}$/),
-  number: z.string().regex(/^\d{7}$/),
+  officeCode: z.string().regex(/^\d{8}$/).or(z.literal("")),
+  date: z.string().regex(/^\d{6}$/).or(z.literal("")),
+  number: z.string().trim().min(1).max(30),
   goodsCount: z.number().int().min(1).max(999),
   conditionalRelease: z.boolean().default(false),
+  internal: z.boolean().default(false),
   services: z.array(z.object({ name: z.string().trim().min(1).max(255), cost: z.number().min(0).max(100000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() })).max(50).optional(),
-}).refine((value) => {
+}).superRefine((value, ctx) => {
+  if (value.internal) return; // internal (pre-registration) numbers are arbitrary strings without office/date
+  if (!/^\d{7}$/.test(value.number)) {
+    ctx.addIssue({ code: "custom", message: "Номер ДТ — 7 цифр" });
+    return;
+  }
+  if (!/^\d{8}$/.test(value.officeCode) || !/^\d{6}$/.test(value.date)) {
+    ctx.addIssue({ code: "custom", message: "Проверьте код таможни и дату" });
+    return;
+  }
   const day = Number(value.date.slice(0, 2));
   const month = Number(value.date.slice(2, 4));
   const year = 2000 + Number(value.date.slice(4, 6));
   const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && Boolean(customsOfficeByCode(value.officeCode));
+  if (!(date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day && Boolean(customsOfficeByCode(value.officeCode)))) {
+    ctx.addIssue({ code: "custom", message: "Некорректные код таможни или дата" });
+  }
 });
 
 const updateSchema = z.object({
@@ -52,7 +64,7 @@ const updateSchema = z.object({
   position: z.number().int().min(0).optional(),
   customsDeclaration: customsDeclarationSchema.nullable().optional(),
   customsDeclarations: z.array(customsDeclarationSchema).max(30).optional(),
-  roleAssignments: z.array(z.object({ role: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(30) })).max(20).optional(),
+  roleAssignments: z.array(z.object({ role: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(30), dtNumber: z.string().trim().max(60).optional() })).max(100).optional(),
   customsDeclarationsBase: z.array(customsDeclarationSchema).max(30).optional(),
   customerName: z.string().trim().max(255).nullable().optional(),
 }).refine((input) => (!input.deadline || (input.dueDate === undefined && input.dueStartDate === undefined)) &&
@@ -193,6 +205,7 @@ export async function PATCH(request: Request, { params }: Context) {
     if (input.position !== undefined) data.position = input.position;
     if (input.columnTimeHidden !== undefined) (data as { columnTimeHidden?: boolean }).columnTimeHidden = input.columnTimeHidden;
     if (input.customsDeclaration !== undefined) data.customsDeclaration = input.customsDeclaration ?? Prisma.JsonNull;
+    let declarationRenames: { oldDt: string; newDt: string }[] = [];
     if (input.customsDeclarations !== undefined) {
       // editors submit services without dates; carry each date over from the stored declaration
       // by service-name occurrence so saving a declaration does not erase them
@@ -214,6 +227,17 @@ export async function PATCH(request: Request, { params }: Context) {
         return { ...decl, services };
       });
       data.customsDeclaration = merged.length ? merged : Prisma.JsonNull;
+      // detect renamed declarations (conversion of an internal number into a registered one):
+      // index-aligned entries whose formatted number changed — their marks and roles must follow
+      const fmtDt = (d: { officeCode?: string; date?: string; number?: string }) => `${d.officeCode ?? ""}/${d.date ?? ""}/${d.number ?? ""}`;
+      declarationRenames = [];
+      for (let i = 0; i < merged.length; i += 1) {
+        const before = storedList[i] as { internal?: boolean } | undefined;
+        if (!before) continue;
+        const oldDt = fmtDt(storedList[i]);
+        const newDt = fmtDt(merged[i]);
+        if (oldDt !== newDt && before.internal) declarationRenames.push({ oldDt, newDt });
+      }
     }
     if (input.customerName !== undefined) {
       data.customerName = input.customerName ?? "";
@@ -299,6 +323,27 @@ export async function PATCH(request: Request, { params }: Context) {
     if (updated && (input.customsDeclarations !== undefined || input.customsDeclaration !== undefined || input.customerName !== undefined)) {
       const { syncTaskToFinance } = await import("@/server/finance-sync");
       await syncTaskToFinance(id).catch(() => null);
+    }
+    // cascade renamed (converted) DT numbers onto marks and scoped role assignments
+    if (updated && declarationRenames.length) {
+      for (const { oldDt, newDt } of declarationRenames) {
+        await prisma.taskMilestoneMark.updateMany({ where: { taskId: id, dtNumber: oldDt }, data: { dtNumber: newDt } }).catch(() => null);
+      }
+      const rolesRaw = (updated as { roleAssignments?: unknown }).roleAssignments;
+      if (Array.isArray(rolesRaw)) {
+        const dtMap = new Map(declarationRenames.map((r) => [r.oldDt, r.newDt]));
+        let rolesChanged = false;
+        const nextRoles = (rolesRaw as { role: string; userIds: string[]; dtNumber?: string }[]).map((entry) => {
+          if (entry.dtNumber && dtMap.has(entry.dtNumber)) {
+            rolesChanged = true;
+            return { ...entry, dtNumber: dtMap.get(entry.dtNumber) };
+          }
+          return entry;
+        });
+        if (rolesChanged) await prisma.task.update({ where: { id }, data: { roleAssignments: nextRoles } }).catch(() => null);
+      }
+      const { resyncTaskMarks } = await import("@/server/mark-sync");
+      await resyncTaskMarks(id).catch(() => null);
     }
     if (!updated) return badRequest("Задача была перемещена другим участником. Обновите страницу.", 409);
     publishProjectEvent(task.projectId);

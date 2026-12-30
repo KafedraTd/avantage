@@ -110,7 +110,7 @@ export type BoardColumn = {
 
 export type DeclarationService = { name: string; cost: number; date?: string | null };
 
-export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number; conditionalRelease?: boolean; services?: DeclarationService[] };
+export type CustomsDeclaration = { officeCode: string; date: string; number: string; goodsCount: number; conditionalRelease?: boolean; internal?: boolean; services?: DeclarationService[] };
 
 export function normalizeCustomsDeclarations(value: unknown): CustomsDeclaration[] {
   if (!value) return [];
@@ -137,7 +137,7 @@ export type Task = {
   assignee_id: string | null;
   assignee_ids?: string[];
   responsible_id: string | null;
-  role_assignments?: { role: string; userIds: string[] }[];
+  role_assignments?: { role: string; userIds: string[]; dtNumber?: string }[];
   column_entered_at?: string | null;
   column_time_hidden?: boolean;
   color: string;

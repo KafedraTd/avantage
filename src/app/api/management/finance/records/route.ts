@@ -82,13 +82,42 @@ export async function GET() {
     });
     const taskIds = [...new Set(records.map((r) => r.taskId).filter((id): id is string => Boolean(id)))];
     const marks = taskIds.length ? await prisma.taskMilestoneMark.findMany({ where: { taskId: { in: taskIds } } }) : [];
-    const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, createdAt: true, title: true } }) : [];
+    const tasks = taskIds.length ? await prisma.task.findMany({ where: { id: { in: taskIds } }, select: { id: true, createdAt: true, title: true, roleAssignments: true } }) : [];
     const taskById = new Map(tasks.map((t) => [t.id, t]));
     const marksByTask = new Map<string, typeof marks>();
     for (const mark of marks) {
       const list = marksByTask.get(mark.taskId) ?? [];
       list.push(mark);
       marksByTask.set(mark.taskId, list);
+    }
+    // declarant suggestion: DT-scoped «Ответственный» role, falling back to the task-level one
+    const responsibleUserIds = new Set<string>();
+    for (const t of tasks) {
+      if (!Array.isArray(t.roleAssignments)) continue;
+      for (const entry of t.roleAssignments as { role: string; userIds: string[] }[]) {
+        if (entry.role === "Ответственный") for (const uid of entry.userIds ?? []) responsibleUserIds.add(uid);
+      }
+    }
+    const responsibleUsers = responsibleUserIds.size
+      ? await prisma.user.findMany({ where: { id: { in: [...responsibleUserIds] } }, select: { id: true, fullName: true } })
+      : [];
+    const nameByUserId = new Map(responsibleUsers.map((u) => [u.id, u.fullName ?? ""]));
+    const declarantSuggestionByTask = new Map<string, Map<string, string>>();
+    const dtMatch = (mark: string, rec: string) => mark === rec || rec.endsWith(mark) || mark.endsWith(rec);
+    for (const t of tasks) {
+      const scoped = new Map<string, string>();
+      let taskLevel = "";
+      if (Array.isArray(t.roleAssignments)) {
+        for (const entry of t.roleAssignments as { role: string; userIds: string[]; dtNumber?: string }[]) {
+          if (entry.role !== "Ответственный" || !entry.userIds?.length) continue;
+          const name = nameByUserId.get(entry.userIds[0]) ?? "";
+          if (!name) continue;
+          if (entry.dtNumber) scoped.set(entry.dtNumber, name);
+          else if (!taskLevel) taskLevel = name;
+        }
+      }
+      scoped.set("", taskLevel);
+      declarantSuggestionByTask.set(t.id, scoped);
     }
     const hrGet = await prisma.hrEmployee.findUnique({ where: { userId: user.id }, select: { position: true } });
     const posGet = (hrGet?.position ?? "").toLowerCase();
@@ -98,6 +127,15 @@ export async function GET() {
       ...(canSeeBktGet ? {} : { bktPaid: 0, bktUnpaid: 0 }),
       taskCreatedAt: r.taskId ? taskById.get(r.taskId)?.createdAt.toISOString() ?? null : null,
       taskTitle: r.taskId ? taskById.get(r.taskId)?.title ?? null : null,
+      declarantSuggestion: (() => {
+        const scoped = r.taskId ? declarantSuggestionByTask.get(r.taskId) : null;
+        if (!scoped) return null;
+        const recDt = (r.dtNumber ?? "").trim();
+        for (const [dtKey, name] of scoped) {
+          if (dtKey && recDt && dtMatch(dtKey, recDt)) return name;
+        }
+        return scoped.get("") || null;
+      })(),
       taskMarks: (marksByTask.get(r.taskId ?? "") ?? []).map((m) => ({
         id: m.id,
         title: m.title,

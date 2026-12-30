@@ -178,6 +178,14 @@ export async function syncMarksToFinance(taskId: string) {
   // record is paid is allocated nowhere rather than being split across other declarations
   const allRecords = await prisma.financeCostRecord.findMany({ where: { taskId }, select: { dtNumber: true } });
   const knownDts = new Set(allRecords.map((r) => r.dtNumber.trim()).filter(Boolean));
+  // internal (pre-registration) DT numbers stay out of the finance contour entirely
+  const internalDts = new Set<string>();
+  {
+    const taskRow = await prisma.task.findUnique({ where: { id: taskId }, select: { customsDeclaration: true } });
+    for (const decl of normalizeCustomsDeclarations(taskRow?.customsDeclaration as never)) {
+      if ((decl as { internal?: boolean }).internal) internalDts.add(formatDtNumber(decl));
+    }
+  }
   const shareCount = records.length;
 
   // per-record wanted lines: markId -> {title, kopecksShare, kind}
@@ -187,6 +195,7 @@ export async function syncMarksToFinance(taskId: string) {
   const taskLevel: typeof marks = [];
   for (const mark of marks) {
     const dt = mark.dtNumber.trim();
+    if (dt && internalDts.has(dt)) continue;
     if (dt && knownDts.has(dt)) {
       for (const record of records.filter((r) => r.dtNumber.trim() === dt)) {
         wantedByRecord.get(record.id)!.set(mark.id, { title: mark.title, kopecks: Number(mark.cost), kind: mark.listKind });

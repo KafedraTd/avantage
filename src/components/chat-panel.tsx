@@ -285,10 +285,10 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
   const [linkQuery, setLinkQuery] = useState("");
   const [linkCandidates, setLinkCandidates] = useState<{ id: string; title: string; project_id: string; project_name: string; project_color: string; column_title: string }[]>([]);
   const [linkLoading, setLinkLoading] = useState(false);
-  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[] }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean; customer_name?: string } | null>(null);
+  const [taskInfo, setTaskInfo] = useState<{ title?: string; created_at?: string; priority?: string | null; responsible_id?: string | null; assignee_ids?: string[]; sticker_ids?: string[]; deadline?: string | null; created_by?: string | null; role_assignments?: { role: string; userIds: string[]; dtNumber?: string }[]; due_date?: string | null; due_start_date?: string | null; due_time?: string | null; due_start_time?: string | null; due_time_zone?: string | null; reminder_minutes?: number | null; customs_declaration?: unknown; completed_at?: string | null; column_entered_at?: string | null; archived_at?: string | null; column_time_hidden?: boolean; customer_name?: string } | null>(null);
   const [viewers, setViewers] = useState<{ id: string; name: string; role: string }[]>([]);
   const [rolePickerOpen, setRolePickerOpen] = useState<string | null>(null);
-  const [newRoleName, setNewRoleName] = useState("");
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [infoProjectId, setInfoProjectId] = useState<string | null>(null);
   const [infoMemberRows, setInfoMemberRows] = useState<{ user_id: string; role: string; department?: string; full_name?: string | null; email?: string | null; avatar_url?: string | null }[]>([]);
   const [infoStickerRows, setInfoStickerRows] = useState<Sticker[] | null>(null);
@@ -700,66 +700,66 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
     if (data.task) setTaskInfo((current) => ({ ...(current ?? {}), ...(data.task as object) }));
   }
 
-  function roleUserIds(role: string): string[] {
-    if (role === "Исполнители") return taskInfo?.assignee_ids ?? [];
-    if (role === "Ответственный") return taskInfo?.responsible_id ? [taskInfo.responsible_id] : [];
-    return taskInfo?.role_assignments?.find((item) => item.role === role)?.userIds ?? [];
+  function roleUserIds(role: string, dtScope = ""): string[] {
+    if (!dtScope) {
+      if (role === "Исполнители") return taskInfo?.assignee_ids ?? [];
+      if (role === "Ответственный") return taskInfo?.responsible_id ? [taskInfo.responsible_id] : [];
+    }
+    return taskInfo?.role_assignments?.find((item) => item.role === role && (item.dtNumber ?? "") === dtScope)?.userIds ?? [];
   }
 
-  async function toggleRoleUser(role: string, userId: string) {
+  async function toggleRoleUser(role: string, userId: string, dtScope = "") {
     if (!taskInfo) return;
-    if (role === "Исполнители") {
+    if (!dtScope && role === "Исполнители") {
       const current = taskInfo.assignee_ids ?? [];
       const next = current.includes(userId) ? current.filter((id) => id !== userId) : [...current, userId];
       setTaskInfo({ ...taskInfo, assignee_ids: next });
       await patchTaskInfo({ assigneeIds: next }).catch(() => undefined);
       return;
     }
-    if (role === "Ответственный") {
+    if (!dtScope && role === "Ответственный") {
       const next = taskInfo.responsible_id === userId ? null : userId;
       setTaskInfo({ ...taskInfo, responsible_id: next });
       await patchTaskInfo({ responsibleId: next }).catch(() => undefined);
       return;
     }
     await mutateRoles((roles) => {
-      const index = roles.findIndex((item) => item.role === role);
-      if (index < 0) return roles;
+      const index = roles.findIndex((item) => item.role === role && (item.dtNumber ?? "") === dtScope);
+      if (index < 0) return [...roles, { role, userIds: [userId], ...(dtScope ? { dtNumber: dtScope } : {}) }];
       const userIds = roles[index].userIds.includes(userId) ? roles[index].userIds.filter((id) => id !== userId) : [...roles[index].userIds, userId];
       roles[index] = { ...roles[index], userIds };
       return roles;
     });
   }
 
-  async function fetchFreshRoles(): Promise<{ role: string; userIds: string[] }[]> {
+  async function fetchFreshRoles(): Promise<{ role: string; userIds: string[]; dtNumber?: string }[]> {
     if (target?.kind !== "task") return taskInfo?.role_assignments ?? [];
     const response = await fetch(`/api/tasks/${target.taskId}`, { cache: "no-store" }).catch(() => null);
     if (response?.ok) {
       const data = await response.json() as { task?: Record<string, unknown> };
       const fresh = data.task?.role_assignments;
-      if (Array.isArray(fresh)) return (fresh as { role: string; userIds: string[] }[]).map((item) => ({ ...item, userIds: [...item.userIds] }));
+      if (Array.isArray(fresh)) return (fresh as { role: string; userIds: string[]; dtNumber?: string }[]).map((item) => ({ ...item, userIds: [...item.userIds] }));
     }
     return (taskInfo?.role_assignments ?? []).map((item) => ({ ...item, userIds: [...item.userIds] }));
   }
 
-  async function mutateRoles(mutate: (roles: { role: string; userIds: string[] }[]) => { role: string; userIds: string[] }[]) {
+  async function mutateRoles(mutate: (roles: { role: string; userIds: string[]; dtNumber?: string }[]) => { role: string; userIds: string[]; dtNumber?: string }[]) {
     const roles = mutate(await fetchFreshRoles());
     setTaskInfo((current) => current ? { ...current, role_assignments: roles } : current);
     await patchTaskInfo({ roleAssignments: roles }).catch(() => undefined);
   }
 
-  async function addCustomRole() {
-    const role = newRoleName.trim();
+  async function addCustomRole(dtScope = "") {
+    const role = (roleDrafts[dtScope] ?? "").trim();
     if (!role || !taskInfo) return;
     if (role.length > 60) { window.alert("Название роли не должно превышать 60 символов"); return; }
-    if (role !== "Исполнители" && role !== "Ответственный" && !(taskInfo.role_assignments ?? []).some((item) => item.role === role)) {
-      await mutateRoles((roles) => roles.some((item) => item.role === role) ? roles : [...roles, { role, userIds: [] }]);
-    }
-    setNewRoleName("");
+    await mutateRoles((roles) => roles.some((item) => item.role === role && (item.dtNumber ?? "") === dtScope) ? roles : [...roles, { role, userIds: [], ...(dtScope ? { dtNumber: dtScope } : {}) }]);
+    setRoleDrafts((current) => ({ ...current, [dtScope]: "" }));
   }
 
-  async function removeCustomRole(role: string) {
+  async function removeCustomRole(role: string, dtScope = "") {
     if (!taskInfo) return;
-    await mutateRoles((roles) => roles.filter((item) => item.role !== role));
+    await mutateRoles((roles) => roles.filter((item) => !(item.role === role && (item.dtNumber ?? "") === dtScope)));
   }
 
   async function assignInfoSticker(stickerId: string, assigned: boolean) {
@@ -1095,46 +1095,74 @@ export function ChatPanel({ open, onBack, endpoint, title, subtitle, emptyText, 
             </button>
             {logSections.info ? <div className="space-y-2 px-3 pb-3 text-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Автор и исполнители</p>
-              {taskInfo?.created_at ? <div className="flex items-center gap-1.5 text-slate-700"><span>Создано:</span>{taskInfo.created_by ? <span title="Автор">{infoAvatar(taskInfo.created_by, "size-5 text-[8px]")}</span> : null}<span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div> : null}
-              {["Исполнители", "Ответственный", ...(taskInfo?.role_assignments ?? []).map((item) => item.role)].map((role) => {
-                const userIds = roleUserIds(role);
-                const isCustom = role !== "Исполнители" && role !== "Ответственный";
-                return <div key={role} className="flex items-center gap-1.5">
-                  <span className="shrink-0 text-slate-700">{role}:</span>
-                  <span className="flex items-center">
-                    {userIds.length ? userIds.map((id, index) => <button key={id} type="button" title={`${viewers.find((v) => v.id === id)?.name ?? "Участник"} — изменить`} aria-label={`Изменить назначение: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="cursor-pointer rounded-full hover:ring-2 hover:ring-blue-400" style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</button>) : <span className="text-slate-400">—</span>}
-                  </span>
-                  <span className="relative" data-role-picker>
-                    <button type="button" aria-label={`Назначить: ${role}`} title={`Назначить: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === role ? null : role)} className="grid size-5 cursor-pointer place-items-center rounded-full border border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600">
-                      <Plus className="size-3" />
-                    </button>
-                    {rolePickerOpen === role ? <div className="absolute left-0 top-full z-30 mt-1 max-h-48 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                      {userIds.filter((id) => !viewers.some((v) => v.id === id)).map((id) => {
-                        const profile = profilesById.get(id);
-                        return <button key={id} type="button" onClick={() => { void toggleRoleUser(role, id); setRolePickerOpen(null); }} className="flex w-full cursor-pointer items-center gap-2 bg-blue-50 px-2.5 py-1.5 text-left text-xs text-blue-800 hover:bg-slate-100">
-                          {infoAvatar(id, "size-5 text-[8px]")}
-                          <span className="min-w-0 flex-1 truncate">{profile?.full_name ?? profile?.email ?? "Участник вне проекта"}</span>
-                          <Check className="size-3.5 shrink-0 text-blue-600" />
-                        </button>;
-                      })}
-                      {viewers.map((viewer) => {
-                        const selected = userIds.includes(viewer.id);
-                        return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id); setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
-                          {infoAvatar(viewer.id, "size-5 text-[8px]")}
-                          <span className="min-w-0 flex-1 truncate">{viewer.name}</span>
-                          {selected ? <Check className="size-3.5 shrink-0 text-blue-600" /> : null}
-                        </button>;
-                      })}
-                      {viewers.length === 0 ? <p className="px-2.5 py-1.5 text-xs text-slate-400">Нет участников</p> : null}
-                    </div> : null}
-                  </span>
-                  {isCustom ? <button type="button" aria-label={`Удалить роль «${role}»`} title={`Удалить роль`} onClick={() => void removeCustomRole(role)} className="cursor-pointer rounded p-0.5 text-slate-300 hover:text-red-500"><X className="size-3" /></button> : null}
-                </div>;
-              })}
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(); } }} maxLength={60} placeholder="Новая роль (например, Контролёр)" className="h-6 w-44 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
-                <button type="button" disabled={!newRoleName.trim()} onClick={() => void addCustomRole()} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Plus className="size-3" />Добавить роль</button>
-              </div>
+              {(() => {
+                const fmtDtKey = (decl: { officeCode: string; date: string; number: string }) => `${decl.officeCode}/${decl.date}/${decl.number}`;
+                const declarations = taskInfo ? normalizeCustomsDeclarations(taskInfo.customs_declaration) : [];
+
+                const roleRow = (role: string, dtScope: string, isCustom: boolean) => {
+                  const pickerKey = `${dtScope}|${role}`;
+                  const userIds = roleUserIds(role, dtScope);
+                  return <div key={pickerKey} className="flex items-center gap-1.5">
+                    <span className="shrink-0 text-slate-700">{role}:</span>
+                    <span className="flex items-center">
+                      {userIds.length ? userIds.map((id, index) => <button key={id} type="button" title={`${viewers.find((v) => v.id === id)?.name ?? "Участник"} — изменить`} aria-label={`Изменить назначение: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === pickerKey ? null : pickerKey)} className="cursor-pointer rounded-full hover:ring-2 hover:ring-blue-400" style={index > 0 ? { marginLeft: -6 } : undefined}>{infoAvatar(id)}</button>) : <span className="text-slate-400">—</span>}
+                    </span>
+                    <span className="relative" data-role-picker>
+                      <button type="button" aria-label={`Назначить: ${role}`} title={`Назначить: ${role}`} onClick={() => setRolePickerOpen(rolePickerOpen === pickerKey ? null : pickerKey)} className="grid size-5 cursor-pointer place-items-center rounded-full border border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600">
+                        <Plus className="size-3" />
+                      </button>
+                      {rolePickerOpen === pickerKey ? <div className="absolute left-0 top-full z-30 mt-1 max-h-48 w-48 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                        {userIds.filter((id) => !viewers.some((v) => v.id === id)).map((id) => {
+                          const profile = profilesById.get(id);
+                          return <button key={id} type="button" onClick={() => { void toggleRoleUser(role, id, dtScope); setRolePickerOpen(null); }} className="flex w-full cursor-pointer items-center gap-2 bg-blue-50 px-2.5 py-1.5 text-left text-xs text-blue-800 hover:bg-slate-100">
+                            {infoAvatar(id, "size-5 text-[8px]")}
+                            <span className="min-w-0 flex-1 truncate">{profile?.full_name ?? profile?.email ?? "Участник вне проекта"}</span>
+                            <Check className="size-3.5 shrink-0 text-blue-600" />
+                          </button>;
+                        })}
+                        {viewers.map((viewer) => {
+                          const selected = userIds.includes(viewer.id);
+                          return <button key={viewer.id} type="button" onClick={() => { void toggleRoleUser(role, viewer.id, dtScope); setRolePickerOpen(null); }} className={cn("flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100", selected && "bg-blue-50 text-blue-800")}>
+                            {infoAvatar(viewer.id, "size-5 text-[8px]")}
+                            <span className="min-w-0 flex-1 truncate">{viewer.name}</span>
+                            {selected ? <Check className="size-3.5 shrink-0 text-blue-600" /> : null}
+                          </button>;
+                        })}
+                        {viewers.length === 0 ? <p className="px-2.5 py-1.5 text-xs text-slate-400">Нет участников</p> : null}
+                      </div> : null}
+                    </span>
+                    {isCustom ? <button type="button" aria-label={`Удалить роль «${role}»`} title={`Удалить роль`} onClick={() => void removeCustomRole(role, dtScope)} className="cursor-pointer rounded p-0.5 text-slate-300 hover:text-red-500"><X className="size-3" /></button> : null}
+                  </div>;
+                };
+
+                const roleBranch = (scope: string, label: string, isTask: boolean) => {
+                  const customRoles = [...new Set((taskInfo?.role_assignments ?? []).filter((item) => (item.dtNumber ?? "") === scope).map((item) => item.role))];
+                  const roles = ["Исполнители", "Ответственный", ...customRoles];
+                  return <div key={scope || "task"} className={cn("rounded-lg border border-slate-200 bg-white/70 px-2 py-1.5", !isTask && "ml-3 border-l-2 border-l-teal-300")}>
+                    <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                      {isTask ? <span className="inline-block h-2 w-2 rounded-full bg-slate-400" /> : <span className="inline-block h-2 w-2 rounded-sm bg-teal-500" />}
+                      {label}
+                    </p>
+                    <div className="space-y-1.5 pl-3.5">
+                      {isTask && taskInfo?.created_at ? <div className="flex items-center gap-1.5 text-slate-700"><span>Создано:</span>{taskInfo.created_by ? <span title="Автор">{infoAvatar(taskInfo.created_by, "size-5 text-[8px]")}</span> : null}<span className="text-slate-500">{new Date(taskInfo.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div> : null}
+                      {roles.map((role) => roleRow(role, scope, role !== "Исполнители" && role !== "Ответственный"))}
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <input value={roleDrafts[scope] ?? ""} onChange={(event) => setRoleDrafts((current) => ({ ...current, [scope]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addCustomRole(scope); } }} maxLength={60} placeholder="Новая роль" className="h-6 w-36 rounded border border-slate-200 px-1.5 text-xs outline-none focus:border-blue-400" />
+                        <button type="button" disabled={!(roleDrafts[scope] ?? "").trim()} onClick={() => void addCustomRole(scope)} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Plus className="size-3" />Добавить роль</button>
+                      </div>
+                    </div>
+                  </div>;
+                };
+
+                return <>
+                  {roleBranch("", "Задача", true)}
+                  {declarations.map((decl) => {
+                    const key = fmtDtKey(decl);
+                    const label = decl.internal ? `ВН ${decl.number}` : `ДТ ${decl.number}`;
+                    return roleBranch(key, label, false);
+                  })}
+                </>;
+              })()}
               <div className="group/card pt-1" data-testid="info-stickers">
                 <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Стикеры</p>
                 {taskInfo ? <div className="flex flex-wrap items-center gap-1">

@@ -113,6 +113,7 @@ export type CostRecordItem = {
   customsControl: string;
   clientManager: string;
   declarantName: string;
+  declarantSuggestion?: string | null;
   declarantNote: string;
   contractId: string | null;
   contractNumber: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
+import { BarChart3, Bell, Building2, CalendarDays, Check, CircleDashed, Clock, PenLine, PinOff, Plus, ScrollText, Settings, Stamp, Tag, Timer, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOnlineUsers } from "@/lib/presence";
 import { DeadlinePanel } from "@/components/deadline-picker";
@@ -243,7 +243,9 @@ function parseMoneyInput(raw: string): number {
 function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDeclaration | null; onSave: (value: CustomsDeclaration | null) => Promise<void>; onClose: () => void }) {
   const initialOffice = value ? customsOfficeByCode(value.officeCode) : undefined;
   const [officeQuery, setOfficeQuery] = useState(value && initialOffice ? `${value.officeCode} — ${initialOffice.name}` : "");
-  const [declarationInput, setDeclarationInput] = useState(value ? `${value.officeCode}/${value.date}/${value.number}` : "");
+  const [internal, setInternal] = useState(Boolean(value?.internal));
+  const [internalNumber, setInternalNumber] = useState(value?.internal ? value.number : "");
+  const [declarationInput, setDeclarationInput] = useState(value && !value.internal ? `${value.officeCode}/${value.date}/${value.number}` : "");
   const [goodsInputValue, setGoodsInputValue] = useState(value ? String(value.goodsCount) : "");
   const [services, setServices] = useState<{ name: string; cost: string }[]>((value?.services ?? []).map((sv) => ({ name: sv.name, cost: sv.cost ? String(sv.cost).replace(".", ",") : "" })));
   const [serviceDirectory, setServiceDirectory] = useState<{ id: string; name: string; price: number }[]>([]);
@@ -307,14 +309,19 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
   }
 
   async function save() {
-    if (!parsed) return setError("Введите номер в формате xxxxxxxx/ddmmyy/nnnnnnn");
     if (goodsCount === null) return setError("Количество товаров должно быть от 1 до 999");
+    if (internal && !internalNumber.trim()) return setError("Введите внутренний номер ДТ");
+    if (!internal && !parsed) return setError("Введите номер в формате xxxxxxxx/ddmmyy/nnnnnnn");
     setPending(true);
     setError("");
     try {
+      const base = internal
+        ? { officeCode: "", date: "", number: internalNumber.trim() }
+        : parsed!;
       await onSave({
-        ...parsed,
+        ...base,
         conditionalRelease: value?.conditionalRelease ?? false,
+        internal,
         goodsCount,
         services: services.filter((sv) => sv.name.trim()).map((sv) => ({ name: sv.name.trim(), cost: parseMoneyInput(sv.cost) })),
       });
@@ -349,15 +356,33 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
       void save();
     }
   }}>
-    <p className="mb-3 font-semibold">Номер ДТ</p>
-    <label className="mb-2 block text-xs font-medium text-slate-600">Таможенный орган
+    <div className="mb-3 flex items-center justify-between">
+      <p className="font-semibold">Номер ДТ</p>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={internal}
+        title="Внутренний номер — присваивается программой (Альта-ГТД, СТМ) до регистрации ДТ таможенным органом. Такие номера не попадают в «Финансы — Расчёт стоимости»"
+        onClick={() => setInternal((v) => !v)}
+        className={cn("inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50", internal ? "justify-end bg-blue-600" : "justify-start bg-slate-300")}
+      >
+        <span className="h-3 w-3 rounded-full bg-white shadow" />
+      </button>
+      <span className="ml-1 mr-auto text-xs text-slate-500">Внутр. номер</span>
+    </div>
+    {!internal && <label className="mb-2 block text-xs font-medium text-slate-600">Таможенный орган
       <Input value={officeQuery} onChange={(event) => setOfficeQuery(event.target.value)} placeholder="Код или название" className="mt-1 h-8" />
-    </label>
-    <div className="mb-3 max-h-32 overflow-y-auto rounded-lg border border-slate-200">
+    </label>}
+    {!internal && <div className="mb-3 max-h-32 overflow-y-auto rounded-lg border border-slate-200">
       {offices.map((office) => <button key={office.code} type="button" onClick={() => chooseOffice(office.code, office.name)} className="block w-full cursor-pointer px-2 py-1.5 text-left text-xs hover:bg-blue-50"><span className="font-mono font-semibold">{office.code}</span> <span>{office.name}</span></button>)}
       {!offices.length && <p className="px-2 py-2 text-xs text-slate-500">Таможенный орган не найден</p>}
-    </div>
+    </div>}
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_76px] gap-2">
+      {internal ? (
+      <label className="block text-xs font-medium text-slate-600">Внутренний номер ДТ
+        <Input value={internalNumber} onChange={(event) => setInternalNumber(event.target.value)} placeholder="Например, АГТД-10234" className="mt-1 h-9 font-mono text-sm" autoFocus />
+      </label>
+      ) : (
       <label className="block text-xs font-medium text-slate-600">Номер ДТ
         <Input value={declarationInput} onChange={(event) => changeDeclaration(event.target.value)} onPaste={(event) => {
           const text = event.clipboardData.getData("text").trim();
@@ -376,6 +401,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
           }
         }} placeholder="10802040/021226/1110000" className="mt-1 h-9 font-mono text-sm" />
       </label>
+      )}
       <label className="block text-xs font-medium text-slate-600">Товаров
         <Input ref={goodsInput} inputMode="numeric" value={goodsInputValue} onChange={(event) => setGoodsInputValue(event.target.value)} placeholder="999" className="mt-1 h-9 font-mono text-sm" />
       </label>
@@ -408,7 +434,7 @@ function CustomsDeclarationEditor({ value, onSave, onClose }: { value: CustomsDe
         {!services.length && <p className="text-[11px] text-slate-400">Нет услуг — добавьте, если по ДТ были расходы</p>}
       </div>
     </div>
-    {parsed && goodsCount !== null && <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{declarationText({ ...parsed, goodsCount })}</p>}
+    {internal && internalNumber.trim() ? <p className="mb-3 rounded-lg bg-amber-50 px-2 py-1.5 font-mono text-xs text-amber-800">внутр. {internalNumber.trim()} — {goodsCount ?? "…"}</p> : parsed && goodsCount !== null && !internal ? <p className="mb-3 rounded-lg bg-slate-100 px-2 py-1.5 font-mono text-xs">{declarationText({ ...parsed, goodsCount })}</p> : null}
     {error && <p role="alert" className="mb-2 text-xs text-red-700">{error}</p>}
     <div className="flex items-center justify-between gap-2">
       {value ? <button type="button" disabled={pending} onClick={() => void clear()} className="cursor-pointer rounded-lg px-2 py-1.5 text-xs text-red-700 hover:bg-red-50">Удалить номер</button> : <span />}
@@ -623,10 +649,16 @@ export function TaskStickerControls({ groups, hidden, deadline, customsDeclarati
       )}
       {customsDeclarations.map((declaration, declarationIndex) => (
         <Popover.Root key={`${declaration.officeCode}/${declaration.date}/${declaration.number}-${declarationIndex}`} open={menu?.kind === "customs" && menu.index === declarationIndex} onOpenChange={(open) => setMenu((current) => open ? { kind: "customs", index: declarationIndex } : current?.kind === "customs" && current.index === declarationIndex ? null : current)}>
-          <Popover.Trigger type="button" aria-label={`Номер ДТ: ${declarationText(declaration)}`} className={`-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
-            {declaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
-            <span className="inline-flex h-4 items-center rounded bg-amber-300 px-0.5 text-[10px] font-bold leading-none text-slate-950">ДТ</span>
-            <span className="truncate">{declarationText(declaration)}</span>
+          <Popover.Trigger type="button" aria-label={declaration.internal ? `Внутренний номер ДТ: ${declaration.number}` : `Номер ДТ: ${declarationText(declaration)}`} className={declaration.internal
+            ? `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-amber-900 shadow-sm hover:bg-amber-100 ${cardButtonFocus}`
+            : `-order-1 mb-1 flex h-6 w-full basis-full items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-0.5 py-0 font-mono text-[13px] font-semibold leading-none text-white shadow-sm hover:bg-slate-800 ${cardButtonFocus}`}>
+            {declaration.internal
+              ? <PenLine aria-hidden className="size-4 shrink-0 text-amber-600" />
+              : declaration.conditionalRelease ? <span title="Условный выпуск"><Timer aria-hidden className="size-4 shrink-0 text-amber-300" /></span> : <Stamp aria-hidden className="size-4 shrink-0 text-amber-300" />}
+            {declaration.internal
+              ? <span className="inline-flex h-4 items-center rounded bg-amber-500 px-0.5 text-[10px] font-bold leading-none text-white">ВН</span>
+              : <span className="inline-flex h-4 items-center rounded bg-amber-300 px-0.5 text-[10px] font-bold leading-none text-slate-950">ДТ</span>}
+            <span className="truncate">{declaration.internal ? declaration.number : declarationText(declaration)}</span>
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content aria-label="Стикер «Номер ДТ»" className={`${popupClass} w-max`} sideOffset={6} align="start" collisionPadding={10}>

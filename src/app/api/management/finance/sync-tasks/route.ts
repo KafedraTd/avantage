@@ -79,6 +79,7 @@ export async function POST(request: Request) {
       if (!declarations.length) continue;
       const declarantName = task.assignees[0]?.user?.fullName ?? "";
       for (const decl of declarations) {
+        if ((decl as { internal?: boolean }).internal) continue;
         const dtNumber = formatDtNumber(decl);
         const key = `${task.id}::${dtNumber}`;
         if (existingKeys.has(key)) continue;

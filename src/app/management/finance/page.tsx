@@ -918,7 +918,7 @@ export default function ManagementFinancePage() {
                                 setDraggingId(null);
                                 setDropStage(null);
                               }}
-                              onClick={() => setEditingRecord({ ...rec, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                              onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
                               className="cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-xs transition hover:border-blue-300 hover:shadow-md"
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -1028,7 +1028,7 @@ export default function ManagementFinancePage() {
                       return (
                         <tr
                           key={rec.id}
-                          onClick={() => setEditingRecord({ ...rec, rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
+                          onClick={() => setEditingRecord({ ...rec, declarantName: rec.declarantName || rec.declarantSuggestion || "", rebillLines: rec.rebillLines.map((l) => ({ ...l })) })}
                           className={cn("cursor-pointer transition hover:bg-blue-50/40", selectedIds.has(rec.id) && "bg-blue-50/70")}
                         >
                           <td className="px-3 py-2.5 font-mono font-medium text-slate-900">{rec.dtNumber || "—"}</td>
