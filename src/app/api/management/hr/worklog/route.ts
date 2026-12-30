@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const from = new Date(`${parsed.data.from}T00:00:00Z`);
     const to = new Date(`${parsed.data.to}T23:59:59Z`);
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) return badRequest("Некорректный период");
-    if (to.getTime() - from.getTime() > 62 * 86_400_000) return badRequest("Период не должен превышать 62 дня");
+    if (to.getTime() - from.getTime() > 1100 * 86_400_000) return badRequest("Период не должен превышать 3 года");
 
     const employees = await prisma.hrEmployee.findMany({
       where: { userId: { not: null } },

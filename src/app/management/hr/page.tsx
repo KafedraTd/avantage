@@ -446,13 +446,19 @@ export default function ManagementHrPage() {
                           {monthColumns.map((col) => {
                             const mm = String(col.m + 1).padStart(2, "0");
                             const mStart = `${col.y}-${mm}-01`;
-                            const mEnd = `${col.y}-${mm}-31`;
-                            const hit = empVacs.find((v) => v.startDate <= mEnd && v.endDate >= mStart);
+                            const mEnd = `${col.y}-${mm}-${String(new Date(Date.UTC(col.y, col.m + 1, 0)).getUTCDate()).padStart(2, "0")}`;
+                            const hits = empVacs.filter((v) => v.startDate <= mEnd && v.endDate >= mStart);
+                            const daysInMonth = hits.reduce((sum, v) => {
+                              const overlapStart = v.startDate > mStart ? v.startDate : mStart;
+                              const overlapEnd = v.endDate < mEnd ? v.endDate : mEnd;
+                              return sum + daysBetween(overlapStart, overlapEnd);
+                            }, 0);
+                            const hit = hits[0];
                             return (
                               <td key={`${col.y}-${col.m}`} className="px-1 py-1.5 text-center">
                                 {hit ? (
-                                  <span title={`${formatDateRu(hit.startDate)} — ${formatDateRu(hit.endDate)} (${hit.kind}, ${hit.status})`} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
-                                    {daysBetween(hit.startDate, hit.endDate)}д
+                                  <span title={hits.map((v) => `${formatDateRu(v.startDate)} — ${formatDateRu(v.endDate)} (${v.kind}, ${v.status})`).join("; ")} className={cn("inline-block w-full rounded px-1 py-0.5 text-[10px] font-medium", STATUS_BADGE[hit.status])}>
+                                    {daysInMonth}д
                                   </span>
                                 ) : <span className="text-slate-200">·</span>}
                               </td>
@@ -888,6 +894,175 @@ function WorktimeTab() {
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded" style={{ backgroundColor: "rgba(37,99,235,1)" }} /> высокая активность</span>
         <span>Наведите курсор на ячейку — видны первое/последнее действие и разбивка по типам.</span>
       </div>
+      <WorklogChart />
+    </div>
+  );
+}
+
+const CHART_COLORS = ["#2563eb", "#10b981", "#f59e0b", "#e11d48", "#8b5cf6", "#0891b2", "#ea580c", "#4f46e5", "#65a30d", "#db2777", "#0d9488", "#9333ea"];
+
+type ChartPeriod = "day" | "month" | "year";
+
+function WorklogChart() {
+  const [period, setPeriod] = useState<ChartPeriod>("day");
+  const [data, setData] = useState<WorklogEmployee[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const range = useMemo(() => {
+    const to = new Date();
+    const from = new Date();
+    if (period === "day") from.setDate(from.getDate() - 29);
+    else if (period === "month") { from.setMonth(from.getMonth() - 11); from.setDate(1); }
+    else { from.setFullYear(from.getFullYear() - 2, 0, 1); }
+    return { from: isoDay(from), to: isoDay(to) };
+  }, [period]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void fetch(`/api/management/hr/worklog?from=${range.from}&to=${range.to}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (!cancelled) setData(json.employees ?? []);
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [range]);
+
+  // per-employee per-day activity hours: first-to-last event span (min 0.25h when active), capped at 12h/day
+  const prepared = useMemo(() => {
+    return data.map((emp, empIndex) => {
+      const byDay = new Map<string, { first: string; last: string; actions: number; weighted: number }>();
+      for (const ev of emp.events) {
+        const dayKey = ev.at.slice(0, 10);
+        const slot = byDay.get(dayKey) ?? { first: ev.at, last: ev.at, actions: 0, weighted: 0 };
+        slot.actions += 1;
+        slot.weighted += ev.action === "task" ? 3 : ev.action === "comment" ? 2 : 1;
+        if (ev.at < slot.first) slot.first = ev.at;
+        if (ev.at > slot.last) slot.last = ev.at;
+        byDay.set(dayKey, slot);
+      }
+      const hoursByDay = new Map<string, { hours: number; actions: number; weighted: number }>();
+      for (const [day, slot] of byDay) {
+        const spanH = (new Date(slot.last).getTime() - new Date(slot.first).getTime()) / 3_600_000;
+        hoursByDay.set(day, { hours: Math.min(12, Math.max(0.25, spanH)), actions: slot.actions, weighted: slot.weighted });
+      }
+      return { emp, hoursByDay, color: CHART_COLORS[empIndex % CHART_COLORS.length] };
+    });
+  }, [data]);
+
+  const buckets = useMemo(() => {
+    const keys: string[] = [];
+    const cursor = new Date(`${range.from}T00:00:00Z`);
+    const end = new Date(`${range.to}T00:00:00Z`);
+    while (cursor <= end) {
+      if (period === "day") keys.push(isoDay(cursor));
+      else if (period === "month") keys.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`);
+      else keys.push(String(cursor.getFullYear()));
+      if (period === "day") cursor.setDate(cursor.getDate() + 1);
+      else if (period === "month") cursor.setMonth(cursor.getMonth() + 1);
+      else cursor.setFullYear(cursor.getFullYear() + 1);
+    }
+    return keys;
+  }, [range, period]);
+
+  const bucketOfDay = (day: string): string => period === "day" ? day : period === "month" ? day.slice(0, 7) : day.slice(0, 4);
+
+  const series = useMemo(() => {
+    return prepared.map(({ emp, hoursByDay, color }) => {
+      const points = buckets.map((bucket) => {
+        let hours = 0;
+        let actions = 0;
+        let weighted = 0;
+        for (const [day, slot] of hoursByDay) {
+          if (bucketOfDay(day) === bucket) {
+            hours += slot.hours;
+            actions += slot.actions;
+            weighted += slot.weighted;
+          }
+        }
+        return { bucket, hours, actions, weighted };
+      });
+      const totalHours = points.reduce((sum, pt) => sum + pt.hours, 0);
+      const activeDays = new Set([...hoursByDay.keys()]).size;
+      const totalWeighted = points.reduce((sum, pt) => sum + pt.weighted, 0);
+      // integral index: weighted actions per active day — density of meaningful work, independent of calendar length
+      const index = activeDays ? totalWeighted / activeDays : 0;
+      return { emp, points, color, totalHours, index, activeDays };
+    }).filter((row) => row.totalHours > 0 || data.length <= 3);
+  }, [prepared, buckets, data.length]);
+
+  const maxHours = Math.max(1, ...series.flatMap((row) => row.points.map((pt) => pt.hours)));
+  const H = 180;
+  const SLOTW = 46;
+
+  const labelOf = (bucket: string): string => {
+    if (period === "day") return `${bucket.slice(8, 10)}.${bucket.slice(5, 7)}`;
+    if (period === "month") return `${bucket.slice(5, 7)}.${bucket.slice(0, 4)}`;
+    return bucket;
+  };
+
+  return (
+    <div className="mt-4 border-t border-slate-100 pt-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto text-sm font-semibold text-slate-900">Диаграмма активности сотрудников</h3>
+        <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white" role="group" aria-label="Период группировки">
+          {([["day", "Дни"], ["month", "Месяцы"], ["year", "Годы"]] as [ChartPeriod, string][]).map(([id, label], i) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setPeriod(id)}
+              className={cn("cursor-pointer px-3 py-1 text-xs font-medium transition", i > 0 && "border-l border-slate-200", period === id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mb-3 text-[11px] text-slate-500">
+        Активные часы — время от первого до последнего действия в CRM за день (не более 12 ч/день).
+        Индекс в легенде — средневзвешенное число действий в активный день (задача ×3, сообщение ×2, вход ×1): чем выше, тем плотнее работа.
+      </p>
+      {loading ? <p className="py-8 text-center text-xs text-slate-400">Загрузка диаграммы...</p> : series.length === 0 ? (
+        <p className="py-8 text-center text-xs text-slate-400">Нет данных активности за выбранный период</p>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5">
+            {series.map((row) => (
+              <span key={row.emp.id} className="flex items-center gap-1.5 text-[11px] text-slate-600" title={`Активных дней: ${row.activeDays}. Индекс ${row.index.toFixed(1)} — средневзвешенное число действий в активный день (задача ×3, сообщение ×2, вход ×1)`}>
+                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: row.color }} />
+                {row.emp.fullName}
+                <span className="font-semibold text-slate-800">{row.totalHours.toFixed(1)} ч</span>
+                <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">индекс {row.index.toFixed(1)}</span>
+              </span>
+            ))}
+          </div>
+          <div className="overflow-x-auto pb-2">
+            <svg width={Math.max(360, buckets.length * SLOTW + 40)} height={H + 40} className="block">
+              <line x1="24" y1={H} x2={buckets.length * SLOTW + 30} y2={H} stroke="#e2e8f0" strokeWidth="1" />
+              {series.map((row) => (
+                <g key={row.emp.id}>
+                  <polyline
+                    fill="none"
+                    stroke={row.color}
+                    strokeWidth="2"
+                    points={row.points.map((pt, i) => `${30 + i * SLOTW + SLOTW / 2},${H - (pt.hours / maxHours) * (H - 16) - 4}`).join(" ")}
+                  />
+                  {row.points.map((pt, i) => (
+                    <circle key={pt.bucket} cx={30 + i * SLOTW + SLOTW / 2} cy={H - (pt.hours / maxHours) * (H - 16) - 4} r="3" fill={row.color}>
+                      <title>{`${row.emp.fullName} · ${labelOf(pt.bucket)}: ${pt.hours.toFixed(1)} ч · ${pt.actions} действий`}</title>
+                    </circle>
+                  ))}
+                </g>
+              ))}
+              {buckets.map((bucket, i) => (
+                <text key={bucket} x={30 + i * SLOTW + SLOTW / 2} y={H + 16} textAnchor="middle" fontSize="9" fill="#64748b">{labelOf(bucket)}</text>
+              ))}
+            </svg>
+          </div>
+        </>
+      )}
     </div>
   );
 }
