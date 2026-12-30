@@ -448,11 +448,18 @@ export default function ManagementHrPage() {
                             const mStart = `${col.y}-${mm}-01`;
                             const mEnd = `${col.y}-${mm}-${String(new Date(Date.UTC(col.y, col.m + 1, 0)).getUTCDate()).padStart(2, "0")}`;
                             const hits = empVacs.filter((v) => v.startDate <= mEnd && v.endDate >= mStart);
-                            const daysInMonth = hits.reduce((sum, v) => {
+                            const daySet = new Set<string>();
+                            for (const v of hits) {
                               const overlapStart = v.startDate > mStart ? v.startDate : mStart;
                               const overlapEnd = v.endDate < mEnd ? v.endDate : mEnd;
-                              return sum + daysBetween(overlapStart, overlapEnd);
-                            }, 0);
+                              const cursorD = new Date(`${overlapStart}T00:00:00Z`);
+                              const endD = new Date(`${overlapEnd}T00:00:00Z`);
+                              while (cursorD <= endD) {
+                                daySet.add(cursorD.toISOString().slice(0, 10));
+                                cursorD.setUTCDate(cursorD.getUTCDate() + 1);
+                              }
+                            }
+                            const daysInMonth = daySet.size;
                             const hit = hits[0];
                             return (
                               <td key={`${col.y}-${col.m}`} className="px-1 py-1.5 text-center">
