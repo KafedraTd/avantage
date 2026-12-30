@@ -3,20 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckSquare, LogOut } from "lucide-react";
-import type { User } from "@supabase/supabase-js";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { getSupabase } from "@/lib/supabase";
+import type { Profile } from "@/lib/types";
 import { initials } from "@/lib/utils";
 
-export function AppHeader({ user }: { user: User | null }) {
+export function AppHeader({ user }: { user: Profile | null }) {
   const router = useRouter();
-  const supabase = getSupabase();
-  const displayName = (user?.user_metadata?.full_name as string | undefined) || user?.email || "Пользователь";
+  const displayName = user?.full_name || user?.email || "Пользователь";
 
   async function signOut() {
-    await supabase?.auth.signOut();
+    await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
+    router.refresh();
   }
 
   return (
@@ -32,6 +31,7 @@ export function AppHeader({ user }: { user: User | null }) {
             <p className="text-xs text-slate-500">{user?.email}</p>
           </div>
           <Avatar>
+            {user?.id && <AvatarImage src={`/api/users/${user.id}/avatar`} alt="" />}
             <AvatarFallback>{initials(displayName, user?.email)}</AvatarFallback>
           </Avatar>
           <Button variant="ghost" size="icon" onClick={signOut} title="Выйти">

@@ -1,0 +1,3 @@
+ALTER TABLE "tasks" ADD COLUMN IF NOT EXISTS "contract_id" UUID,
+  ADD COLUMN IF NOT EXISTS "contract_number" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS "contract_date" TEXT;
